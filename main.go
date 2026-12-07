@@ -20,6 +20,7 @@ const (
 	quickFail        = 2 * time.Minute  // a session dying faster than this is infrastructure, not the increment
 	sessionTimeout   = 60 * time.Minute // bootstrap, refine, bug-hunt
 	incrementTimeout = 20 * time.Minute // greens take <10 min in practice; a longer one is thrashing
+	maxRetries       = 3                // consecutive provider retries before declaring the model unreachable
 	maxCompactions   = 3                // a session this far into context thrash is not converging; abort it and split
 	verifyTimeout    = 20 * time.Minute
 )
@@ -97,7 +98,7 @@ func main() {
 		start := time.Now()
 		reason := ""
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
-			if time.Since(start) < quickFail { // opencode/model down: not this increment's fault
+			if time.Since(start) < quickFail || strings.HasPrefix(lastSessionErr, "provider.") { // opencode/model down: not this increment's fault
 				gitReset(repo, headBefore)
 				if !pause(&bad, log) {
 					os.Exit(1)

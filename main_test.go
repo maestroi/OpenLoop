@@ -239,3 +239,20 @@ func TestModelRouting(t *testing.T) {
 		t.Fatal("default ladder has one model")
 	}
 }
+
+func TestRetriesAbortAsInfra(t *testing.T) {
+	ev := strings.Repeat(`{"type":"retry","error":{"type":"provider.transport","message":"ECONNREFUSED"}}`+"\n", maxRetries)
+	stopped := 0
+	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")), func() { stopped++ })
+	if stopped != 1 || !strings.HasPrefix(st.lastErr, "provider.") {
+		t.Fatalf("stopped=%d lastErr=%q", stopped, st.lastErr)
+	}
+}
+
+func TestThinkTokensCounted(t *testing.T) {
+	ev := `{"type":"step_finish","part":{"tokens":{"input":10,"output":500,"reasoning":400}}}` + "\n"
+	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")), nil)
+	if st.think != 400 || !strings.Contains(st.String(), "think 400") {
+		t.Fatalf("think=%d %s", st.think, st)
+	}
+}

@@ -15,6 +15,7 @@ type stats struct {
 	stepStart                           int64 // ms
 	genMs                               int64
 	lastErr                             string // last error event or abort reason
+	think, retries                      int    // reasoning tokens; consecutive transport retries
 }
 
 func (s *stats) elapsed() time.Duration { return time.Since(s.start).Round(time.Second) }
@@ -22,7 +23,7 @@ func (s *stats) elapsed() time.Duration { return time.Since(s.start).Round(time.
 func (s *stats) String() string {
 	r := fmt.Sprintf("%d steps, %d tools (%d err) | ctx peak %s | compactions %d", s.steps, s.tools, s.toolErrs, k(s.peakCtx), s.compactions)
 	if s.genMs > 0 {
-		r += fmt.Sprintf(" | out %s @ %.0f tok/s gen, %.0f wall", k(s.outTok), float64(s.outTok)/(float64(s.genMs)/1000), float64(s.outTok)/time.Since(s.start).Seconds())
+		r += fmt.Sprintf(" | out %s (think %s) @ %.0f tok/s gen, %.0f wall", k(s.outTok), k(s.think), float64(s.outTok)/(float64(s.genMs)/1000), float64(s.outTok)/time.Since(s.start).Seconds())
 	}
 	return r
 }
@@ -41,8 +42,8 @@ type event struct {
 	Part      struct {
 		State  struct{ Status string } `json:"state"`
 		Tokens struct {
-			Input, Output int
-			Cache         struct{ Read, Write int }
+			Input, Output, Reasoning int
+			Cache                    struct{ Read, Write int }
 		} `json:"tokens"`
 	} `json:"part"`
 }
@@ -75,6 +76,15 @@ func readEvents(r io.Reader, log *logger, stop func()) *stats {
 			if e.Part.State.Status == "error" {
 				st.toolErrs++
 			}
+		case "retry":
+			if st.retries++; st.retries == 1 {
+				log.log("WARN model call failing, opencode is retrying: %s: %s", e.Error.Type, tail(e.Error.Message, 120))
+			}
+			if st.retries >= maxRetries && stop != nil {
+				st.lastErr = e.Error.Type + ": " + tail(e.Error.Message, 120)
+				log.log("ABORT: %d retries in a row; model unreachable", st.retries)
+				stop()
+			}
 		case "error":
 			log.log("ERROR event: %s", tail(sc.Text(), 300))
 			st.lastErr = e.Error.Type + ": " + e.Error.Message
@@ -90,6 +100,8 @@ func readEvents(r io.Reader, log *logger, stop func()) *stats {
 			st.lastCtx = ctx
 			st.peakCtx = max(st.peakCtx, ctx)
 			st.outTok += t.Output
+			st.think += t.Reasoning
+			st.retries = 0
 			if st.stepStart > 0 {
 				st.genMs += e.Timestamp - st.stepStart
 			}
