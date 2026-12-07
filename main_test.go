@@ -250,7 +250,8 @@ func TestRetriesAbortAsInfra(t *testing.T) {
 }
 
 func TestThinkTokensCounted(t *testing.T) {
-	ev := `{"type":"step_finish","part":{"tokens":{"input":10,"output":500,"reasoning":400}}}` + "\n"
+	ev := `{"type":"step_start","timestamp":1000}` + "\n" +
+		`{"type":"step_finish","timestamp":2000,"part":{"tokens":{"input":10,"output":500,"reasoning":400}}}` + "\n"
 	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")), nil)
 	if st.think != 400 || !strings.Contains(st.String(), "think 400") {
 		t.Fatalf("think=%d %s", st.think, st)
