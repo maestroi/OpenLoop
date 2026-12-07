@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ func main() {
 	}
 	repo := os.Args[1]
 	planPath := repo + "/PLAN.md"
+	excludeLog(repo)
 	log := newLogger(repo + "/openloop.log")
 	defer log.close()
 	if gitDirty(repo) {
@@ -81,6 +83,7 @@ func main() {
 		}
 		if reason != "" {
 			attempts[line]++
+			comp := lastCompactions
 			log.log("attempt %d/%d failed: %s", attempts[line], maxAttempts, firstLines(reason, 4))
 			gitReset(repo, headBefore)
 			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
@@ -90,7 +93,7 @@ func main() {
 				markBlocked(planPath, idx)
 				gitCommit(repo, "openloop: blocked "+line)
 				lastFail = ""
-			case attempts[line] == maxAttempts-1:
+			case attempts[line] == maxAttempts-1 || comp >= 2: // 2+ compactions = too big for the context, don't burn another long attempt
 				// too big for the model: split once, then take the last attempt (on the pieces if split worked)
 				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed twice; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments, each doable in one short session. Edit PLAN.md only, then stop.", line, repo))
 				lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
@@ -160,8 +163,25 @@ func gitReset(repo, head string) {
 	exec.Command("git", "-C", repo, "clean", "-fd", "-e", "openloop.log").Run()
 }
 
+// excludeLog hides openloop.log via .git/info/exclude (local, doesn't touch the repo's .gitignore).
+func excludeLog(repo string) {
+	out, err := exec.Command("git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").Output()
+	if err != nil {
+		return
+	}
+	p := strings.TrimSpace(string(out))
+	if data, _ := os.ReadFile(p); strings.Contains(string(data), "openloop.log") {
+		return
+	}
+	os.MkdirAll(filepath.Dir(p), 0755)
+	if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644); err == nil {
+		fmt.Fprintln(f, "openloop.log")
+		f.Close()
+	}
+}
+
 func gitDirty(repo string) bool {
-	out, _ := exec.Command("git", "-C", repo, "status", "--porcelain", "--", ".", ":(exclude)openloop.log").Output()
+	out, _ := exec.Command("git", "-C", repo, "status", "--porcelain").Output()
 	return len(strings.TrimSpace(string(out))) > 0
 }
 
@@ -206,6 +226,10 @@ func preflight(repo string, log *logger) bool {
 	return true
 }
 
+// lastCompactions is the compaction count of the most recent session.
+// ponytail: package var since the loop is single-threaded; return a struct if that changes.
+var lastCompactions int
+
 // runSession runs opencode with JSON events and logs one summary line:
 // steps, tools, peak context, compactions, output tok/s. Agent text is not echoed.
 func runSession(repo, prompt string, log *logger) bool {
@@ -213,17 +237,19 @@ func runSession(repo, prompt string, log *logger) bool {
 	defer cancel() // ponytail: kills opencode only, not grandchildren; use process group if orphans appear
 	cmd := exec.CommandContext(ctx, "opencode", "run", "--model", "qwen3.8-27b/caveling-2-mini", "--format", "json", "--auto", prompt)
 	cmd.Dir = repo
-	cmd.Stderr = os.Stderr
+	var errBuf bytes.Buffer
+	cmd.Stderr = &errBuf
 	out, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
 		log.log("could not start opencode")
 		return false
 	}
 	st := readEvents(out, log)
+	lastCompactions = st.compactions
 	err = cmd.Wait()
 	log.log("session %s | %s", st.elapsed(), st)
 	if err != nil {
-		log.log("session error: %v", err)
+		log.log("session error: %v %s", err, firstLines(tail(errBuf.String(), 500), 3))
 		return false
 	}
 	return true
@@ -238,14 +264,10 @@ func gitHead(repo string) string {
 }
 
 func gitCommit(repo, msg string) {
-	add := exec.Command("git", "-C", repo, "add", "-A", "--", ".", ":(exclude)openloop.log")
-	add.Stdout = os.Stdout
-	add.Stderr = os.Stderr
+	add := exec.Command("git", "-C", repo, "add", "-A") // quiet: the log lines already say what happened
 	add.Run()
 	unstageSecrets(repo)
 	commit := exec.Command("git", "-C", repo, "commit", "-m", redact(msg))
-	commit.Stdout = os.Stdout
-	commit.Stderr = os.Stderr
 	commit.Run()
 	gitPush(repo)
 }

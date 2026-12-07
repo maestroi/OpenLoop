@@ -68,6 +68,8 @@ func readEvents(r io.Reader, log *logger) *stats {
 			if e.Part.State.Status == "error" {
 				st.toolErrs++
 			}
+		case "error":
+			log.log("ERROR event: %s", tail(sc.Text(), 300))
 		case "compaction":
 			compacted(st.lastCtx, 0)
 		case "step_finish":

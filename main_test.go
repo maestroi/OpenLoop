@@ -129,3 +129,14 @@ func TestSecretsNotCommittedAndNotesRedacted(t *testing.T) {
 		t.Fatalf("pem committed: %q", files)
 	}
 }
+
+func TestLogExcludedLocally(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	excludeLog(dir)
+	excludeLog(dir) // idempotent
+	os.WriteFile(filepath.Join(dir, "openloop.log"), []byte("x"), 0644)
+	if gitDirty(dir) {
+		t.Fatal("openloop.log should be invisible to git")
+	}
+}
