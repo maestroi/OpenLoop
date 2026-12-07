@@ -243,7 +243,7 @@ func gitCommit(repo, msg string) {
 	add.Stderr = os.Stderr
 	add.Run()
 	unstageSecrets(repo)
-	commit := exec.Command("git", "-C", repo, "commit", "-m", msg)
+	commit := exec.Command("git", "-C", repo, "commit", "-m", redact(msg))
 	commit.Stdout = os.Stdout
 	commit.Stderr = os.Stderr
 	commit.Run()
@@ -269,19 +269,28 @@ var secretName = regexp.MustCompile(`(?i)(^|/)(\.env(\..*)?|id_(rsa|ed25519|ecds
 
 // unstageSecrets keeps obviously sensitive files out of auto-commits (add -A stages everything).
 func unstageSecrets(repo string) {
-	out, _ := exec.Command("git", "-C", repo, "diff", "--cached", "--name-only").Output()
-	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	out, _ := exec.Command("git", "-C", repo, "diff", "--cached", "--name-only", "-z").Output()
+	for _, f := range strings.Split(string(out), "\x00") {
 		if f != "" && secretName.MatchString(f) {
-			exec.Command("git", "-C", repo, "reset", "-q", "--", f).Run()
-			fmt.Fprintf(os.Stderr, "WARN not committing likely secret: %s\n", f)
+			exec.Command("git", "-C", repo, "reset", "-q", "--", ":(literal)"+f).Run()
+			fmt.Fprintf(os.Stderr, "WARN not committing likely secret: %q\n", f)
 		}
 	}
 }
 
-var secretVal = regexp.MustCompile(`(?i)((?:key|token|secret|passw(?:or)?d|auth)\w*\s*[=:]\s*)\S+`)
+var (
+	secretVal  = regexp.MustCompile(`(?i)((?:key|token|secret|passw(?:or)?d|auth)\w*["']?\s*[=:]\s*["']?)[^\s"']+`)
+	bearerVal  = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[^\s"']+`)
+	urlUserinf = regexp.MustCompile(`(\w+://)[^/\s@]+@`)
+)
 
-// redact masks values after secret-looking names before text is written to NOTES.md.
-func redact(s string) string { return secretVal.ReplaceAllString(s, "${1}[redacted]") }
+// redact masks credentials in text before it is written to NOTES.md or a commit message.
+// Best-effort regexes: unusual formats can slip through.
+func redact(s string) string {
+	s = bearerVal.ReplaceAllString(s, "${1} [redacted]")
+	s = urlUserinf.ReplaceAllString(s, "${1}[redacted]@")
+	return secretVal.ReplaceAllString(s, "${1}[redacted]")
+}
 
 func pushRemote() string {
 	if r := os.Getenv("OPENLOOP_REMOTE"); r != "" { // "none" disables pushing

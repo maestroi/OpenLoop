@@ -114,7 +114,15 @@ func TestSecretsNotCommittedAndNotesRedacted(t *testing.T) {
 	if files := git("ls-tree", "-r", "--name-only", "HEAD"); strings.Contains(files, ".env") || !strings.Contains(files, "ok.txt") {
 		t.Fatalf("committed files: %q", files)
 	}
-	if got := redact("FAIL api_key=abc123 token: xyz"); strings.Contains(got, "abc123") || strings.Contains(got, "xyz") {
-		t.Fatalf("not redacted: %q", got)
+	for _, in := range []string{`FAIL api_key=abc123`, `token: abc123`, `{"api_key": "abc123"}`, `Authorization: Bearer abc123`, `git clone https://user:abc123@host/x`, `password='abc123'`} {
+		if got := redact(in); strings.Contains(got, "abc123") {
+			t.Fatalf("not redacted: %q -> %q", in, got)
+		}
+	}
+	// odd filename (quoted by git without -z) must still be caught
+	os.WriteFile(filepath.Join(dir, "ünï.pem"), []byte("k"), 0644)
+	gitCommit(dir, "y")
+	if files := git("-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "HEAD"); strings.Contains(files, ".pem") {
+		t.Fatalf("pem committed: %q", files)
 	}
 }
