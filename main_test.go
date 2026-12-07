@@ -114,9 +114,12 @@ func TestSecretsNotCommittedAndNotesRedacted(t *testing.T) {
 	if files := git("ls-tree", "-r", "--name-only", "HEAD"); strings.Contains(files, ".env") || !strings.Contains(files, "ok.txt") {
 		t.Fatalf("committed files: %q", files)
 	}
-	for _, in := range []string{`FAIL api_key=abc123`, `token: abc123`, `{"api_key": "abc123"}`, `Authorization: Bearer abc123`, `git clone https://user:abc123@host/x`, `password='abc123'`} {
+	for _, in := range []string{`FAIL api_key=abc123`, `token: abc123`, `{"api_key": "abc123"}`, `Authorization: Bearer abc123`, `git clone https://user:abc123@host/x`, `password='abc123'`, `password="abc123 and more"`, `secret: 'abc123 x y'`, `{"token":"abc123 x"}`} {
 		if got := redact(in); strings.Contains(got, "abc123") {
 			t.Fatalf("not redacted: %q -> %q", in, got)
+		}
+		if got := redact(in); strings.Contains(got, " and more") || strings.Contains(got, " x y") || strings.Contains(got, "abc123 x") {
+			t.Fatalf("tail of quoted value leaked: %q -> %q", in, got)
 		}
 	}
 	// odd filename (quoted by git without -z) must still be caught

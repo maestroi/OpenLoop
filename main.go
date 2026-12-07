@@ -279,7 +279,7 @@ func unstageSecrets(repo string) {
 }
 
 var (
-	secretVal  = regexp.MustCompile(`(?i)((?:key|token|secret|passw(?:or)?d|auth)\w*["']?\s*[=:]\s*["']?)[^\s"']+`)
+	secretVal  = regexp.MustCompile(`(?i)((?:key|token|secret|passw(?:or)?d|auth)\w*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)`)
 	bearerVal  = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[^\s"']+`)
 	urlUserinf = regexp.MustCompile(`(\w+://)[^/\s@]+@`)
 )
