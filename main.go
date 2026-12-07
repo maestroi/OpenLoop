@@ -14,14 +14,15 @@ import (
 )
 
 const (
-	maxAttempts    = 2               // fail -> split -> fail -> block; each attempt can cost up to sessionTimeout
-	maxStalled     = 3               // idle refine/bug-hunt rounds in a row: goal presumably met or nothing more to do
-	maxBlockStreak = 5               // increments blocked in a row with no green one: stuck, stop instead of churning
-	maxBad         = 12              // consecutive dead sessions (opencode/model down): give up after backoffs
-	quickFail      = 2 * time.Minute // a session dying faster than this is infrastructure, not the increment
-	sessionTimeout = 60 * time.Minute
-	maxCompactions = 3 // a session this far into context thrash is not converging; abort it and split
-	verifyTimeout  = 20 * time.Minute
+	maxAttempts      = 2                // fail -> split -> fail -> block; each attempt can cost up to sessionTimeout
+	maxStalled       = 3                // idle refine/bug-hunt rounds in a row: goal presumably met or nothing more to do
+	maxBlockStreak   = 5                // increments blocked in a row with no green one: stuck, stop instead of churning
+	maxBad           = 12               // consecutive dead sessions (opencode/model down): give up after backoffs
+	quickFail        = 2 * time.Minute  // a session dying faster than this is infrastructure, not the increment
+	sessionTimeout   = 60 * time.Minute // bootstrap, refine, bug-hunt
+	incrementTimeout = 20 * time.Minute // greens take <10 min in practice; a longer one is thrashing
+	maxCompactions   = 3                // a session this far into context thrash is not converging; abort it and split
+	verifyTimeout    = 20 * time.Minute
 )
 
 func main() {
@@ -328,6 +329,13 @@ func preflight(repo string, log *logger) bool {
 	return true
 }
 
+func timeoutFor(name string) time.Duration {
+	if name == "increment" || name == "split" || name == "tighten" {
+		return incrementTimeout
+	}
+	return sessionTimeout
+}
+
 // lastSessionErr is the last error event (or abort reason) of the most recent session.
 // ponytail: package var since the loop is single-threaded; return a struct if that changes.
 var lastSessionErr string
@@ -336,7 +344,7 @@ var lastSessionErr string
 // steps, tools, peak context, compactions, output tok/s. Agent text is not echoed.
 func runSession(repo, name, prompt string, log *logger) bool {
 	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
-	ctx, cancel := context.WithTimeout(context.Background(), sessionTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutFor(name))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "opencode", "run", "--model", "qwen3.8-27b/caveling-2-mini", "--format", "json", "--auto", prompt)
 	cmd.Dir = repo

@@ -214,3 +214,9 @@ func TestErrorEventCaptured(t *testing.T) {
 		t.Fatalf("lastErr = %q", st.lastErr)
 	}
 }
+
+func TestTimeoutFor(t *testing.T) {
+	if timeoutFor("increment") != incrementTimeout || timeoutFor("refine") != sessionTimeout {
+		t.Fatal("wrong timeouts")
+	}
+}
