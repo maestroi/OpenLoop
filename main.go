@@ -14,7 +14,7 @@ import (
 
 const maxFailures = 3
 const maxRounds = 10
-const maxAttempts = 3
+const maxAttempts = 2 // fail -> split -> fail -> block; each attempt can cost up to sessionTimeout
 const sessionTimeout = 60 * time.Minute
 
 func main() {
@@ -36,6 +36,9 @@ func main() {
 	}
 	if !preflight(repo, log) {
 		os.Exit(1)
+	}
+	if l, _, _ := nextIncrement(planPath); l != "" {
+		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and NOTES.md (if present) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
 	}
 	failures := 0
 	rounds := 0
@@ -83,7 +86,6 @@ func main() {
 		}
 		if reason != "" {
 			attempts[line]++
-			comp := lastCompactions
 			log.log("attempt %d/%d failed: %s", attempts[line], maxAttempts, firstLines(reason, 4))
 			gitReset(repo, headBefore)
 			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
@@ -93,7 +95,7 @@ func main() {
 				markBlocked(planPath, idx)
 				gitCommit(repo, "openloop: blocked "+line)
 				lastFail = ""
-			case attempts[line] == maxAttempts-1 || comp >= 2: // 2+ compactions = too big for the context, don't burn another long attempt
+			case attempts[line] == maxAttempts-1:
 				// too big for the model: split once, then take the last attempt (on the pieces if split worked)
 				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed twice; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments, each doable in one short session. Edit PLAN.md only, then stop.", line, repo))
 				lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
@@ -198,13 +200,30 @@ func markBlocked(path string, idx int) {
 	os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0644)
 }
 
+// goalFile is the repo's existing goal file (goal.md, GOALS.md, ... any case) or GOAL.md.
+var goalFile = "GOAL.md"
+
+func findGoal(repo string) string {
+	ents, _ := os.ReadDir(repo)
+	for _, e := range ents {
+		if n := strings.ToLower(e.Name()); n == "goal.md" || n == "goals.md" {
+			return e.Name()
+		}
+	}
+	return "GOAL.md"
+}
+
 func preflight(repo string, log *logger) bool {
 	steps := []struct{ file, prompt string }{
 		{"verify.sh", "Investigate the repo at %s: detect language(s), build system, test runner, linter/formatter, and how to run it. Write TOOLS.md noting these (commands, versions needed, gotchas). Then write an executable verify.sh (sh, set -e) that runs this repo's own build/check + tests (+ lint if cheap) and exits non-zero on failure. Run it once to confirm it works. Then stop."},
 		{"GOAL.md", "Read the repo at %s (README, code, git log). Write GOAL.md: '# Goal' one sentence; '## Success looks like' 2-4 checkable outcomes; '## Non-goals'; '## Constraints'. Max 20 lines. Then stop."},
-		{"PLAN.md", "Read GOAL.md in %s. Write PLAN.md: small ordered increments as `- [ ]` checkboxes that reach the goal. Then stop."},
+		{"PLAN.md", "Read GOAL.md in %s. Write PLAN.md: small ordered increments as `- [ ]` checkboxes that reach the goal. Each must be one focused change a small model can finish and verify in about 10 minutes (one file or one failing test), never a whole subsystem. Then stop."},
 	}
+	goalFile = findGoal(repo)
 	for _, s := range steps {
+		if s.file == "GOAL.md" {
+			s.file = goalFile
+		}
 		if _, err := os.Stat(repo + "/" + s.file); err == nil {
 			continue
 		}
@@ -226,13 +245,10 @@ func preflight(repo string, log *logger) bool {
 	return true
 }
 
-// lastCompactions is the compaction count of the most recent session.
-// ponytail: package var since the loop is single-threaded; return a struct if that changes.
-var lastCompactions int
-
 // runSession runs opencode with JSON events and logs one summary line:
 // steps, tools, peak context, compactions, output tok/s. Agent text is not echoed.
 func runSession(repo, prompt string, log *logger) bool {
+	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
 	ctx, cancel := context.WithTimeout(context.Background(), sessionTimeout)
 	defer cancel() // ponytail: kills opencode only, not grandchildren; use process group if orphans appear
 	cmd := exec.CommandContext(ctx, "opencode", "run", "--model", "qwen3.8-27b/caveling-2-mini", "--format", "json", "--auto", prompt)
@@ -245,7 +261,6 @@ func runSession(repo, prompt string, log *logger) bool {
 		return false
 	}
 	st := readEvents(out, log)
-	lastCompactions = st.compactions
 	err = cmd.Wait()
 	log.log("session %s | %s", st.elapsed(), st)
 	if err != nil {

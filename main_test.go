@@ -152,3 +152,14 @@ func TestLogNeverCommittedEvenWithoutExclude(t *testing.T) {
 		t.Fatalf("committed: %q", out)
 	}
 }
+
+func TestFindGoalCaseInsensitive(t *testing.T) {
+	dir := t.TempDir()
+	if g := findGoal(dir); g != "GOAL.md" {
+		t.Fatalf("default = %q", g)
+	}
+	os.WriteFile(filepath.Join(dir, "goals.md"), []byte("x"), 0644)
+	if g := findGoal(dir); g != "goals.md" {
+		t.Fatalf("got %q", g)
+	}
+}
