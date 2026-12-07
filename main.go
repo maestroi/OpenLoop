@@ -39,6 +39,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "repo has uncommitted changes; commit or stash first (openloop resets failed attempts)")
 		os.Exit(1)
 	}
+	log.banner("started " + time.Now().Format("2006-01-02 15:04") + "  ladder: " + os.Getenv("OPENLOOP_LADDER"))
 	if b := ensureBranch(repo); b != "" {
 		log.log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())
 	}

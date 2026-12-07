@@ -33,3 +33,13 @@ func (l *logger) close() {
 		l.f.Close()
 	}
 }
+
+// banner writes an unstamped separator so each run is easy to spot in a long log.
+func (l *logger) banner(text string) {
+	s := "\n════════════════════════════════════════════════════════════\n  ◯ OPENLOOP  " + text + "\n════════════════════════════════════════════════════════════"
+	fmt.Println(s)
+	if l.f != nil {
+		fmt.Fprintln(l.f, s)
+		l.f.Sync()
+	}
+}
