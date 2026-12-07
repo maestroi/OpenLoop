@@ -2,7 +2,19 @@
 
 Generic loop driver for local agents: runs a fresh `opencode` session per small increment, verifies with the repo's own `verify.sh`, and commits only green work.
 
-Usage: `openloop <repo-dir>` (needs `opencode` and `git` on PATH; the repo must be clean).
+Run it detached with the control script:
+
+```
+./openloopctl start   <repo>   # builds the binary if missing; pid/stderr kept in <repo>/.git
+./openloopctl status  <repo>   # running?, branch, this run's green/blocked/compactions, last log lines
+./openloopctl logs    <repo>   # tail -f openloop.log
+./openloopctl stop    <repo>   # kills the loop and its sessions; discards the unfinished attempt (openloop/* branches only)
+./openloopctl restart <repo>
+```
+
+`openloopctl` defaults `OPENLOOP_LADDER` to `#medium,#xhigh` variants of caveling-2-mini; export your own to change it.
+
+Usage without the script: `openloop <repo-dir>` (needs `opencode` and `git` on PATH; the repo must be clean).
 
 Install: download a binary from Releases, or `go build -o openloop .`.
 

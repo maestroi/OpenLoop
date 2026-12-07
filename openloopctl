@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# openloopctl start|stop|restart|status|logs <repo-dir>
+# Runs openloop detached; pid and stderr live in <repo>/.git (never shows up as a repo change).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BIN="$HERE/openloop"
+# Model ladder: first rung for every increment, next rung on failure; planning uses the last.
+# Override by exporting OPENLOOP_LADDER (see README).
+: "${OPENLOOP_LADDER:=qwen3.8-27b/caveling-2-mini#medium,qwen3.8-27b/caveling-2-mini#xhigh}"
+export OPENLOOP_LADDER
+
+cmd="${1:-}"; repo="${2:-}"
+[[ -n "$cmd" && -n "$repo" ]] || { echo "usage: openloopctl start|stop|restart|status|logs <repo-dir>" >&2; exit 2; }
+repo="$(cd "$repo" && pwd)"
+git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { echo "$repo is not a git repo" >&2; exit 1; }
+gitdir="$(git -C "$repo" rev-parse --absolute-git-dir)"
+pidfile="$gitdir/openloop.pid"
+errfile="$gitdir/openloop.err"
+logfile="$repo/openloop.log"
+
+# pid of the loop for this repo: pidfile first, else match the exact command line (adopts hand-started loops)
+find_pid() {
+  local p=""
+  [[ -f "$pidfile" ]] && p="$(cat "$pidfile")"
+  if [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null && [[ "$(ps -o comm= -p "$p")" == openloop ]]; then echo "$p"; return; fi
+  pgrep -fx "$BIN $repo" | head -1 || true
+}
+
+# kill a process and all descendants (opencode sessions run in their own process groups)
+kill_tree() {
+  local c
+  for c in $(pgrep -P "$1" || true); do kill_tree "$c"; done
+  kill -TERM "$1" 2>/dev/null || true
+}
+
+do_stop() {
+  local pid; pid="$(find_pid)"
+  if [[ -z "$pid" ]]; then echo "not running"; return 0; fi
+  kill_tree "$pid"
+  for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  kill -0 "$pid" 2>/dev/null && { kill -KILL "$pid" 2>/dev/null || true; }
+  rm -f "$pidfile"
+  echo "stopped $pid"
+  # an unfinished attempt leaves edits behind; the loop would have reset them itself.
+  # Only ever on its own openloop/* branch, and say what is discarded.
+  local branch; branch="$(git -C "$repo" symbolic-ref --short HEAD 2>/dev/null || true)"
+  if [[ "$branch" == openloop/* && -n "$(git -C "$repo" status --porcelain)" ]]; then
+    echo "discarding unfinished attempt on $branch:"
+    git -C "$repo" status --short | sed 's/^/  /'
+    git -C "$repo" reset -q --hard
+    git -C "$repo" clean -qfd -e openloop.log
+  fi
+}
+
+do_start() {
+  local pid; pid="$(find_pid)"
+  [[ -z "$pid" ]] || { echo "already running (pid $pid)"; return 1; }
+  [[ -x "$BIN" ]] || (cd "$HERE" && go build -o openloop .)
+  setsid nohup "$BIN" "$repo" >/dev/null 2>"$errfile" &
+  echo $! >"$pidfile"
+  sleep 2
+  if ! kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+    rm -f "$pidfile"; echo "failed to start:"; cat "$errfile"; return 1
+  fi
+  echo "started pid $(cat "$pidfile") on $repo"
+  echo "ladder: $OPENLOOP_LADDER"
+  echo "logs:   openloopctl logs $repo"
+}
+
+do_status() {
+  local pid; pid="$(find_pid)"
+  if [[ -n "$pid" ]]; then echo "running: pid $pid, up $(ps -o etime= -p "$pid" | xargs)"; else echo "not running"; fi
+  echo "branch: $(git -C "$repo" symbolic-ref --short HEAD 2>/dev/null || echo '?')"
+  if [[ -f "$logfile" ]]; then
+    # counters cover the current run only (log lines since the last "branch:" startup line)
+    local cur; cur="$(awk '/\] branch:/{b=""} {b=b $0 "\n"} END{printf "%s", b}' "$logfile")"
+    echo "this run: green $(grep -c '\] green:' <<<"$cur" || true)  blocked $(grep -c '\] blocked:' <<<"$cur" || true)  compactions $(grep -c 'WARN compaction' <<<"$cur" || true)"
+    echo "--- last log lines"
+    tail -n 6 "$logfile" | cut -c1-200
+  fi
+  if [[ -s "$errfile" ]]; then echo "--- stderr (tail)"; tail -n 3 "$errfile"; fi
+}
+
+case "$cmd" in
+  start)   do_start ;;
+  stop)    do_stop ;;
+  restart) do_stop; do_start ;;
+  status)  do_status ;;
+  logs)    exec tail -n 30 -f "$logfile" ;;
+  *)       echo "unknown command: $cmd" >&2; exit 2 ;;
+esac
