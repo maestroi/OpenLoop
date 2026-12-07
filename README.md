@@ -8,7 +8,7 @@ Install: download a binary from Releases, or `go build -o openloop .`.
 
 ## What it does
 
-1. Creates/switches to branch `openloop/<date>`; never touches your branch. Pushes it to the first remote after each commit (best-effort, never force).
+1. Creates/switches to branch `openloop/<date>`; never touches your branch. Pushes it to `origin` after each commit (best-effort, never force; `OPENLOOP_REMOTE=<name>` to change, `none` to disable). Auto-commits skip likely secret files (`.env`, keys, `credentials*`), and failure notes are redacted.
 2. Preflight bootstraps whatever is missing: `TOOLS.md` + `verify.sh` (repo investigation), `GOAL.md`, `PLAN.md`.
 3. Loop: first `- [ ]` in PLAN.md -> session -> `verify.sh`. Green: commit. Red: `git reset --hard`, retry with the failure output; after 2 fails the increment is split; after 3 it is marked `- [!]`.
 4. Plan exhausted: refine PLAN.md from GOAL.md, then bug-hunt, up to 10 rounds.

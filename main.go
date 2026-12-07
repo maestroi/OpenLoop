@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -29,7 +30,7 @@ func main() {
 		os.Exit(1)
 	}
 	if b := ensureBranch(repo); b != "" {
-		log.log("branch: %s", b)
+		log.log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())
 	}
 	if !preflight(repo, log) {
 		os.Exit(1)
@@ -123,7 +124,7 @@ func appendNote(repo, note string) {
 	if err != nil {
 		return
 	}
-	fmt.Fprintln(f, strings.ReplaceAll(note, "\n", " "))
+	fmt.Fprintln(f, redact(strings.ReplaceAll(note, "\n", " ")))
 	f.Close()
 	gitCommit(repo, "openloop: note")
 }
@@ -241,6 +242,7 @@ func gitCommit(repo, msg string) {
 	add.Stdout = os.Stdout
 	add.Stderr = os.Stderr
 	add.Run()
+	unstageSecrets(repo)
 	commit := exec.Command("git", "-C", repo, "commit", "-m", msg)
 	commit.Stdout = os.Stdout
 	commit.Stderr = os.Stderr
@@ -263,6 +265,31 @@ func ensureBranch(repo string) string {
 	return name
 }
 
+var secretName = regexp.MustCompile(`(?i)(^|/)(\.env(\..*)?|id_(rsa|ed25519|ecdsa)|.*\.(pem|key|p12|pfx)|credentials(\.json)?|\.npmrc|\.netrc)$`)
+
+// unstageSecrets keeps obviously sensitive files out of auto-commits (add -A stages everything).
+func unstageSecrets(repo string) {
+	out, _ := exec.Command("git", "-C", repo, "diff", "--cached", "--name-only").Output()
+	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f != "" && secretName.MatchString(f) {
+			exec.Command("git", "-C", repo, "reset", "-q", "--", f).Run()
+			fmt.Fprintf(os.Stderr, "WARN not committing likely secret: %s\n", f)
+		}
+	}
+}
+
+var secretVal = regexp.MustCompile(`(?i)((?:key|token|secret|passw(?:or)?d|auth)\w*\s*[=:]\s*)\S+`)
+
+// redact masks values after secret-looking names before text is written to NOTES.md.
+func redact(s string) string { return secretVal.ReplaceAllString(s, "${1}[redacted]") }
+
+func pushRemote() string {
+	if r := os.Getenv("OPENLOOP_REMOTE"); r != "" { // "none" disables pushing
+		return r
+	}
+	return "origin"
+}
+
 var pushWarned bool
 
 // gitPush is best-effort backup of the openloop branch: no remote or a failure only warns once.
@@ -270,9 +297,9 @@ var pushWarned bool
 func gitPush(repo string) {
 	cur, _ := exec.Command("git", "-C", repo, "symbolic-ref", "--short", "HEAD").Output()
 	branch := strings.TrimSpace(string(cur))
-	remotes, _ := exec.Command("git", "-C", repo, "remote").Output()
-	remote, _, _ := strings.Cut(strings.TrimSpace(string(remotes)), "\n")
-	if !strings.HasPrefix(branch, "openloop/") || remote == "" {
+	remote := pushRemote()
+	if !strings.HasPrefix(branch, "openloop/") || remote == "none" ||
+		exec.Command("git", "-C", repo, "remote", "get-url", remote).Run() != nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

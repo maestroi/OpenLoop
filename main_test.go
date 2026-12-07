@@ -97,3 +97,24 @@ func TestBranchAndPush(t *testing.T) {
 		t.Fatalf("main must not be pushed: %q", got)
 	}
 }
+
+func TestSecretsNotCommittedAndNotesRedacted(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+		return string(out)
+	}
+	git("init", "-q")
+	os.WriteFile(filepath.Join(dir, "ok.txt"), []byte("1"), 0644)
+	os.WriteFile(filepath.Join(dir, ".env"), []byte("API_KEY=abc"), 0644)
+	gitCommit(dir, "x")
+	if files := git("ls-tree", "-r", "--name-only", "HEAD"); strings.Contains(files, ".env") || !strings.Contains(files, "ok.txt") {
+		t.Fatalf("committed files: %q", files)
+	}
+	if got := redact("FAIL api_key=abc123 token: xyz"); strings.Contains(got, "abc123") || strings.Contains(got, "xyz") {
+		t.Fatalf("not redacted: %q", got)
+	}
+}
