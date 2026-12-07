@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 const maxFailures = 3
@@ -17,6 +18,8 @@ func main() {
 	}
 	repo := os.Args[1]
 	planPath := repo + "/PLAN.md"
+	log := newLogger(repo + "/openloop.log")
+	defer log.close()
 	failures := 0
 	rounds := 0
 	for {
@@ -27,60 +30,74 @@ func main() {
 		}
 		if line == "" {
 			if rounds >= maxRounds {
-				fmt.Println("stopping after", rounds, "rounds")
+				log.log("stopping after %d rounds", rounds)
 				return
 			}
 			rounds++
+			log.log("round %d: plan exhausted, refining", rounds)
 			prompt := fmt.Sprintf("Read PLAN.md in %s. PLAN is done. Goal: all hardware test ROMs pass AND desktop renders a real game. Rewrite PLAN.md with the remaining increments needed to reach that goal, then stop.", repo)
+			start := time.Now()
 			if !runSession(repo, prompt) {
+				log.log("refinement session failed after %s", time.Since(start).Round(time.Second))
 				failures++
 				if failures >= maxFailures {
-					fmt.Fprintln(os.Stderr, "too many failures, stopping")
+					log.log("too many failures, stopping")
 					os.Exit(1)
 				}
 				continue
 			}
+			log.log("refinement session done in %s", time.Since(start).Round(time.Second))
 			failures = 0
 			line, _, _ = nextIncrement(planPath)
 			if line == "" {
 				// refinement produced nothing; try bug-hunt
 				prompt = fmt.Sprintf("Read PLAN.md in %s. Run cargo test --workspace and the hardware test ROMs. Fix failures, commit, mark done.", repo)
+				start := time.Now()
 				if !runSession(repo, prompt) {
+					log.log("bug-hunt session failed after %s", time.Since(start).Round(time.Second))
 					failures++
 					if failures >= maxFailures {
-						fmt.Fprintln(os.Stderr, "too many failures, stopping")
+						log.log("too many failures, stopping")
 						os.Exit(1)
 					}
 					continue
 				}
+				log.log("bug-hunt session done in %s", time.Since(start).Round(time.Second))
 				failures = 0
 				continue
 			}
 			continue
 		}
-		fmt.Printf("increment: %s\n", line)
+		log.log("increment: %s", line)
 		headBefore := gitHead(repo)
 		prompt := fmt.Sprintf("Read PLAN.md in %s. Do the first unchecked increment: %s. Run cargo check --workspace && cargo test --workspace. Commit if green, mark it done in PLAN.md, then stop. If tests fail, stop and report.", repo, line)
+		start := time.Now()
 		if !runSession(repo, prompt) {
+			log.log("session failed after %s", time.Since(start).Round(time.Second))
 			failures++
 			if failures >= maxFailures {
-				fmt.Fprintln(os.Stderr, "too many failures, stopping")
+				log.log("too many failures, stopping")
 				os.Exit(1)
 			}
 			continue
 		}
+		log.log("session done in %s", time.Since(start).Round(time.Second))
 		// verify
 		test := exec.Command("cargo", "test", "--workspace")
 		test.Dir = repo
 		test.Stdout = os.Stdout
 		test.Stderr = os.Stderr
 		if err := test.Run(); err != nil {
-			fmt.Fprintln(os.Stderr, "tests failed, stopping")
+			log.log("tests failed, stopping")
 			os.Exit(1)
 		}
+		log.log("tests green")
 		markDone(planPath, idx)
 		if gitHead(repo) == headBefore {
 			gitCommit(repo, "openloop: "+line)
+			log.log("committed increment")
+		} else {
+			log.log("increment committed by session")
 		}
 		failures = 0
 	}
@@ -108,7 +125,7 @@ func gitHead(repo string) string {
 }
 
 func gitCommit(repo, msg string) {
-	add := exec.Command("git", "-C", repo, "add", "-A")
+	add := exec.Command("git", "-C", repo, "add", "-A", "--", ".", ":(exclude)openloop.log")
 	add.Stdout = os.Stdout
 	add.Stderr = os.Stderr
 	add.Run()
