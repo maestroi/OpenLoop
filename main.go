@@ -378,7 +378,7 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
 	d := timeoutFor(name)
 	if len(ladder) > 1 && model == ladder[len(ladder)-1] {
-		d *= 2 // the top rung thinks longer
+		d *= 3 // the top rung thinks longer (~3x medium in the benchmark)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
