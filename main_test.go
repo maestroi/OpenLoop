@@ -140,3 +140,15 @@ func TestLogExcludedLocally(t *testing.T) {
 		t.Fatal("openloop.log should be invisible to git")
 	}
 }
+
+func TestLogNeverCommittedEvenWithoutExclude(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run() // note: no excludeLog
+	os.WriteFile(filepath.Join(dir, "ok.txt"), []byte("1"), 0644)
+	os.WriteFile(filepath.Join(dir, "openloop.log"), []byte("log"), 0644)
+	gitCommit(dir, "x")
+	out, _ := exec.Command("git", "-C", dir, "ls-tree", "-r", "--name-only", "HEAD").Output()
+	if strings.Contains(string(out), "openloop.log") || !strings.Contains(string(out), "ok.txt") {
+		t.Fatalf("committed: %q", out)
+	}
+}

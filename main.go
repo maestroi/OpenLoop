@@ -287,9 +287,9 @@ func ensureBranch(repo string) string {
 	return name
 }
 
-var secretName = regexp.MustCompile(`(?i)(^|/)(\.env(\..*)?|id_(rsa|ed25519|ecdsa)|.*\.(pem|key|p12|pfx)|credentials(\.json)?|\.npmrc|\.netrc)$`)
+var secretName = regexp.MustCompile(`(?i)(^|/)(\.env(\..*)?|id_(rsa|ed25519|ecdsa)|.*\.(pem|key|p12|pfx)|credentials(\.json)?|\.npmrc|\.netrc|openloop\.log)$`)
 
-// unstageSecrets keeps obviously sensitive files out of auto-commits (add -A stages everything).
+// unstageSecrets keeps sensitive files (and openloop.log, even if excludeLog failed or the repo tracks it) out of auto-commits.
 func unstageSecrets(repo string) {
 	out, _ := exec.Command("git", "-C", repo, "diff", "--cached", "--name-only", "-z").Output()
 	for _, f := range strings.Split(string(out), "\x00") {
