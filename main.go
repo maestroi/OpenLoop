@@ -20,6 +20,7 @@ const (
 	maxBad         = 12              // consecutive dead sessions (opencode/model down): give up after backoffs
 	quickFail      = 2 * time.Minute // a session dying faster than this is infrastructure, not the increment
 	sessionTimeout = 60 * time.Minute
+	maxCompactions = 3 // a session this far into context thrash is not converging; abort it and split
 	verifyTimeout  = 20 * time.Minute
 )
 
@@ -102,7 +103,7 @@ func main() {
 				}
 				continue
 			}
-			reason = "session failed or timed out"
+			reason = "session failed, timed out, or aborted after too many context compactions (increment too big)"
 		} else if contains(changedFiles(repo, headBefore), "verify.sh") {
 			reason = "session modified verify.sh, which is not allowed"
 		} else if out, err := verify(repo); err != nil {
@@ -343,7 +344,7 @@ func runSession(repo, name, prompt string, log *logger) bool {
 		log.log("could not start opencode")
 		return false
 	}
-	st := readEvents(out, log)
+	st := readEvents(out, log, cancel)
 	err = cmd.Wait()
 	log.log("%s %s | %s", name, st.elapsed(), st)
 	if err != nil {

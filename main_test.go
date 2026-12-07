@@ -59,7 +59,7 @@ func TestReadEventsStats(t *testing.T) {
 {"type":"step_start","timestamp":3000}
 {"type":"step_finish","timestamp":5000,"part":{"tokens":{"input":9000,"output":60,"cache":{"read":0}}}}
 `
-	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")))
+	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")), nil)
 	if st.steps != 2 || st.tools != 1 || st.compactions != 1 || st.peakCtx != 50010 || st.outTok != 120 {
 		t.Fatalf("bad stats: %+v", st)
 	}
@@ -191,5 +191,18 @@ func TestVerifyReportsFailure(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "verify.sh"), []byte("exit 3\n"), 0644)
 	if _, err := verify(dir); err == nil {
 		t.Fatal("expected failure for exit 3")
+	}
+}
+
+func TestAbortsAfterMaxCompactions(t *testing.T) {
+	var ev strings.Builder
+	for i := 0; i < maxCompactions; i++ { // each pair: big ctx, then a drop
+		ev.WriteString(`{"type":"step_finish","part":{"tokens":{"input":100000,"output":1}}}` + "\n")
+		ev.WriteString(`{"type":"step_finish","part":{"tokens":{"input":9000,"output":1}}}` + "\n")
+	}
+	stopped := 0
+	readEvents(strings.NewReader(ev.String()), newLogger(filepath.Join(t.TempDir(), "l")), func() { stopped++ })
+	if stopped != 1 {
+		t.Fatalf("stop called %d times, want 1", stopped)
 	}
 }

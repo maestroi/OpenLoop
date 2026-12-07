@@ -47,13 +47,17 @@ type event struct {
 
 // readEvents consumes opencode's --format json stream. Compactions are logged live
 // (explicit event, or context size dropping by more than half between steps).
-func readEvents(r io.Reader, log *logger) *stats {
+func readEvents(r io.Reader, log *logger, stop func()) *stats {
 	st := &stats{start: time.Now()}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 16<<20) // tool outputs can be big
 	compacted := func(from, to int) {
 		st.compactions++
 		log.log("WARN compaction #%d (ctx %s -> %s)", st.compactions, k(from), k(to))
+		if st.compactions == maxCompactions && stop != nil {
+			log.log("ABORT: %d compactions, the task does not fit the context; stopping session", maxCompactions)
+			stop()
+		}
 	}
 	for sc.Scan() {
 		var e event
