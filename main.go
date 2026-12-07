@@ -79,7 +79,7 @@ func main() {
 		headBefore := gitHead(repo)
 		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. If tests fail, stop and report.%s", repo, line, lastFail)
 		reason := ""
-		if !runSession(repo, prompt, log) {
+		if !runSession(repo, "increment", prompt, log) {
 			reason = "session failed or timed out"
 		} else if out, err := verify(repo); err != nil {
 			reason = "verify.sh failed:\n" + out
@@ -114,7 +114,7 @@ func main() {
 // oneShot runs a non-increment session; commits on success, resets on failure.
 func oneShot(repo string, log *logger, name, commitMsg, prompt string) bool {
 	h := gitHead(repo)
-	if !runSession(repo, prompt, log) {
+	if !runSession(repo, name, prompt, log) {
 		gitReset(repo, h)
 		log.log("%s session failed", name)
 		return false
@@ -228,7 +228,7 @@ func preflight(repo string, log *logger) bool {
 			continue
 		}
 		log.log("%s missing, bootstrapping", s.file)
-		if !runSession(repo, fmt.Sprintf(s.prompt, repo), log) {
+		if !runSession(repo, "bootstrap "+s.file, fmt.Sprintf(s.prompt, repo), log) {
 			log.log("bootstrap of %s failed", s.file)
 			return false
 		}
@@ -247,7 +247,7 @@ func preflight(repo string, log *logger) bool {
 
 // runSession runs opencode with JSON events and logs one summary line:
 // steps, tools, peak context, compactions, output tok/s. Agent text is not echoed.
-func runSession(repo, prompt string, log *logger) bool {
+func runSession(repo, name, prompt string, log *logger) bool {
 	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
 	ctx, cancel := context.WithTimeout(context.Background(), sessionTimeout)
 	defer cancel() // ponytail: kills opencode only, not grandchildren; use process group if orphans appear
@@ -262,9 +262,9 @@ func runSession(repo, prompt string, log *logger) bool {
 	}
 	st := readEvents(out, log)
 	err = cmd.Wait()
-	log.log("session %s | %s", st.elapsed(), st)
+	log.log("%s %s | %s", name, st.elapsed(), st)
 	if err != nil {
-		log.log("session error: %v %s", err, firstLines(tail(errBuf.String(), 500), 3))
+		log.log("%s error: %v %s", name, err, firstLines(tail(errBuf.String(), 500), 3))
 		return false
 	}
 	return true
