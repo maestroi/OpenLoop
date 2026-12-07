@@ -30,7 +30,8 @@ func main() {
 		fmt.Printf("increment: %s\n", line)
 		headBefore := gitHead(repo)
 		prompt := fmt.Sprintf("Read PLAN.md in %s. Do the first unchecked increment: %s. Run cargo check --workspace && cargo test --workspace. Commit if green, mark it done in PLAN.md, then stop. If tests fail, stop and report.", repo, line)
-		cmd := exec.Command("opencode", "--model", "qwen3.8-27b/caveling-2-mini", "--prompt", prompt, repo)
+		cmd := exec.Command("opencode", "run", "--model", "qwen3.8-27b/caveling-2-mini", "--auto", prompt)
+		cmd.Dir = repo
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		cmd.Stdin = os.Stdin
