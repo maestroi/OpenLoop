@@ -3,7 +3,7 @@
 # Runs openloop detached; pid and stderr live in <repo>/.git (never shows up as a repo change).
 set -euo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 BIN="$HERE/openloop"
 # Model ladder: first rung for every increment, next rung on failure; planning uses the last.
 # Override by exporting OPENLOOP_LADDER (see README).

@@ -95,7 +95,7 @@ func main() {
 		}
 		log.log("increment: %s", line)
 		headBefore := gitHead(repo)
-		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report.%s", repo, line, lastFail)
+		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, lastFail)
 		start := time.Now()
 		reason, tooBig := "", false
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {

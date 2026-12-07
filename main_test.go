@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -255,5 +256,36 @@ func TestThinkTokensCounted(t *testing.T) {
 	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")), nil)
 	if st.think != 400 || !strings.Contains(st.String(), "think 400") {
 		t.Fatalf("think=%d %s", st.think, st)
+	}
+}
+
+func TestThrashDetected(t *testing.T) {
+	call := `{"type":"tool_use","part":{"tool":"shell","state":{"status":"completed","input":{"command":"cargo test"}}}}` + "\n"
+	stopped := 0
+	st := readEvents(strings.NewReader(strings.Repeat(call, maxRepeats)), newLogger(filepath.Join(t.TempDir(), "l")), func() { stopped++ })
+	if stopped != 1 || !strings.HasPrefix(st.lastErr, "thrashing") {
+		t.Fatalf("repeat loop: stopped=%d err=%q", stopped, st.lastErr)
+	}
+	var ev strings.Builder // varied reads, never an edit
+	for i := 0; i < maxNoEditing; i++ {
+		fmt.Fprintf(&ev, `{"type":"tool_use","part":{"tool":"read","state":{"input":{"filePath":"f%d"}}}}`+"\n", i)
+	}
+	stopped = 0
+	readEvents(strings.NewReader(ev.String()), newLogger(filepath.Join(t.TempDir(), "l")), func() { stopped++ })
+	if stopped != 1 {
+		t.Fatalf("no-edit run: stopped=%d", stopped)
+	}
+	ev.Reset() // an edit every 10 calls is fine
+	for i := 0; i < 200; i++ {
+		tool := "read"
+		if i%10 == 0 {
+			tool = "edit"
+		}
+		fmt.Fprintf(&ev, `{"type":"tool_use","part":{"tool":"%s","state":{"input":{"n":%d}}}}`+"\n", tool, i)
+	}
+	stopped = 0
+	readEvents(strings.NewReader(ev.String()), newLogger(filepath.Join(t.TempDir(), "l")), func() { stopped++ })
+	if stopped != 0 {
+		t.Fatal("healthy session aborted")
 	}
 }

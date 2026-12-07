@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -16,6 +17,8 @@ type stats struct {
 	genMs                               int64
 	lastErr                             string // last error event or abort reason
 	think, retries                      int    // reasoning tokens; consecutive transport retries
+	lastCall                            string // tool+input of the previous call
+	repeats, sinceEdit                  int    // identical calls in a row; tool calls since the last edit
 }
 
 func (s *stats) elapsed() time.Duration { return time.Since(s.start).Round(time.Second) }
@@ -40,12 +43,44 @@ type event struct {
 	Timestamp int64                          `json:"timestamp"`
 	Error     struct{ Type, Message string } `json:"error"`
 	Part      struct {
-		State  struct{ Status string } `json:"state"`
+		Tool  string `json:"tool"`
+		State struct {
+			Status string
+			Input  json.RawMessage
+		} `json:"state"`
 		Tokens struct {
 			Input, Output, Reasoning int
 			Cache                    struct{ Read, Write int }
 		} `json:"tokens"`
 	} `json:"part"`
+}
+
+const (
+	maxRepeats   = 4  // identical tool calls in a row = stuck in a loop
+	maxNoEditing = 50 // tool calls without any edit = exploring, not fixing
+)
+
+// thrash reports why a session looks hopeless, from its tool-call stream alone.
+func (s *stats) thrash(tool, input string) string {
+	call := tool + input
+	if call == s.lastCall {
+		s.repeats++
+	} else {
+		s.lastCall, s.repeats = call, 1
+	}
+	if strings.Contains(tool, "edit") || strings.Contains(tool, "write") || strings.Contains(tool, "patch") ||
+		(tool == "shell" || tool == "bash") && (strings.Contains(input, "sed -i") || strings.Contains(input, ">")) {
+		s.sinceEdit = 0
+	} else {
+		s.sinceEdit++
+	}
+	switch {
+	case s.repeats == maxRepeats:
+		return fmt.Sprintf("thrashing: same %s call %d times in a row", tool, s.repeats)
+	case s.sinceEdit == maxNoEditing:
+		return fmt.Sprintf("thrashing: %d tool calls without an edit", s.sinceEdit)
+	}
+	return ""
 }
 
 // readEvents consumes opencode's --format json stream. Compactions are logged live
@@ -75,6 +110,11 @@ func readEvents(r io.Reader, log *logger, stop func()) *stats {
 			st.tools++
 			if e.Part.State.Status == "error" {
 				st.toolErrs++
+			}
+			if why := st.thrash(e.Part.Tool, string(e.Part.State.Input)); why != "" && stop != nil {
+				st.lastErr = why
+				log.log("ABORT: %s", why)
+				stop()
 			}
 		case "retry":
 			if st.retries++; st.retries == 1 {
