@@ -96,7 +96,7 @@ func main() {
 		headBefore := gitHead(repo)
 		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report.%s", repo, line, lastFail)
 		start := time.Now()
-		reason := ""
+		reason, tooBig := "", false
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
 			if time.Since(start) < quickFail || strings.HasPrefix(lastSessionErr, "provider.") { // opencode/model down: not this increment's fault
 				gitReset(repo, headBefore)
@@ -105,7 +105,7 @@ func main() {
 				}
 				continue
 			}
-			reason = "session failed or timed out (increment likely too big): " + lastSessionErr
+			reason, tooBig = "session failed or timed out (increment likely too big): "+lastSessionErr, true
 		} else if contains(changedFiles(repo, headBefore), "verify.sh") {
 			reason = "session modified verify.sh, which is not allowed"
 		} else if out, err := verify(repo); err != nil {
@@ -119,12 +119,13 @@ func main() {
 			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
 			lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
 			switch {
-			case attempts[line] < len(ladder):
-				// retry the same increment on the next, smarter rung
+			case attempts[line] < len(ladder) && !(tooBig && !split[line]):
+				// wrong answer (verify failed): retry on the next, smarter rung.
+				// A session that blew its time/context/output budget is too big for any rung (xhigh never rescued one), so it splits at once.
 			case !split[line]:
 				// every rung failed: too big. split once; pieces start back at the first rung
 				split[line] = true
-				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments, each doable in one short session. Edit PLAN.md only, then stop.", line, repo))
+				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments. Each must touch one function or file, need at most ~30 tool calls, and not require reading large files (the session ran out of context). Put any investigation (find the failing case, record exact values) in its own first increment. Edit PLAN.md only, then stop.", line, repo))
 			default:
 				log.log("blocked: %s", line)
 				markBlocked(planPath, idx)
