@@ -1,0 +1,89 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"time"
+)
+
+type stats struct {
+	start                               time.Time
+	steps, tools, toolErrs, compactions int
+	peakCtx, lastCtx, outTok            int
+	stepStart                           int64 // ms
+	genMs                               int64
+}
+
+func (s *stats) elapsed() time.Duration { return time.Since(s.start).Round(time.Second) }
+
+func (s *stats) String() string {
+	r := fmt.Sprintf("%d steps, %d tools (%d err) | ctx peak %s | compactions %d", s.steps, s.tools, s.toolErrs, k(s.peakCtx), s.compactions)
+	if s.genMs > 0 {
+		r += fmt.Sprintf(" | out %s @ %.0f tok/s gen, %.0f wall", k(s.outTok), float64(s.outTok)/(float64(s.genMs)/1000), float64(s.outTok)/time.Since(s.start).Seconds())
+	}
+	return r
+}
+
+func k(n int) string {
+	if n >= 1000 {
+		return fmt.Sprintf("%.1fk", float64(n)/1000)
+	}
+	return fmt.Sprint(n)
+}
+
+type event struct {
+	Type      string `json:"type"`
+	Timestamp int64  `json:"timestamp"`
+	Part      struct {
+		State  struct{ Status string } `json:"state"`
+		Tokens struct {
+			Input, Output int
+			Cache         struct{ Read, Write int }
+		} `json:"tokens"`
+	} `json:"part"`
+}
+
+// readEvents consumes opencode's --format json stream. Compactions are logged live
+// (explicit event, or context size dropping by more than half between steps).
+func readEvents(r io.Reader, log *logger) *stats {
+	st := &stats{start: time.Now()}
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 1<<20), 16<<20) // tool outputs can be big
+	compacted := func(from, to int) {
+		st.compactions++
+		log.log("WARN compaction #%d (ctx %s -> %s)", st.compactions, k(from), k(to))
+	}
+	for sc.Scan() {
+		var e event
+		if json.Unmarshal(sc.Bytes(), &e) != nil {
+			continue
+		}
+		switch e.Type {
+		case "step_start":
+			st.stepStart = e.Timestamp
+		case "tool_use":
+			st.tools++
+			if e.Part.State.Status == "error" {
+				st.toolErrs++
+			}
+		case "compaction":
+			compacted(st.lastCtx, 0)
+		case "step_finish":
+			st.steps++
+			t := e.Part.Tokens
+			ctx := t.Input + t.Cache.Read + t.Cache.Write
+			if st.lastCtx > 0 && ctx < st.lastCtx/2 {
+				compacted(st.lastCtx, ctx)
+			}
+			st.lastCtx = ctx
+			st.peakCtx = max(st.peakCtx, ctx)
+			st.outTok += t.Output
+			if st.stepStart > 0 {
+				st.genMs += e.Timestamp - st.stepStart
+			}
+		}
+	}
+	return st
+}

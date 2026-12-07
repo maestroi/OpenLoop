@@ -2,7 +2,9 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -16,5 +18,82 @@ func TestEmptyPlanDetection(t *testing.T) {
 	}
 	if line != "" {
 		t.Fatalf("expected empty, got %q", line)
+	}
+}
+
+func TestBlockedSkippedAndResetRestores(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	p := filepath.Join(dir, "PLAN.md")
+	os.WriteFile(p, []byte("- [ ] a\n- [ ] b\n"), 0644)
+	run("init", "-q")
+	run("-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+	run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+	head := gitHead(dir)
+
+	markBlocked(p, 0)
+	if line, _, _ := nextIncrement(p); line != "b" {
+		t.Fatalf("blocked item not skipped, got %q", line)
+	}
+	os.WriteFile(filepath.Join(dir, "junk.txt"), []byte("x"), 0644)
+	if !gitDirty(dir) {
+		t.Fatal("expected dirty")
+	}
+	gitReset(dir, head)
+	if gitDirty(dir) {
+		t.Fatal("reset left tree dirty")
+	}
+	if line, _, _ := nextIncrement(p); line != "a" {
+		t.Fatalf("reset should restore PLAN.md, got %q", line)
+	}
+}
+
+func TestReadEventsStats(t *testing.T) {
+	ev := `{"type":"step_start","timestamp":1000}
+{"type":"tool_use","part":{"state":{"status":"completed"}}}
+{"type":"step_finish","timestamp":3000,"part":{"tokens":{"input":10,"output":60,"cache":{"read":50000}}}}
+{"type":"step_start","timestamp":3000}
+{"type":"step_finish","timestamp":5000,"part":{"tokens":{"input":9000,"output":60,"cache":{"read":0}}}}
+`
+	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")))
+	if st.steps != 2 || st.tools != 1 || st.compactions != 1 || st.peakCtx != 50010 || st.outTok != 120 {
+		t.Fatalf("bad stats: %+v", st)
+	}
+	if !strings.Contains(st.String(), "30 tok/s gen") {
+		t.Fatalf("tok/s wrong: %s", st)
+	}
+}
+
+func TestBranchAndPush(t *testing.T) {
+	dir, remote := t.TempDir(), t.TempDir()
+	git := func(d string, args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", d, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+		return string(out)
+	}
+	git(remote, "init", "-q", "--bare")
+	git(dir, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(dir, "a"), []byte("1"), 0644)
+	git(dir, "add", "-A")
+	git(dir, "commit", "-qm", "init")
+	git(dir, "remote", "add", "origin", remote)
+
+	b := ensureBranch(dir)
+	if !strings.HasPrefix(b, "openloop/") {
+		t.Fatalf("branch = %q", b)
+	}
+	os.WriteFile(filepath.Join(dir, "b"), []byte("2"), 0644)
+	gitCommit(dir, "feat")
+	if got := git(remote, "branch", "--list", b); !strings.Contains(got, b) {
+		t.Fatalf("branch not pushed: %q", got)
+	}
+	if got := git(remote, "branch", "--list", "main"); got != "" {
+		t.Fatalf("main must not be pushed: %q", got)
 	}
 }
