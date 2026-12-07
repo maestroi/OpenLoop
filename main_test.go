@@ -163,3 +163,33 @@ func TestFindGoalCaseInsensitive(t *testing.T) {
 		t.Fatalf("got %q", g)
 	}
 }
+
+func TestGoalMetTrustsDoneOnlyIfVerifyPasses(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	log := newLogger(filepath.Join(t.TempDir(), "l"))
+	os.WriteFile(filepath.Join(dir, "verify.sh"), []byte("exit 1\n"), 0644)
+	if goalMet(dir, log) {
+		t.Fatal("no DONE file: must not be met")
+	}
+	os.WriteFile(filepath.Join(dir, "DONE"), []byte("trust me"), 0644)
+	if goalMet(dir, log) {
+		t.Fatal("DONE with failing verify must not count")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "DONE")); err == nil {
+		t.Fatal("false DONE should be removed")
+	}
+	os.WriteFile(filepath.Join(dir, "verify.sh"), []byte("exit 0\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "DONE"), []byte("ok"), 0644)
+	if !goalMet(dir, log) {
+		t.Fatal("DONE with passing verify should count")
+	}
+}
+
+func TestVerifyReportsFailure(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "verify.sh"), []byte("exit 3\n"), 0644)
+	if _, err := verify(dir); err == nil {
+		t.Fatal("expected failure for exit 3")
+	}
+}

@@ -9,13 +9,19 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
-const maxFailures = 3
-const maxRounds = 10
-const maxAttempts = 2 // fail -> split -> fail -> block; each attempt can cost up to sessionTimeout
-const sessionTimeout = 60 * time.Minute
+const (
+	maxAttempts    = 2               // fail -> split -> fail -> block; each attempt can cost up to sessionTimeout
+	maxStalled     = 3               // idle refine/bug-hunt rounds in a row: goal presumably met or nothing more to do
+	maxBlockStreak = 5               // increments blocked in a row with no green one: stuck, stop instead of churning
+	maxBad         = 12              // consecutive dead sessions (opencode/model down): give up after backoffs
+	quickFail      = 2 * time.Minute // a session dying faster than this is infrastructure, not the increment
+	sessionTimeout = 60 * time.Minute
+	verifyTimeout  = 20 * time.Minute
+)
 
 func main() {
 	if len(os.Args) != 2 {
@@ -40,10 +46,9 @@ func main() {
 	if l, _, _ := nextIncrement(planPath); l != "" {
 		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and NOTES.md (if present) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
 	}
-	failures := 0
-	rounds := 0
 	attempts := map[string]int{}
 	lastFail := ""
+	bad, idle, blockStreak := 0, 0, 0
 	for {
 		line, idx, err := nextIncrement(planPath)
 		if err != nil {
@@ -51,64 +56,128 @@ func main() {
 			os.Exit(1)
 		}
 		if line == "" {
-			if rounds >= maxRounds {
-				log.log("stopping after %d rounds", rounds)
-				return
-			}
-			rounds++
-			log.log("round %d: plan exhausted, refining", rounds)
-			if !oneShot(repo, log, "refine", "openloop: refine plan", fmt.Sprintf("Read PLAN.md in %s. PLAN is done. Read GOAL.md and NOTES.md. Rewrite PLAN.md with the remaining `- [ ]` increments needed to reach that goal, or leave it with none if the goal is met, then stop.", repo)) {
-				if failures++; failures >= maxFailures {
-					log.log("too many failures, stopping")
+			log.log("plan exhausted, refining")
+			if !oneShot(repo, log, "refine", "openloop: refine plan", fmt.Sprintf("Read PLAN.md, GOAL.md and NOTES.md in %s. No unchecked increments remain. First reconsider each blocked `- [!]` item using NOTES.md: if still needed, add a different approach or smaller steps as new `- [ ]` lines (leave the `- [!]` line). Then check GOAL.md's success criteria by actually running them. If every criterion is verified met, create a file named DONE containing the evidence and stop. Otherwise add the remaining `- [ ]` increments needed, each one focused change of about 10 minutes, then stop.", repo)) {
+				if !pause(&bad, log) {
 					os.Exit(1)
 				}
 				continue
 			}
-			failures = 0
-			if line, _, _ = nextIncrement(planPath); line == "" { // refinement produced nothing; bug-hunt
-				if !oneShot(repo, log, "bug-hunt", "openloop: bug-hunt", fmt.Sprintf("Read GOAL.md and NOTES.md in %s. Run ./verify.sh and any checks GOAL.md names. Fix failures, commit, then stop.", repo)) {
-					if failures++; failures >= maxFailures {
-						log.log("too many failures, stopping")
-						os.Exit(1)
-					}
+			bad = 0
+			if goalMet(repo, log) {
+				return
+			}
+			if l, _, _ := nextIncrement(planPath); l != "" {
+				continue
+			}
+			before := gitHead(repo) // refine added nothing: bug-hunt, and count it idle if it commits nothing
+			if !oneShot(repo, log, "bug-hunt", "openloop: bug-hunt", fmt.Sprintf("Read GOAL.md and NOTES.md in %s. Run ./verify.sh and any checks GOAL.md names. Fix failures and commit. If everything passes and the goal is met, create a file named DONE containing the evidence. Then stop.", repo)) {
+				if !pause(&bad, log) {
+					os.Exit(1)
 				}
+				continue
+			}
+			bad = 0
+			if goalMet(repo, log) {
+				return
+			}
+			if gitHead(repo) != before {
+				idle = 0
+			} else if idle++; idle >= maxStalled {
+				log.log("stalled: %d rounds with nothing to refine or fix; stopping", idle)
+				return
 			}
 			continue
 		}
 		log.log("increment: %s", line)
 		headBefore := gitHead(repo)
-		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. If tests fail, stop and report.%s", repo, line, lastFail)
+		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report.%s", repo, line, lastFail)
+		start := time.Now()
 		reason := ""
 		if !runSession(repo, "increment", prompt, log) {
+			if time.Since(start) < quickFail { // opencode/model down: not this increment's fault
+				gitReset(repo, headBefore)
+				if !pause(&bad, log) {
+					os.Exit(1)
+				}
+				continue
+			}
 			reason = "session failed or timed out"
+		} else if contains(changedFiles(repo, headBefore), "verify.sh") {
+			reason = "session modified verify.sh, which is not allowed"
 		} else if out, err := verify(repo); err != nil {
 			reason = "verify.sh failed:\n" + out
 		}
+		bad = 0
 		if reason != "" {
 			attempts[line]++
 			log.log("attempt %d/%d failed: %s", attempts[line], maxAttempts, firstLines(reason, 4))
 			gitReset(repo, headBefore)
 			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
+			lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
 			switch {
 			case attempts[line] >= maxAttempts:
 				log.log("blocked: %s", line)
 				markBlocked(planPath, idx)
 				gitCommit(repo, "openloop: blocked "+line)
 				lastFail = ""
+				if blockStreak++; blockStreak >= maxBlockStreak {
+					log.log("stuck: %d increments blocked in a row; stopping", blockStreak)
+					return
+				}
 			case attempts[line] == maxAttempts-1:
 				// too big for the model: split once, then take the last attempt (on the pieces if split worked)
-				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed twice; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments, each doable in one short session. Edit PLAN.md only, then stop.", line, repo))
-				lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
-			default:
-				lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
+				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments, each doable in one short session. Edit PLAN.md only, then stop.", line, repo))
 			}
 			continue
 		}
 		log.log("green: %s", line)
-		lastFail = ""
+		lastFail, idle, blockStreak = "", 0, 0
 		markDone(planPath, idx)
 		gitCommit(repo, "openloop: "+line) // no-op if the session already committed everything
 	}
+}
+
+// pause backs off after a dead session (opencode/model unreachable); false = give up.
+func pause(bad *int, log *logger) bool {
+	if *bad++; *bad >= maxBad {
+		log.log("%d dead sessions in a row; giving up", *bad)
+		return false
+	}
+	d := min(time.Duration(*bad)*2*time.Minute, 20*time.Minute)
+	log.log("session did not work out (%d in a row); retrying in %s", *bad, d)
+	time.Sleep(d)
+	return true
+}
+
+// goalMet trusts a DONE file only if verify.sh passes right now; otherwise it removes DONE.
+func goalMet(repo string, log *logger) bool {
+	if _, err := os.Stat(repo + "/DONE"); err != nil {
+		return false
+	}
+	if out, err := verify(repo); err != nil {
+		log.log("DONE claimed but verify.sh fails (%s); removing DONE", firstLines(tail(out, 300), 2))
+		os.Remove(repo + "/DONE")
+		gitCommit(repo, "openloop: goal not met")
+		return false
+	}
+	log.log("goal met (DONE + verify.sh green); stopping")
+	return true
+}
+
+// changedFiles lists tracked files that differ from head (committed or not).
+func changedFiles(repo, head string) []string {
+	out, _ := exec.Command("git", "-C", repo, "diff", "--name-only", "-z", head).Output()
+	return strings.Split(string(out), "\x00")
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 // oneShot runs a non-increment session; commits on success, resets on failure.
@@ -145,11 +214,24 @@ func firstLines(s string, n int) string {
 // verify runs verify.sh, returning combined output.
 func verify(repo string) (string, error) {
 	var buf bytes.Buffer
-	cmd := exec.Command("sh", "verify.sh")
+	ctx, cancel := context.WithTimeout(context.Background(), verifyTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "verify.sh")
 	cmd.Dir = repo
 	cmd.Stdout, cmd.Stderr = &buf, &buf
+	killGroup(cmd)
 	err := cmd.Run()
+	if ctx.Err() != nil {
+		err = fmt.Errorf("verify.sh timed out after %s", verifyTimeout)
+		buf.WriteString(err.Error())
+	}
 	return buf.String(), err
+}
+
+// killGroup makes a timeout kill the whole process tree (cargo, test ROMs, ...), not just the shell.
+func killGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 }
 
 func tail(s string, n int) string {
@@ -250,9 +332,10 @@ func preflight(repo string, log *logger) bool {
 func runSession(repo, name, prompt string, log *logger) bool {
 	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
 	ctx, cancel := context.WithTimeout(context.Background(), sessionTimeout)
-	defer cancel() // ponytail: kills opencode only, not grandchildren; use process group if orphans appear
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "opencode", "run", "--model", "qwen3.8-27b/caveling-2-mini", "--format", "json", "--auto", prompt)
 	cmd.Dir = repo
+	killGroup(cmd)
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
 	out, err := cmd.StdoutPipe()
