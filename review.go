@@ -1,0 +1,124 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+type action int
+
+const (
+	retry action = iota // same increment, next rung
+	doSplit
+	block
+)
+
+// decide picks what to do after a failed attempt (attempts already counts it).
+// Wrong answers climb the ladder; a session that blew its time/context/output budget is too big for any rung, so it splits first.
+func decide(attempts, rungs int, tooBig, alreadySplit bool) action {
+	switch {
+	case attempts < rungs && !(tooBig && !alreadySplit):
+		return retry
+	case !alreadySplit:
+		return doSplit
+	default:
+		return block
+	}
+}
+
+// review has a fresh session look at a green diff for cheating or collateral damage.
+// Returns the rejection reason, or "" to accept. Fails open: a broken reviewer never blocks work that verify.sh passed.
+func review(repo, head, line string, log *logger) string {
+	if os.Getenv("OPENLOOP_REVIEW") == "off" || !hasCodeChange(changedFiles(repo, head)) {
+		return ""
+	}
+	os.Remove(repo + "/REJECT")
+	prompt := fmt.Sprintf("You are a strict reviewer. In %s, run `git diff --stat %s` and read the diff of the files that matter (never cat huge files). The task was: %s. verify.sh already passes. Reject only if the change cheats or does damage: edits a test's expected values or deletes/skips/loosens a test or ratchet entry to make it pass, hardcodes outputs for specific test inputs, disables a check, or makes unrelated changes. Do not edit any code. If the change is acceptable, do nothing and stop. If not, write one line explaining why into a file named REJECT and stop.", repo, head, line)
+	if !runSession(repo, "review", modelFor("review", 0), prompt, log) {
+		log.log("review session failed; accepting")
+		os.Remove(repo + "/REJECT")
+		return ""
+	}
+	return reviewVerdict(repo)
+}
+
+// hasCodeChange: anything besides the bookkeeping files every increment touches.
+func hasCodeChange(files []string) bool {
+	for _, f := range files {
+		if f != "" && f != "PLAN.md" && f != "NOTES.md" {
+			return true
+		}
+	}
+	return false
+}
+
+// reviewVerdict reads and removes the REJECT file.
+func reviewVerdict(repo string) string {
+	data, err := os.ReadFile(repo + "/REJECT")
+	os.Remove(repo + "/REJECT")
+	if err != nil {
+		return ""
+	}
+	if s := strings.TrimSpace(string(data)); s != "" {
+		return s
+	}
+	return "reviewer rejected without a reason"
+}
+
+// finish opens a draft PR for the openloop branch when the run ends normally. It never merges.
+// Opt out with OPENLOOP_PR=none; skipped without gh, a remote, commits, or when a PR already exists.
+func finish(repo string, log *logger) {
+	if os.Getenv("OPENLOOP_PR") == "none" || pushRemote() == "none" {
+		return
+	}
+	git := func(args ...string) string {
+		out, _ := exec.Command("git", append([]string{"-C", repo}, args...)...).Output()
+		return strings.TrimSpace(string(out))
+	}
+	branch := git("symbolic-ref", "--short", "HEAD")
+	if _, err := exec.LookPath("gh"); err != nil || !strings.HasPrefix(branch, "openloop/") {
+		return
+	}
+	base := strings.TrimPrefix(git("symbolic-ref", "--short", "refs/remotes/"+pushRemote()+"/HEAD"), pushRemote()+"/")
+	if base == "" {
+		base = "main"
+	}
+	subjects := git("log", "--format=%s", "--reverse", base+".."+branch)
+	if subjects == "" {
+		return
+	}
+	gitPush(repo)
+	gh := func(args ...string) (string, error) {
+		c := exec.Command("gh", args...)
+		c.Dir = repo
+		out, err := c.CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	if n, err := gh("pr", "list", "--head", branch, "--json", "number", "--jq", "length"); err != nil || n != "0" {
+		return
+	}
+	var done, blocked []string
+	for _, s := range strings.Split(subjects, "\n") {
+		if strings.HasPrefix(s, "openloop: ") && !strings.HasPrefix(s, "openloop: note") && !strings.HasPrefix(s, "openloop: tighten") {
+			done = append(done, "- "+s)
+		}
+	}
+	plan, _ := os.ReadFile(repo + "/PLAN.md")
+	for _, l := range strings.Split(string(plan), "\n") {
+		if strings.Contains(l, "- [!]") {
+			blocked = append(blocked, l)
+		}
+	}
+	body := "Opened by openloop at the end of a run. Review before merging; nothing was merged automatically.\n\n## Commits\n" + strings.Join(done, "\n")
+	if len(blocked) > 0 {
+		body += "\n\n## Blocked increments\n" + strings.Join(blocked, "\n")
+	}
+	url, err := gh("pr", "create", "--draft", "--base", base, "--head", branch, "--title", "openloop: "+branch, "--body", redact(body))
+	if err != nil {
+		log.log("could not open PR: %s", firstLines(url, 2))
+		return
+	}
+	log.log("opened draft PR: %s", url)
+}

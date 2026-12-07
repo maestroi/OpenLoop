@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# openloopctl start|stop|restart|status|logs <repo-dir>
+# openloopctl start|stop|restart|status|logs|report <repo-dir>
 # Runs openloop detached; pid and stderr live in <repo>/.git (never shows up as a repo change).
 set -euo pipefail
 
@@ -11,7 +11,7 @@ BIN="$HERE/openloop"
 export OPENLOOP_LADDER
 
 cmd="${1:-}"; repo="${2:-}"
-[[ -n "$cmd" && -n "$repo" ]] || { echo "usage: openloopctl start|stop|restart|status|logs <repo-dir>" >&2; exit 2; }
+[[ -n "$cmd" && -n "$repo" ]] || { echo "usage: openloopctl start|stop|restart|status|logs|report <repo-dir> [all]" >&2; exit 2; }
 repo="$(cd "$repo" && pwd)"
 git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { echo "$repo is not a git repo" >&2; exit 1; }
 gitdir="$(git -C "$repo" rev-parse --absolute-git-dir)"
@@ -84,7 +84,38 @@ do_status() {
   if [[ -s "$errfile" ]]; then echo "--- stderr (tail)"; tail -n 3 "$errfile"; fi
 }
 
+# report [all]: what the log says about this run (or the whole log): throughput, per-rung outcomes, why attempts failed
+do_report() {
+  [[ -f "$logfile" ]] || { echo "no log"; return 1; }
+  local scope="${1:-}"
+  awk -v all="$scope" '
+    function secs(d,  h,m,s) { h=m=s=0; if (match(d,/[0-9]+h/)) h=substr(d,RSTART,RLENGTH-1); if (match(d,/[0-9]+m/)) m=substr(d,RSTART,RLENGTH-1); if (match(d,/[0-9.]+s/)) s=substr(d,RSTART,RLENGTH-1); return h*3600+m*60+s }
+    function mins(x) { return sprintf("%.1fm", x/60) }
+    /\] branch:/ && all != "all" { delete g; delete gs; delete f; delete why; ng=nb=ns=na=nc=0; first=""; sess=0 }
+    { if (match($0,/^\[[0-9T:-]+\]/)) { t=substr($0,2,RLENGTH-2); if (first=="") first=t; last=t } }
+    /\] (increment|review|split|tighten|refine|bug-hunt) \[/ { n=$2; name=substr($0, index($0,"] ")+2); split(name,a," "); kind=a[1]; model=name; sub(/^[^[]*\[/,"",model); sub(/\].*/,"",model); sub(/^caveling-2-mini/,"",model); if (model=="") model="base"
+      match($0,/\] [^ ]+ \[[^]]*\] [0-9hms.]+/); split(substr($0,RSTART,RLENGTH),b," "); d=secs(b[length(b)]); sess+=d
+      if (kind=="increment") { lastm=model; lastd=d }
+      if (kind=="split") ns++ ; next }
+    /\] green:/ { ng++; g[lastm]++; gs[lastm]+=lastd }
+    /\] blocked:/ { nb++ }
+    /\] attempt [0-9]+ failed/ { na++; f[lastm]++; r="verify/other"
+      if ($0 ~ /compactions/) r="context (compactions)"; else if ($0 ~ /thrashing/) r="thrashing"; else if ($0 ~ /output-limit/) r="output-limit"; else if ($0 ~ /reviewer rejected/) r="reviewer rejected"; else if ($0 ~ /too big/) r="timeout/budget"
+      why[r]++ }
+    /\] ABORT:/ { nc++ }
+    function ts(x,  c) { gsub(/[-T:]/," ",x); return mktime(x) }
+    END {
+      span=ts(last)-ts(first); h=span/3600
+      printf "span %s | green %d (%.1f/h) | attempts failed %d | splits %d | blocked %d | aborts %d\n", mins(span), ng, (h>0?ng/h:0), na, ns, nb, nc
+      printf "model time in sessions: %s (%.0f%% of span)\n", mins(sess), (span>0?100*sess/span:0)
+      for (m in g) printf "  green on %-8s %d  avg %s\n", m, g[m], mins(gs[m]/g[m])
+      for (m in f) printf "  failed on %-8s %d\n", m, f[m]
+      for (r in why) printf "  failure: %-24s %d\n", r, why[r]
+    }' "$logfile"
+}
+
 case "$cmd" in
+  report)  do_report "${3:-}" ;;
   start)   do_start ;;
   stop)    do_stop ;;
   restart) do_stop; do_start ;;

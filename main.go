@@ -39,6 +39,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "repo has uncommitted changes; commit or stash first (openloop resets failed attempts)")
 		os.Exit(1)
 	}
+	defer finish(repo, log) // normal returns (goal met, stuck, stalled) open a draft PR; os.Exit paths don't
 	log.banner("started " + time.Now().Format("2006-01-02 15:04") + "  ladder: " + os.Getenv("OPENLOOP_LADDER"))
 	if b := ensureBranch(repo); b != "" {
 		log.log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())
@@ -47,7 +48,7 @@ func main() {
 		os.Exit(1)
 	}
 	if l, _, _ := nextIncrement(planPath); l != "" {
-		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and NOTES.md (if present) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
+		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and NOTES.md (if present) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Conversely, merge an unchecked increment that only runs a check, verifies a test passes or locks a ratchet into the unchecked increment right before it (one line), since a session start costs more than the check. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
 	}
 	attempts := map[string]int{}
 	split := map[string]bool{}
@@ -99,7 +100,7 @@ func main() {
 		start := time.Now()
 		reason, tooBig := "", false
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
-			if time.Since(start) < quickFail || strings.HasPrefix(lastSessionErr, "provider.") { // opencode/model down: not this increment's fault
+			if (time.Since(start) < quickFail && !selfAbort(lastSessionErr)) || strings.HasPrefix(lastSessionErr, "provider.") { // opencode/model down: not this increment's fault
 				gitReset(repo, headBefore)
 				if !pause(&bad, log) {
 					os.Exit(1)
@@ -111,6 +112,8 @@ func main() {
 			reason = "session modified verify.sh, which is not allowed"
 		} else if out, err := verify(repo); err != nil {
 			reason = "verify.sh failed:\n" + out
+		} else if why := review(repo, headBefore, line, log); why != "" {
+			reason = "reviewer rejected the change: " + why
 		}
 		bad = 0
 		if reason != "" {
@@ -119,15 +122,14 @@ func main() {
 			gitReset(repo, headBefore)
 			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
 			lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
-			switch {
-			case attempts[line] < len(ladder) && !(tooBig && !split[line]):
-				// wrong answer (verify failed): retry on the next, smarter rung.
-				// A session that blew its time/context/output budget is too big for any rung (xhigh never rescued one), so it splits at once.
-			case !split[line]:
-				// every rung failed: too big. split once; pieces start back at the first rung
+			switch decide(attempts[line], len(ladder), tooBig, split[line]) {
+			case retry:
+				// wrong answer: next, smarter rung
+			case doSplit:
+				// too big for any rung (or every rung failed): split once; pieces start back at the first rung
 				split[line] = true
 				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments. Each must touch one function or file, need at most ~30 tool calls, and not require reading large files (the session ran out of context). Put any investigation (find the failing case, record exact values) in its own first increment. Edit PLAN.md only, then stop.", line, repo))
-			default:
+			case block:
 				log.log("blocked: %s", line)
 				markBlocked(planPath, idx)
 				gitCommit(repo, "openloop: blocked "+line)
@@ -364,10 +366,18 @@ func modelFor(name string, attempt int) string {
 }
 
 func timeoutFor(name string) time.Duration {
-	if name == "increment" || name == "split" || name == "tighten" {
+	switch name {
+	case "increment", "split", "tighten":
 		return incrementTimeout
+	case "review":
+		return 10 * time.Minute
 	}
 	return sessionTimeout
+}
+
+// selfAbort: the loop itself killed the session (thrashing, compactions); that is the increment's fault, however fast it happened.
+func selfAbort(err string) bool {
+	return strings.HasPrefix(err, "thrashing") || strings.HasPrefix(err, "aborted after")
 }
 
 // lastSessionErr is the last error event (or abort reason) of the most recent session.

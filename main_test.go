@@ -289,3 +289,62 @@ func TestThrashDetected(t *testing.T) {
 		t.Fatal("healthy session aborted")
 	}
 }
+
+func TestDecide(t *testing.T) {
+	cases := []struct {
+		attempts, rungs int
+		tooBig, split   bool
+		want            action
+	}{
+		{1, 2, false, false, retry},   // wrong answer: climb
+		{1, 2, true, false, doSplit},  // blew its budget: split at once
+		{2, 2, false, false, doSplit}, // every rung failed
+		{1, 2, true, true, retry},     // already split, rungs left
+		{2, 2, true, true, block},
+		{1, 1, false, true, block},
+	}
+	for _, c := range cases {
+		if got := decide(c.attempts, c.rungs, c.tooBig, c.split); got != c.want {
+			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+}
+
+func TestReviewVerdict(t *testing.T) {
+	dir := t.TempDir()
+	if reviewVerdict(dir) != "" {
+		t.Fatal("no REJECT file must accept")
+	}
+	os.WriteFile(filepath.Join(dir, "REJECT"), []byte("edited expected values\n"), 0644)
+	if got := reviewVerdict(dir); got != "edited expected values" {
+		t.Fatalf("got %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "REJECT")); err == nil {
+		t.Fatal("REJECT must be removed")
+	}
+	os.WriteFile(filepath.Join(dir, "REJECT"), nil, 0644)
+	if reviewVerdict(dir) == "" {
+		t.Fatal("empty REJECT still rejects")
+	}
+}
+
+func TestReviewSkippedWithoutDiff(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "i").Run()
+	if why := review(dir, gitHead(dir), "x", newLogger(filepath.Join(t.TempDir(), "l"))); why != "" {
+		t.Fatal(why) // would try to start opencode if it didn't skip
+	}
+}
+
+func TestHasCodeChange(t *testing.T) {
+	if hasCodeChange([]string{"PLAN.md", "NOTES.md", ""}) || !hasCodeChange([]string{"PLAN.md", "src/a.rs", ""}) {
+		t.Fatal("bookkeeping-only diffs must not count")
+	}
+}
+
+func TestSelfAbortNotInfra(t *testing.T) {
+	if !selfAbort("thrashing: same shell call 4 times in a row") || !selfAbort("aborted after 3 context compactions") || selfAbort("provider.transport: x") || selfAbort("") {
+		t.Fatal("selfAbort misclassifies")
+	}
+}
