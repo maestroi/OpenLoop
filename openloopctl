@@ -56,7 +56,9 @@ do_stop() {
 do_start() {
   local pid; pid="$(find_pid)"
   [[ -z "$pid" ]] || { echo "already running (pid $pid)"; return 1; }
-  [[ -x "$BIN" ]] || (cd "$HERE" && go build -o openloop .)
+  # always rebuild (incremental, fast) so a start never runs a stale binary; fall back to an existing one without go
+  if command -v go >/dev/null; then (cd "$HERE" && go build -o openloop .); fi
+  [[ -x "$BIN" ]] || { echo "no $BIN and no go toolchain to build it" >&2; return 1; }
   setsid nohup "$BIN" "$repo" >/dev/null 2>"$errfile" &
   echo $! >"$pidfile"
   sleep 2
