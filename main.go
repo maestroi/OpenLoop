@@ -28,6 +28,7 @@ func main() {
 			return
 		}
 		fmt.Printf("increment: %s\n", line)
+		headBefore := gitHead(repo)
 		prompt := fmt.Sprintf("Read PLAN.md in %s. Do the first unchecked increment: %s. Run cargo check --workspace && cargo test --workspace. Commit if green, mark it done in PLAN.md, then stop. If tests fail, stop and report.", repo, line)
 		cmd := exec.Command("opencode", "--prompt", prompt, repo)
 		cmd.Stdout = os.Stdout
@@ -52,8 +53,30 @@ func main() {
 			os.Exit(1)
 		}
 		markDone(planPath, idx)
+		if gitHead(repo) == headBefore {
+			gitCommit(repo, "openloop: "+line)
+		}
 		failures = 0
 	}
+}
+
+func gitHead(repo string) string {
+	out, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func gitCommit(repo, msg string) {
+	add := exec.Command("git", "-C", repo, "add", "-A")
+	add.Stdout = os.Stdout
+	add.Stderr = os.Stderr
+	add.Run()
+	commit := exec.Command("git", "-C", repo, "commit", "-m", msg)
+	commit.Stdout = os.Stdout
+	commit.Stderr = os.Stderr
+	commit.Run()
 }
 
 func nextIncrement(path string) (string, int, error) {
