@@ -8,6 +8,7 @@ import (
 )
 
 const maxFailures = 3
+const maxRounds = 10
 
 func main() {
 	if len(os.Args) != 2 {
@@ -17,6 +18,7 @@ func main() {
 	repo := os.Args[1]
 	planPath := repo + "/PLAN.md"
 	failures := 0
+	rounds := 0
 	for {
 		line, idx, err := nextIncrement(planPath)
 		if err != nil {
@@ -24,19 +26,42 @@ func main() {
 			os.Exit(1)
 		}
 		if line == "" {
-			fmt.Println("plan done")
-			return
+			if rounds >= maxRounds {
+				fmt.Println("stopping after", rounds, "rounds")
+				return
+			}
+			rounds++
+			prompt := fmt.Sprintf("Read PLAN.md in %s. PLAN is done. Goal: all hardware test ROMs pass AND desktop renders a real game. Rewrite PLAN.md with the remaining increments needed to reach that goal, then stop.", repo)
+			if !runSession(repo, prompt) {
+				failures++
+				if failures >= maxFailures {
+					fmt.Fprintln(os.Stderr, "too many failures, stopping")
+					os.Exit(1)
+				}
+				continue
+			}
+			failures = 0
+			line, _, _ = nextIncrement(planPath)
+			if line == "" {
+				// refinement produced nothing; try bug-hunt
+				prompt = fmt.Sprintf("Read PLAN.md in %s. Run cargo test --workspace and the hardware test ROMs. Fix failures, commit, mark done.", repo)
+				if !runSession(repo, prompt) {
+					failures++
+					if failures >= maxFailures {
+						fmt.Fprintln(os.Stderr, "too many failures, stopping")
+						os.Exit(1)
+					}
+					continue
+				}
+				failures = 0
+				continue
+			}
+			continue
 		}
 		fmt.Printf("increment: %s\n", line)
 		headBefore := gitHead(repo)
 		prompt := fmt.Sprintf("Read PLAN.md in %s. Do the first unchecked increment: %s. Run cargo check --workspace && cargo test --workspace. Commit if green, mark it done in PLAN.md, then stop. If tests fail, stop and report.", repo, line)
-		cmd := exec.Command("opencode", "run", "--model", "qwen3.8-27b/caveling-2-mini", "--auto", prompt)
-		cmd.Dir = repo
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		cmd.Stdin = os.Stdin
-		if err := cmd.Run(); err != nil {
-			fmt.Fprintln(os.Stderr, "session failed:", err)
+		if !runSession(repo, prompt) {
 			failures++
 			if failures >= maxFailures {
 				fmt.Fprintln(os.Stderr, "too many failures, stopping")
@@ -59,6 +84,19 @@ func main() {
 		}
 		failures = 0
 	}
+}
+
+func runSession(repo, prompt string) bool {
+	cmd := exec.Command("opencode", "run", "--model", "qwen3.8-27b/caveling-2-mini", "--auto", prompt)
+	cmd.Dir = repo
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Stdin = os.Stdin
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "session failed:", err)
+		return false
+	}
+	return true
 }
 
 func gitHead(repo string) string {
