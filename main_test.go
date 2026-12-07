@@ -220,3 +220,22 @@ func TestTimeoutFor(t *testing.T) {
 		t.Fatal("wrong timeouts")
 	}
 }
+
+func TestModelRouting(t *testing.T) {
+	old := ladder
+	defer func() { ladder = old }()
+	ladder = parseLadder("p/low, p/xhigh")
+	if modelFor("increment", 0) != "p/low" || modelFor("increment", 1) != "p/xhigh" || modelFor("increment", 5) != "p/xhigh" {
+		t.Fatal("increment should climb the ladder and stay on top")
+	}
+	if modelFor("refine", 0) != "p/xhigh" || modelFor("bug-hunt", 0) != "p/xhigh" || modelFor("split", 0) != "p/xhigh" {
+		t.Fatal("planning and bug-hunt use the top rung")
+	}
+	t.Setenv("OPENLOOP_MODEL_PLAN", "p/plan")
+	if modelFor("refine", 0) != "p/plan" || modelFor("bug-hunt", 0) != "p/xhigh" {
+		t.Fatal("OPENLOOP_MODEL_PLAN overrides planning roles only")
+	}
+	if len(parseLadder("")) != 1 {
+		t.Fatal("default ladder has one model")
+	}
+}

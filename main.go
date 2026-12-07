@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	maxAttempts      = 2                // fail -> split -> fail -> block; each attempt can cost up to sessionTimeout
 	maxStalled       = 3                // idle refine/bug-hunt rounds in a row: goal presumably met or nothing more to do
 	maxBlockStreak   = 5                // increments blocked in a row with no green one: stuck, stop instead of churning
 	maxBad           = 12               // consecutive dead sessions (opencode/model down): give up after backoffs
@@ -49,6 +48,7 @@ func main() {
 		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and NOTES.md (if present) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
 	}
 	attempts := map[string]int{}
+	split := map[string]bool{}
 	lastFail := ""
 	bad, idle, blockStreak := 0, 0, 0
 	for {
@@ -96,7 +96,7 @@ func main() {
 		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report.%s", repo, line, lastFail)
 		start := time.Now()
 		reason := ""
-		if !runSession(repo, "increment", prompt, log) {
+		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
 			if time.Since(start) < quickFail { // opencode/model down: not this increment's fault
 				gitReset(repo, headBefore)
 				if !pause(&bad, log) {
@@ -113,12 +113,18 @@ func main() {
 		bad = 0
 		if reason != "" {
 			attempts[line]++
-			log.log("attempt %d/%d failed: %s", attempts[line], maxAttempts, firstLines(reason, 4))
+			log.log("attempt %d failed: %s", attempts[line], firstLines(reason, 4))
 			gitReset(repo, headBefore)
 			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
 			lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
 			switch {
-			case attempts[line] >= maxAttempts:
+			case attempts[line] < len(ladder):
+				// retry the same increment on the next, smarter rung
+			case !split[line]:
+				// every rung failed: too big. split once; pieces start back at the first rung
+				split[line] = true
+				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments, each doable in one short session. Edit PLAN.md only, then stop.", line, repo))
+			default:
 				log.log("blocked: %s", line)
 				markBlocked(planPath, idx)
 				gitCommit(repo, "openloop: blocked "+line)
@@ -127,9 +133,6 @@ func main() {
 					log.log("stuck: %d increments blocked in a row; stopping", blockStreak)
 					return
 				}
-			case attempts[line] == maxAttempts-1:
-				// too big for the model: split once, then take the last attempt (on the pieces if split worked)
-				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments, each doable in one short session. Edit PLAN.md only, then stop.", line, repo))
 			}
 			continue
 		}
@@ -185,7 +188,7 @@ func contains(l []string, s string) bool {
 // oneShot runs a non-increment session; commits on success, resets on failure.
 func oneShot(repo string, log *logger, name, commitMsg, prompt string) bool {
 	h := gitHead(repo)
-	if !runSession(repo, name, prompt, log) {
+	if !runSession(repo, name, modelFor(name, 0), prompt, log) {
 		gitReset(repo, h)
 		log.log("%s session failed", name)
 		return false
@@ -312,7 +315,7 @@ func preflight(repo string, log *logger) bool {
 			continue
 		}
 		log.log("%s missing, bootstrapping", s.file)
-		if !runSession(repo, "bootstrap "+s.file, fmt.Sprintf(s.prompt, repo), log) {
+		if !runSession(repo, "bootstrap "+s.file, modelFor("bootstrap", 0), fmt.Sprintf(s.prompt, repo), log) {
 			log.log("bootstrap of %s failed", s.file)
 			return false
 		}
@@ -329,6 +332,34 @@ func preflight(repo string, log *logger) bool {
 	return true
 }
 
+// ladder: models tried in order for an increment (attempt 1 -> ladder[0], attempt 2 -> ladder[1], ...).
+// OPENLOOP_LADDER="cheap/model,smart/model". Planning roles and bug-hunt use the last (top) rung,
+// or OPENLOOP_MODEL_PLAN when set. Default: one model, same as before.
+var ladder = parseLadder(os.Getenv("OPENLOOP_LADDER"))
+
+func parseLadder(v string) []string {
+	var l []string
+	for _, m := range strings.Split(v, ",") {
+		if m = strings.TrimSpace(m); m != "" {
+			l = append(l, m)
+		}
+	}
+	if len(l) == 0 {
+		l = []string{"qwen3.8-27b/caveling-2-mini"}
+	}
+	return l
+}
+
+func modelFor(name string, attempt int) string {
+	if name == "increment" {
+		return ladder[min(attempt, len(ladder)-1)]
+	}
+	if m := os.Getenv("OPENLOOP_MODEL_PLAN"); m != "" && name != "bug-hunt" {
+		return m
+	}
+	return ladder[len(ladder)-1]
+}
+
 func timeoutFor(name string) time.Duration {
 	if name == "increment" || name == "split" || name == "tighten" {
 		return incrementTimeout
@@ -342,11 +373,15 @@ var lastSessionErr string
 
 // runSession runs opencode with JSON events and logs one summary line:
 // steps, tools, peak context, compactions, output tok/s. Agent text is not echoed.
-func runSession(repo, name, prompt string, log *logger) bool {
+func runSession(repo, name, model, prompt string, log *logger) bool {
 	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
-	ctx, cancel := context.WithTimeout(context.Background(), timeoutFor(name))
+	d := timeoutFor(name)
+	if len(ladder) > 1 && model == ladder[len(ladder)-1] {
+		d *= 2 // the top rung thinks longer
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "opencode", "run", "--model", "qwen3.8-27b/caveling-2-mini", "--format", "json", "--auto", prompt)
+	cmd := exec.CommandContext(ctx, "opencode", "run", "--model", model, "--format", "json", "--auto", prompt)
 	cmd.Dir = repo
 	killGroup(cmd)
 	var errBuf bytes.Buffer
@@ -359,7 +394,7 @@ func runSession(repo, name, prompt string, log *logger) bool {
 	st := readEvents(out, log, cancel)
 	lastSessionErr = st.lastErr
 	err = cmd.Wait()
-	log.log("%s %s | %s", name, st.elapsed(), st)
+	log.log("%s [%s] %s | %s", name, model[strings.LastIndex(model, "/")+1:], st.elapsed(), st)
 	if err != nil {
 		log.log("%s error: %v %s", name, err, firstLines(tail(errBuf.String(), 500), 3))
 		return false

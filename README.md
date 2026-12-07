@@ -10,7 +10,7 @@ Install: download a binary from Releases, or `go build -o openloop .`.
 
 1. Creates/switches to branch `openloop/<date>`; never touches your branch. Pushes it to `origin` after each commit (best-effort, never force; `OPENLOOP_REMOTE=<name>` to change, `none` to disable). Auto-commits skip likely secret files (`.env`, keys, `credentials*`), and failure notes are redacted.
 2. Preflight bootstraps whatever is missing: `TOOLS.md` + `verify.sh` (repo investigation), `GOAL.md`, `PLAN.md`.
-3. Loop: first `- [ ]` in PLAN.md -> session -> `verify.sh`. Green: commit. Red: `git reset --hard`, note the failure in NOTES.md, split the increment, retry; a second failure marks it `- [!]`. Editing `verify.sh` counts as a failure.
+3. Loop: first `- [ ]` in PLAN.md -> session -> `verify.sh`. Green: commit. Red: `git reset --hard`, note the failure in NOTES.md, retry on the next model rung; when every rung has failed the increment is split once (pieces start back on the first rung); a failure after that marks it `- [!]`. Editing `verify.sh` counts as a failure.
 4. Plan exhausted: refine (reconsiders `- [!]` items, checks GOAL.md for real), then bug-hunt. A `DONE` file ends the run, but only if `verify.sh` passes at that moment.
 5. Unattended safety: dead sessions (opencode/model down, <2 min) back off and retry without blocking the plan; increment/split/tighten sessions time out at 20 min, bootstrap/refine/bug-hunt at 60, verify at 20, killing the whole process tree. It stops on goal met, 3 idle rounds, 5 blocked increments in a row, or 12 dead sessions in a row.
 6. `NOTES.md` carries lessons between sessions.
@@ -20,3 +20,7 @@ Log (`openloop.log`) is one line per event plus one summary per session: steps, 
 ## Release
 
 `git tag v0.1.0 && git push origin v0.1.0` -> CI builds linux/darwin amd64+arm64 and publishes a GitHub release.
+
+## Models
+
+`OPENLOOP_LADDER="provider/low,provider/xhigh"` sets the models tried per increment, in order (default: one model). Planning roles (bootstrap, tighten, split, refine) and bug-hunt use the last rung, or `OPENLOOP_MODEL_PLAN` if set. The top rung gets twice the session timeout. Each session log line shows the model used.
