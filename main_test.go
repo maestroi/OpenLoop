@@ -206,3 +206,11 @@ func TestAbortsAfterMaxCompactions(t *testing.T) {
 		t.Fatalf("stop called %d times, want 1", stopped)
 	}
 }
+
+func TestErrorEventCaptured(t *testing.T) {
+	ev := `{"type":"error","error":{"type":"output-limit","message":"truncated"}}` + "\n"
+	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")), nil)
+	if st.lastErr != "output-limit: truncated" {
+		t.Fatalf("lastErr = %q", st.lastErr)
+	}
+}

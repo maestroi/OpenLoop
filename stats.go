@@ -14,6 +14,7 @@ type stats struct {
 	peakCtx, lastCtx, outTok            int
 	stepStart                           int64 // ms
 	genMs                               int64
+	lastErr                             string // last error event or abort reason
 }
 
 func (s *stats) elapsed() time.Duration { return time.Since(s.start).Round(time.Second) }
@@ -34,8 +35,9 @@ func k(n int) string {
 }
 
 type event struct {
-	Type      string `json:"type"`
-	Timestamp int64  `json:"timestamp"`
+	Type      string                         `json:"type"`
+	Timestamp int64                          `json:"timestamp"`
+	Error     struct{ Type, Message string } `json:"error"`
 	Part      struct {
 		State  struct{ Status string } `json:"state"`
 		Tokens struct {
@@ -56,6 +58,7 @@ func readEvents(r io.Reader, log *logger, stop func()) *stats {
 		log.log("WARN compaction #%d (ctx %s -> %s)", st.compactions, k(from), k(to))
 		if st.compactions == maxCompactions && stop != nil {
 			log.log("ABORT: %d compactions, the task does not fit the context; stopping session", maxCompactions)
+			st.lastErr = fmt.Sprintf("aborted after %d context compactions", maxCompactions)
 			stop()
 		}
 	}
@@ -74,6 +77,7 @@ func readEvents(r io.Reader, log *logger, stop func()) *stats {
 			}
 		case "error":
 			log.log("ERROR event: %s", tail(sc.Text(), 300))
+			st.lastErr = e.Error.Type + ": " + e.Error.Message
 		case "compaction":
 			compacted(st.lastCtx, 0)
 		case "step_finish":

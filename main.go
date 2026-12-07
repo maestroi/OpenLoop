@@ -103,7 +103,7 @@ func main() {
 				}
 				continue
 			}
-			reason = "session failed, timed out, or aborted after too many context compactions (increment too big)"
+			reason = "session failed or timed out (increment likely too big): " + lastSessionErr
 		} else if contains(changedFiles(repo, headBefore), "verify.sh") {
 			reason = "session modified verify.sh, which is not allowed"
 		} else if out, err := verify(repo); err != nil {
@@ -328,6 +328,10 @@ func preflight(repo string, log *logger) bool {
 	return true
 }
 
+// lastSessionErr is the last error event (or abort reason) of the most recent session.
+// ponytail: package var since the loop is single-threaded; return a struct if that changes.
+var lastSessionErr string
+
 // runSession runs opencode with JSON events and logs one summary line:
 // steps, tools, peak context, compactions, output tok/s. Agent text is not echoed.
 func runSession(repo, name, prompt string, log *logger) bool {
@@ -345,6 +349,7 @@ func runSession(repo, name, prompt string, log *logger) bool {
 		return false
 	}
 	st := readEvents(out, log, cancel)
+	lastSessionErr = st.lastErr
 	err = cmd.Wait()
 	log.log("%s %s | %s", name, st.elapsed(), st)
 	if err != nil {
