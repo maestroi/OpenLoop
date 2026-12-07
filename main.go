@@ -175,10 +175,11 @@ func goalMet(repo string, log *logger) bool {
 	return true
 }
 
-// changedFiles lists tracked files that differ from head (committed or not).
+// changedFiles lists files that differ from head (committed or not), plus untracked ones.
 func changedFiles(repo, head string) []string {
 	out, _ := exec.Command("git", "-C", repo, "diff", "--name-only", "-z", head).Output()
-	return strings.Split(string(out), "\x00")
+	untracked, _ := exec.Command("git", "-C", repo, "ls-files", "-o", "--exclude-standard", "-z").Output()
+	return strings.Split(string(out)+string(untracked), "\x00")
 }
 
 func contains(l []string, s string) bool {

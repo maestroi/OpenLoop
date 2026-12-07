@@ -348,3 +348,27 @@ func TestSelfAbortNotInfra(t *testing.T) {
 		t.Fatal("selfAbort misclassifies")
 	}
 }
+
+func TestTreePrintAndUntracked(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).Run()
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "i")
+	head := gitHead(dir)
+	a := treePrint(dir, head)
+	os.WriteFile(filepath.Join(dir, "REJECT"), []byte("why"), 0644) // the verdict file must not count as a modification
+	if treePrint(dir, head) != a {
+		t.Fatal("REJECT changed the fingerprint")
+	}
+	os.WriteFile(filepath.Join(dir, "new.rs"), []byte("x"), 0644)
+	if !hasCodeChange(changedFiles(dir, head)) {
+		t.Fatal("untracked file must count as a code change")
+	}
+	b := treePrint(dir, head)
+	os.WriteFile(filepath.Join(dir, "new.rs"), []byte("y"), 0644)
+	if b == a || treePrint(dir, head) == b {
+		t.Fatal("fingerprint must change with untracked content")
+	}
+}
