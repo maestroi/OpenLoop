@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	modelWait = 30 * time.Minute // how long one session waits for the model endpoint before counting as a dead session
-	modelPoll = 30 * time.Second
+	modelWait  = 30 * time.Minute // how long one session waits for the model endpoint before counting as a dead session
+	modelPoll  = 30 * time.Second
+	modelProbe = 5 * time.Second // per-request timeout of modelUp (the web process lowers it)
 )
 
 // modelURL is the OpenAI-compatible base URL serving model ("provider/name#variant"):
@@ -46,7 +47,7 @@ func modelURL(model string) string {
 
 // modelUp: any HTTP answer below 500 counts (401 from --api-key means the server is alive). The API key is never read.
 func modelUp(base string) bool {
-	r, err := (&http.Client{Timeout: 5 * time.Second}).Get(strings.TrimRight(base, "/") + "/models")
+	r, err := (&http.Client{Timeout: modelProbe}).Get(strings.TrimRight(base, "/") + "/models")
 	if err != nil {
 		return false
 	}

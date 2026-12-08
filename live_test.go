@@ -1,0 +1,188 @@
+package main
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNotifyOnlyNotableLinesAndFormats(t *testing.T) {
+	var got []string
+	var ctypes []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, string(b))
+		ctypes = append(ctypes, r.Header.Get("Content-Type"))
+	}))
+	defer srv.Close()
+	l := newLogger(filepath.Join(t.TempDir(), "l"))
+	l.project = "cavenes"
+	t.Setenv("OPENLOOP_NOTIFY_URL", srv.URL+"/api/webhooks/1/abc")
+	l.log("green: P1")               // not notable
+	l.log("increment: P2")           // not notable
+	l.log("attempt 2 failed: x")     // not yet
+	l.log("attempt 3 failed: stuck") // notable
+	l.log("blocked: P9 api_key=sk-abcdefghijklmnopqrstuvwxyz0123456789")
+	if len(got) != 2 || !strings.Contains(got[0], `"content":"[cavenes] attempt 3 failed`) || ctypes[0] != "application/json" {
+		t.Fatalf("discord post wrong: %q %q", got, ctypes)
+	}
+	if strings.Contains(got[1], "sk-abcdefghijklmnopqrstuvwxyz0123456789") {
+		t.Fatalf("secret leaked into the notification: %s", got[1])
+	}
+	got, ctypes = nil, nil
+	t.Setenv("OPENLOOP_NOTIFY_URL", srv.URL+"/topic") // ntfy-style: plain body
+	l.log("goal met (DONE + verify.sh green); stopping")
+	if len(got) != 1 || !strings.HasPrefix(got[0], "[cavenes] goal met") || ctypes[0] != "text/plain" {
+		t.Fatalf("plain post wrong: %q %q", got, ctypes)
+	}
+	t.Setenv("OPENLOOP_NOTIFY_URL", "")
+	l.log("blocked: nothing configured, must not panic")
+	t.Setenv("OPENLOOP_NOTIFY_URL", "http://127.0.0.1:1/dead")
+	l.log("stuck: unreachable URL must not hang or panic")
+}
+
+func TestPPMToPNGAndEvidenceNames(t *testing.T) {
+	ppm := append([]byte("P6\n2 1\n255\n"), 255, 0, 0, 0, 255, 0)
+	var out bytes.Buffer
+	if err := ppmToPNG(bytes.NewReader(ppm), &out); err != nil || !bytes.HasPrefix(out.Bytes(), []byte("\x89PNG")) {
+		t.Fatalf("convert: %v", err)
+	}
+	if ppmToPNG(strings.NewReader("P6\n99999 1\n255\n"), io.Discard) == nil || ppmToPNG(strings.NewReader("junk"), io.Discard) == nil {
+		t.Fatal("bad ppm must be refused")
+	}
+	for _, bad := range []string{"../x.txt", "a/b.txt", "x.sh", ".png", "x.txt.sh", ""} {
+		if evidenceNameRe.MatchString(bad) {
+			t.Errorf("%q must not be servable", bad)
+		}
+	}
+}
+
+func TestLiveStateAndEventHook(t *testing.T) {
+	repo := t.TempDir()
+	os.MkdirAll(filepath.Join(repo, ".git"), 0755)
+	writeLive(repo, liveState{Role: "increment", Updated: time.Now().Unix(), Tools: 3})
+	if ls, ok := readLive(repo); !ok || ls.Role != "increment" || ls.Tools != 3 {
+		t.Fatalf("live: %+v %v", ls, ok)
+	}
+	writeLive(repo, liveState{Role: "old", Updated: time.Now().Add(-time.Hour).Unix()})
+	if _, ok := readLive(repo); ok {
+		t.Fatal("a stale live file must not show")
+	}
+	ev := `{"type":"tool_use","part":{"tool":"bash","state":{"status":"completed","input":{"command":"ls"}}}}
+{"type":"step_finish","timestamp":3000,"part":{"tokens":{"input":10,"output":6,"cache":{"read":500}}}}
+`
+	n, last := 0, ""
+	readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")), nil, func(s *stats) {
+		s.onEvent = func(s *stats) { n++; last = strings.Join(s.calls, "|") }
+	})
+	if n != 2 || !strings.HasPrefix(last, "bash ") {
+		t.Fatalf("hook: n=%d last=%q", n, last)
+	}
+}
+
+func inboxRepo(t *testing.T) string {
+	repo := t.TempDir()
+	for _, c := range [][]string{{"init", "-q"}, {"checkout", "-q", "-b", "openloop/test"}} {
+		exec.Command("git", append([]string{"-C", repo}, c...)...).Run()
+	}
+	os.WriteFile(repo+"/PLAN.md", []byte("# plan\n- [x] A1. done\n- [ ] B1. first\n- [ ] B2. second\n"), 0644)
+	exec.Command("git", "-C", repo, "add", "-A").Run()
+	exec.Command("git", "-C", repo, "commit", "-qm", "init").Run()
+	return repo
+}
+
+func TestInboxValidationAndApply(t *testing.T) {
+	repo := inboxRepo(t)
+	for _, bad := range []inboxItem{{"hint", "../x", "t"}, {"hint", "B1", ""}, {"add", "", "two\nlines"}, {"skip", "a b", ""}, {"rm", "B1", "x"}, {"hint", "B1", strings.Repeat("x", 5000)}} {
+		if queueInbox(repo, bad) == nil {
+			t.Errorf("%+v must be rejected", bad)
+		}
+	}
+	if inboxCount(repo) != 0 {
+		t.Fatal("rejected items must not be queued")
+	}
+	for _, it := range []inboxItem{{"hint", "B1", "edit line 60 only; token=sk-abcdefghijklmnopqrstuvwxyz0123456789"}, {"add", "", "Z0. urgent thing"}, {"skip", "B2", ""}} {
+		if err := queueInbox(repo, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if inboxCount(repo) != 3 || !applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l"))) || inboxCount(repo) != 0 {
+		t.Fatal("inbox not applied and emptied")
+	}
+	plan, _ := os.ReadFile(repo + "/PLAN.md")
+	lines := strings.Split(string(plan), "\n")
+	if lines[2] != "- [ ] Z0. urgent thing" || !strings.Contains(string(plan), "- [!] B2. second") || !strings.Contains(string(plan), "- [ ] B1. first") {
+		t.Fatalf("plan wrong:\n%s", plan)
+	}
+	h, _ := os.ReadFile(repo + "/HINTS.md")
+	if !strings.Contains(string(h), "## B1 (from the web UI)") || strings.Contains(string(h), "sk-abcdefghijklmnopqrstuvwxyz0123456789") {
+		t.Fatalf("hint wrong: %s", h)
+	}
+	if gitDirty(repo) {
+		t.Fatal("applying the inbox must leave a clean, committed tree")
+	}
+	if applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l"))) {
+		t.Fatal("empty inbox must be a no-op")
+	}
+}
+
+func TestDashboardShowsEvidenceLiveAndServesImages(t *testing.T) {
+	repo := inboxRepo(t)
+	ev := filepath.Join(repo, ".git", "openloop-evidence")
+	os.MkdirAll(ev, 0755)
+	os.WriteFile(filepath.Join(ev, "evidence.txt"), []byte("evidence: 12 distinct colours"), 0644)
+	os.WriteFile(filepath.Join(ev, "frame.ppm"), append([]byte("P6\n1 1\n255\n"), 1, 2, 3), 0644)
+	os.WriteFile(filepath.Join(ev, "evil.sh"), []byte("x"), 0644)
+	h := serveHandler([]string{repo}, "")
+	get := func(path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = "localhost:8080"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	page := get("/").Body.String()
+	if !strings.Contains(page, "12 distinct colours") || !strings.Contains(page, "/evidence?r=0&f=frame.ppm") || strings.Contains(page, "evil.sh") {
+		t.Fatalf("evidence not shown properly:\n%s", page)
+	}
+	if w := get("/evidence?r=0&f=frame.ppm"); w.Code != 200 || w.Header().Get("Content-Type") != "image/png" || !strings.HasPrefix(w.Body.String(), "\x89PNG") {
+		t.Fatalf("png: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
+	for _, p := range []string{"/evidence?r=0&f=evil.sh", "/evidence?r=0&f=../PLAN.md", "/evidence?r=9&f=frame.ppm", "/evidence?r=0&f=missing.png"} {
+		if w := get(p); w.Code == 200 {
+			t.Errorf("%s must not be served", p)
+		}
+	}
+}
+
+func TestInboxAndRestartAPI(t *testing.T) {
+	c, f := newTestCtl(t)
+	if _, err := c.create("alpha", brief, "", "p1/m#medium"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.inbox("alpha", apiBody{Kind: "hint", ID: "B1", Text: "do x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.inbox("alpha", apiBody{Kind: "bogus"}); err == nil {
+		t.Fatal("bad kind must be rejected")
+	}
+	if _, err := c.inbox("../x", apiBody{Kind: "skip", ID: "B1"}); err == nil {
+		t.Fatal("bad project must be rejected")
+	}
+	if inboxCount(filepath.Join(c.Root, "alpha")) != 1 {
+		t.Fatal("item not queued")
+	}
+	if _, err := c.restart("alpha"); err != nil || !f.active["alpha"] { // stopped -> just starts
+		t.Fatalf("restart of a stopped project: %v", err)
+	}
+	if res, err := c.restart("alpha"); err != nil || !strings.Contains(res["message"].(string), "Restarted") {
+		t.Fatalf("restart of a running project: %v %v", res, err)
+	}
+}

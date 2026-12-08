@@ -7,7 +7,8 @@ import (
 )
 
 type logger struct {
-	f *os.File
+	f       *os.File
+	project string // set by the driver; enables push notifications for notable lines
 }
 
 func newLogger(path string) *logger {
@@ -26,6 +27,7 @@ func (l *logger) log(format string, args ...interface{}) {
 		fmt.Fprintln(l.f, line)
 		l.f.Sync()
 	}
+	l.notifyIfNotable(msg)
 }
 
 func (l *logger) close() {

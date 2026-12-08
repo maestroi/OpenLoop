@@ -310,6 +310,36 @@ func (c *controller) stop(name string) (map[string]any, error) {
 	return map[string]any{"name": name, "state": "stopped", "message": "Stopped. An unfinished attempt is discarded at the next start."}, nil
 }
 
+// restart bounces a running loop (an unfinished attempt is discarded); a stopped one is just started.
+func (c *controller) restart(name string) (map[string]any, error) {
+	env, err := c.readEnv(name)
+	if err != nil {
+		return nil, err
+	}
+	if c.state(name, env) != "running" {
+		return c.start(name)
+	}
+	if out, err := c.Sys("restart", "openloop@"+name); err != nil {
+		return nil, apiErr{500, "systemctl restart failed: " + firstLines(out, 2)}
+	}
+	return map[string]any{"name": name, "state": "running", "message": "Restarted. The unfinished attempt was discarded."}, nil
+}
+
+// inbox queues a hint / plan edit; the loop applies it between increments.
+func (c *controller) inbox(name string, b apiBody) (map[string]any, error) {
+	env, err := c.readEnv(name)
+	if err != nil {
+		return nil, err
+	}
+	if !repoReady(env["REPO"]) {
+		return nil, apiErr{409, "project has no repo yet"}
+	}
+	if err := queueInbox(env["REPO"], inboxItem{b.Kind, b.ID, b.Text}); err != nil {
+		return nil, err
+	}
+	return map[string]any{"name": name, "message": "Queued. The loop applies it before its next increment."}, nil
+}
+
 func (c *controller) setLadder(name, ladder string) (map[string]any, error) {
 	if _, err := c.readEnv(name); err != nil {
 		return nil, err
@@ -397,7 +427,7 @@ func sameOrigin(r *http.Request) bool {
 	return false
 }
 
-type apiBody struct{ Name, Brief, Remote, Ladder string }
+type apiBody struct{ Name, Brief, Remote, Ladder, Kind, ID, Text string }
 
 // register adds the write API. wrap enforces: admin role, POST, same-origin, rate limit, JSON in/out, audit line.
 func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bool) {
@@ -445,5 +475,7 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 	mux.HandleFunc("POST /api/projects/{name}/connect", wrap("connect", func(n string, _ apiBody) (map[string]any, error) { return c.connect(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/start", wrap("start", func(n string, _ apiBody) (map[string]any, error) { return c.start(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/stop", wrap("stop", func(n string, _ apiBody) (map[string]any, error) { return c.stop(n) }))
+	mux.HandleFunc("POST /api/projects/{name}/restart", wrap("restart", func(n string, _ apiBody) (map[string]any, error) { return c.restart(n) }))
+	mux.HandleFunc("POST /api/projects/{name}/inbox", wrap("inbox", func(n string, b apiBody) (map[string]any, error) { return c.inbox(n, b) }))
 	mux.HandleFunc("POST /api/projects/{name}/ladder", wrap("ladder", func(n string, b apiBody) (map[string]any, error) { return c.setLadder(n, b.Ladder) }))
 }

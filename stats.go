@@ -15,10 +15,12 @@ type stats struct {
 	peakCtx, lastCtx, outTok            int
 	stepStart                           int64 // ms
 	genMs                               int64
-	lastErr                             string // last error event or abort reason
-	think, retries                      int    // reasoning tokens; consecutive transport retries
-	lastCall                            string // tool+input of the previous call
-	repeats, sinceEdit, noEditLimit     int    // identical calls in a row; tool calls since the last edit; abort threshold for the latter
+	lastErr                             string       // last error event or abort reason
+	think, retries                      int          // reasoning tokens; consecutive transport retries
+	lastCall                            string       // tool+input of the previous call
+	repeats, sinceEdit, noEditLimit     int          // identical calls in a row; tool calls since the last edit; abort threshold for the latter
+	calls                               []string     // the last few tool calls, for the live view
+	onEvent                             func(*stats) // called after each tool call and step (live view)
 }
 
 func (s *stats) elapsed() time.Duration { return time.Since(s.start).Round(time.Second) }
@@ -111,6 +113,10 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			st.stepStart = e.Timestamp
 		case "tool_use":
 			st.tools++
+			st.calls = append(st.calls, e.Part.Tool+" "+tail(string(e.Part.State.Input), 90))
+			if len(st.calls) > 8 {
+				st.calls = st.calls[1:]
+			}
 			if e.Part.State.Status == "error" {
 				st.toolErrs++
 			}
@@ -148,6 +154,9 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			if st.stepStart > 0 {
 				st.genMs += e.Timestamp - st.stepStart
 			}
+		}
+		if st.onEvent != nil && (e.Type == "tool_use" || e.Type == "step_finish") {
+			st.onEvent(st)
 		}
 	}
 	return st

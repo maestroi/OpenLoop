@@ -135,9 +135,25 @@ func hasKey(v []struct{ Key, Name string }, key string) bool {
 
 type commit struct{ Hash, When, Subject string }
 
+type liveView struct {
+	Role, Model, Increment, Elapsed string
+	Steps, Tools                    int
+	Ctx                             string
+	Calls                           []string
+}
+
+type endpoint struct {
+	Name string
+	Up   bool
+}
+
 type repoView struct {
 	Name, Path, Branch, Goal, Ladder, LastSession, PerHour, Lessons string
-	PID, Pct                                                        int
+	PID, Pct, Inbox                                                 int
+	Live                                                            *liveView
+	Evidence                                                        []evidenceFile
+	Endpoints                                                       []endpoint
+	Rev                                                             string
 	Log                                                             []logLine
 	Commits                                                         []commit
 	Next, Stuck, Recent                                             []string
@@ -168,6 +184,10 @@ func viewOf(repo string) repoView {
 	br, _ := exec.Command("git", "-C", repo, "symbolic-ref", "--short", "HEAD").Output()
 	cm, _ := exec.Command("git", "-C", repo, "log", "-10", "--format=%h%x09%ar%x09%s").Output()
 	v := repoView{Name: filepath.Base(repo), Path: repo, Branch: strings.TrimSpace(string(br)), Lessons: string(lessons), PID: loopPID(repo), summary: summarize(string(logB), string(planB))}
+	v.Rev, v.Inbox, v.Evidence = version, inboxCount(repo), listEvidence(repo)
+	if ls, ok := readLive(repo); ok && v.PID > 0 {
+		v.Live = &liveView{ls.Role, ls.Model, ls.Increment, (time.Since(time.Unix(ls.Started, 0)) / time.Second * time.Second).String(), ls.Steps, ls.Tools, k(ls.Ctx), ls.Calls}
+	}
 	if g := strings.Split(strings.TrimSpace(string(goalB)), "\n"); len(g) > 0 {
 		v.Goal = strings.Join(g[:min(len(g), 30)], "\n")
 	}
@@ -186,6 +206,14 @@ func viewOf(repo string) repoView {
 	for _, c := range strings.Split(strings.TrimSpace(string(cm)), "\n") {
 		if p := strings.SplitN(c, "\t", 3); len(p) == 3 {
 			v.Commits = append(v.Commits, commit{p[0], p[1], p[2]})
+		}
+	}
+	seen := map[string]bool{}
+	for _, m := range strings.Split(v.Ladder, ",") { // endpoints this project's ladder uses
+		prov, _, _ := strings.Cut(strings.TrimSpace(m), "/")
+		if u := modelURL(m); prov != "" && u != "" && !seen[prov] {
+			seen[prov] = true
+			v.Endpoints = append(v.Endpoints, endpoint{prov, modelUp(u)})
 		}
 	}
 	var done []string
@@ -235,7 +263,7 @@ button{width:100%;padding:.6rem;border:0;border-radius:8px;background:#3b66d4;co
 var loginPage = template.Must(template.New("l").Parse(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>openloop</title><style>` + css + `</style>
 <form method=post action=/login><h1>◯ openloop</h1>{{if .}}<div class=err>Wrong token.</div>{{end}}<input type=password name=token placeholder="Access token" autofocus><button>Sign in</button></form>`))
 
-var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">{{if ne .Tab "files"}}<meta http-equiv=refresh content=15>{{end}}<title>{{.V.Name}} · openloop</title><style>` + css + `</style>
+var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>{{.V.Name}} · openloop</title><style>` + css + `</style>
 <header><h1>◯ openloop</h1><nav>{{range $i, $n := .Names}}<a href="/?r={{$i}}&tab={{$.Tab}}" class="{{if eq $i $.Sel}}on{{end}}">{{$n}}</a>{{end}}</nav>{{if .HasCtl}}<a href=/projects>Projects</a>{{end}}{{if .Auth}}<a href=/logout>Sign out</a>{{end}}</header>
 <main>{{with .V}}
 <div style="display:flex;align-items:center;gap:.8rem;margin-bottom:1rem"><h1 style="margin:0">{{.Name}}</h1><span class="pill {{if .PID}}ok{{else}}off{{end}}">{{if .PID}}running · pid {{.PID}}{{else}}not running{{end}}</span><span class=dim>{{.Branch}} · run since {{.Since}}</span></div>
@@ -244,15 +272,26 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 <section><h2>{{$.FileName}}</h2><div class="log files" {{if or (eq $.FileKey "log") (eq $.FileKey "notes")}}data-bottom{{end}}>{{range $.Content}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div></section></div>
 {{else}}<div class=cards><div class=card><b>{{.Green}}</b><span>green</span></div><div class=card><b>{{if .PerHour}}{{.PerHour}}{{else}}–{{end}}</b><span>green / hour</span></div><div class=card><b>{{.Failed}}</b><span>failed attempts</span></div><div class=card><b>{{.Splits}}</b><span>splits</span></div><div class=card><b>{{.Blocked}}</b><span>blocked (run)</span></div><div class=card><b>{{.Aborts}}</b><span>aborts</span></div><div class=card><b>{{.Compactions}}</b><span>compactions</span></div><div class=card><b>{{.Pct}}%</b><span>plan done</span></div></div>
 {{if .Current}}<div class=now><small>Working on</small><div>{{.Current}}</div>{{if .LastSession}}<div class=dim style="margin-top:.4rem;font-size:12px">last session: {{.LastSession}}</div>{{end}}</div>{{end}}
+{{if .Live}}<div class=now style="background:#1a2a1a;border-color:#2f6a3a"><small style="color:#7fe08f">Live · {{.Live.Role}} · {{.Live.Model}}</small><div class=dim style="font-size:12px">{{.Live.Elapsed}} · {{.Live.Steps}} steps · {{.Live.Tools}} tools · context {{.Live.Ctx}}</div><pre class=dim style="margin-top:.4rem">{{range .Live.Calls}}{{.}}
+{{end}}</pre></div>{{end}}
+{{if .Evidence}}<section><h2>Evidence (latest verify run)</h2><div style="display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-start">{{range .Evidence}}{{if .Image}}<div><img src="/evidence?r={{$.Sel}}&f={{.Name}}" style="image-rendering:pixelated;width:384px;background:#000;border:1px solid #232734"><div class=dim style="font-size:12px">{{.Name}} · {{.Age}} ago</div></div>{{else}}<pre style="flex:1;min-width:260px">{{.Text}}</pre>{{end}}{{end}}</div></section>{{end}}
 <div class=grid><div>
-<section><h2>Project</h2><div class=dim>{{.Path}}</div>{{if .Ladder}}<div class=dim>models: {{.Ladder}}</div>{{end}}<h2 style="margin-top:1rem">Goal</h2><pre class=goal>{{.Goal}}</pre></section>
+<section><h2>Project</h2><div class=dim>{{.Path}}</div>{{if .Endpoints}}<div style="margin:.3rem 0">{{range .Endpoints}}<span class="pill {{if .Up}}ok{{else}}off{{end}}">{{.Name}} {{if .Up}}up{{else}}down{{end}}</span> {{end}}</div>{{end}}<div class=dim>openloop {{.Rev}}</div>{{if $.Admin}}<div style="margin-top:.5rem"><button class="btn stop" style="width:auto" onclick="if(confirm('Restart discards the unfinished attempt. Continue?'))act('{{.Name}}','restart')">Restart loop</button></div>{{end}}{{if .Ladder}}<div class=dim>models: {{.Ladder}}</div>{{end}}<h2 style="margin-top:1rem">Goal</h2><pre class=goal>{{.Goal}}</pre></section>
 <section><h2>Plan · {{.Done}} done · {{.Open}} open · {{.Skipped}} blocked</h2><div class=bar><i style="width:{{.Pct}}%"></i></div>
 {{if .Stuck}}<ul>{{range .Stuck}}<li class=bl>✕ {{.}}</li>{{end}}</ul><br>{{end}}
 <div class=dim>Next</div><ul>{{range .Next}}<li>{{.}}</li>{{end}}</ul><br><div class=dim>Recently done</div><ul>{{range .Recent}}<li class=dim>✓ {{.}}</li>{{end}}</ul></section>
+{{if $.Admin}}<section><h2>Steer{{if .Inbox}} · {{.Inbox}} queued{{end}}</h2><div class=dim style="font-size:12px;margin-bottom:.4rem">Applied by the loop before its next increment, never mid-attempt.</div>
+<select id=ik style="width:100%;padding:.5rem;background:#0e1014;color:#fff;border:1px solid #2b3148;border-radius:8px"><option value=hint>Hint for an increment (id + text)</option><option value=add>Add increment at the top (text)</option><option value=skip>Skip (block) an increment (id)</option></select>
+<input id=iid placeholder="increment id, e.g. P14b.2"><textarea id=itx rows=3 style="width:100%;padding:.6rem;border-radius:8px;border:1px solid #2b3148;background:#0e1014;color:#fff" placeholder="hint text, or the new increment on one line"></textarea>
+<button onclick="steer('{{.Name}}')">Queue</button><div id=smsg class=dim style="margin-top:.4rem"></div></section>{{end}}
 {{if .Lessons}}<section><h2>Playbook (LESSONS.md)</h2><pre class=goal>{{.Lessons}}</pre></section>{{end}}
 <section><h2>Recent commits</h2>{{range .Commits}}<div><span class=hash>{{.Hash}}</span> {{.Subject}} <span class=dim>· {{.When}}</span></div>{{end}}</section>
 </div><section><h2>Log</h2><div class=log>{{range .Log}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div></section></div>{{end}}{{end}}</main>
-<script>document.querySelectorAll('.log:not(.files),.log[data-bottom]').forEach(function(e){e.scrollTop=e.scrollHeight})</script>`))
+<script>setInterval(function(){var a=document.activeElement,t=document.getElementById('itx');if(location.search.indexOf('tab=files')<0&&!(a&&(a.tagName=='TEXTAREA'||a.tagName=='INPUT'))&&!(t&&t.value))location.reload()},15000)
+async function post(p,b){var r=await fetch(p,{method:'POST',headers:{'Content-Type':'application/json','X-OpenLoop':'1'},body:JSON.stringify(b||{})});try{return await r.json()}catch(e){return {}}}
+async function act(n,a){var j=await post('/api/projects/'+n+'/'+a);alert(j.error||j.message||'ok');location.reload()}
+async function steer(n){var j=await post('/api/projects/'+n+'/inbox',{kind:document.getElementById('ik').value,id:document.getElementById('iid').value,text:document.getElementById('itx').value});document.getElementById('smsg').textContent=j.error||j.message}
+</script><script>document.querySelectorAll('.log:not(.files),.log[data-bottom]').forEach(function(e){e.scrollTop=e.scrollHeight})</script>`))
 
 func tokenCookie(token string) string {
 	h := sha256.Sum256([]byte("openloop-session:" + token))
@@ -406,6 +445,19 @@ func newHandler(cfg webCfg) http.Handler {
 			Admin, Auth bool
 		}{rows, cfg.Ctl != nil && role(r) == roleAdmin, cfg.Token != "" || cfg.AdminToken != ""})
 	})
+	mux.HandleFunc("/evidence", func(w http.ResponseWriter, r *http.Request) {
+		if !need(w, r) {
+			return
+		}
+		ps := cfg.Projects()
+		i := -1
+		fmt.Sscan(r.URL.Query().Get("r"), &i)
+		if i < 0 || i >= len(ps) {
+			http.NotFound(w, r)
+			return
+		}
+		serveEvidence(w, ps[i].Repo, r.URL.Query().Get("f"))
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -443,7 +495,8 @@ func newHandler(cfg webCfg) http.Handler {
 			FileKey  string
 			FileName string
 			Content  []logLine
-		}{V: viewOf(ps[sel].Repo), Names: names, Sel: sel, Auth: cfg.Token != "" || cfg.AdminToken != "", HasCtl: cfg.Ctl != nil}
+			Admin    bool
+		}{V: viewOf(ps[sel].Repo), Names: names, Sel: sel, Auth: cfg.Token != "" || cfg.AdminToken != "", HasCtl: cfg.Ctl != nil, Admin: cfg.Ctl != nil && role(r) == roleAdmin}
 		data.V.Name = ps[sel].Name
 		if r.URL.Query().Get("tab") == "files" {
 			var f fileEntry
@@ -483,6 +536,7 @@ func isLoopbackHost(hostport string) bool {
 // Env: OPENLOOP_WEB_TOKEN (read-only access), OPENLOOP_ADMIN_TOKEN (enables project controls; needs --projects),
 // OPENLOOP_PROJECTS_ROOT (where new projects are created), OPENLOOP_SLOTS ("provider=N,..." concurrent loops per endpoint).
 func runServe(args []string) {
+	modelProbe = 1500 * time.Millisecond // a dead endpoint must not stall the dashboard
 	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: openloop serve <addr, e.g. 127.0.0.1:8080> [--projects <dir>] [repo-dir...]")
 		os.Exit(2)

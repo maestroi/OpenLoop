@@ -45,6 +45,7 @@ func main() {
 	excludeLog(repo)
 	log := newLogger(repo + "/openloop.log")
 	defer log.close()
+	log.project = projectName(repo)
 	recoverLeftover(repo, log)
 	if gitDirty(repo) {
 		fmt.Fprintln(os.Stderr, "repo has uncommitted changes; commit or stash first (openloop resets failed attempts)")
@@ -75,6 +76,7 @@ func main() {
 	lastFail := ""
 	bad, idle, blockStreak := 0, 0, 0
 	for {
+		applyInbox(repo, log)
 		maybeCurate(repo, &notesSeen, log)
 		line, idx, err := nextIncrement(planPath)
 		if err != nil {
@@ -116,6 +118,7 @@ func main() {
 			continue
 		}
 		log.log("increment: %s", line)
+		curIncrement = line
 		headBefore := gitHead(repo)
 		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read LESSONS.md (the playbook, if present), TOOLS.md and HINTS.md (if present; follow its section for this increment) and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. Claim nothing you did not run: for any behaviour you say works, paste the command and its real output into NOTES.md (the repo's evidence script if it has one). If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, lastFail)
 		start := time.Now()
@@ -445,7 +448,14 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 	if name == "analyze" || name == "review" { // read-only roles: no edits is their normal state
 		opts = append(opts, func(s *stats) { s.noEditLimit = 1 << 30 })
 	}
+	began := time.Now().Unix()
+	opts = append(opts, func(s *stats) {
+		s.onEvent = func(s *stats) {
+			writeLive(repo, liveState{Role: name, Model: model, Increment: curIncrement, Started: began, Updated: time.Now().Unix(), Steps: s.steps, Tools: s.tools, Ctx: s.lastCtx, Calls: s.calls})
+		}
+	})
 	st := readEvents(out, log, cancel, opts...)
+	os.Remove(gitSub(repo, "openloop-live.json"))
 	lastSessionErr = st.lastErr
 	err = cmd.Wait()
 	log.log("%s [%s] %s | %s", name, model[strings.LastIndex(model, "/")+1:], st.elapsed(), st)
