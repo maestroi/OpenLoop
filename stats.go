@@ -113,7 +113,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			st.stepStart = e.Timestamp
 		case "tool_use":
 			st.tools++
-			st.calls = append(st.calls, e.Part.Tool+" "+tail(string(e.Part.State.Input), 90))
+			st.calls = append(st.calls, redact(e.Part.Tool+" "+tail(string(e.Part.State.Input), 90))) // shown on the dashboard: no secrets
 			if len(st.calls) > 8 {
 				st.calls = st.calls[1:]
 			}

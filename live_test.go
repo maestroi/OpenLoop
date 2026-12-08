@@ -85,6 +85,13 @@ func TestLiveStateAndEventHook(t *testing.T) {
 	if n != 2 || !strings.HasPrefix(last, "bash ") {
 		t.Fatalf("hook: n=%d last=%q", n, last)
 	}
+	sec := `{"type":"tool_use","part":{"tool":"bash","state":{"input":{"command":"curl -H 'Authorization: Bearer abcdef1234567890' api_key=sk-zzzzzzzzzzzzzzzzzzzz"}}}}` + "\n"
+	readEvents(strings.NewReader(sec), newLogger(filepath.Join(t.TempDir(), "l")), nil, func(s *stats) {
+		s.onEvent = func(s *stats) { last = strings.Join(s.calls, "|") }
+	})
+	if strings.Contains(last, "abcdef1234567890") || strings.Contains(last, "sk-zzzz") {
+		t.Fatalf("secret in the live calls: %q", last)
+	}
 }
 
 func inboxRepo(t *testing.T) string {
