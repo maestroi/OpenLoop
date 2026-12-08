@@ -76,6 +76,63 @@ func loopPID(repo string) int {
 }
 
 type logLine struct{ Class, Text string }
+type fileEntry struct {
+	Key, Name string
+	Size      int64
+}
+
+// viewable lists the only files the Files tab can show (a fixed set; nothing the client sends picks a path).
+func viewable(repo string) []struct{ Key, Name string } {
+	return []struct{ Key, Name string }{{"goal", findGoal(repo)}, {"plan", "PLAN.md"}, {"notes", "NOTES.md"}, {"lessons", "LESSONS.md"},
+		{"hints", "HINTS.md"}, {"tools", "TOOLS.md"}, {"log", "openloop.log"}}
+}
+
+// loadFile returns the files that exist and the lines of the selected one (default: plan, else the first that exists),
+// capped to the last 400 KB; plan and log lines are colour-coded.
+func loadFile(repo, key string) (files []fileEntry, sel fileEntry, lines []logLine) {
+	for _, f := range viewable(repo) {
+		if fi, err := os.Stat(repo + "/" + f.Name); err == nil && fi.Mode().IsRegular() {
+			e := fileEntry{f.Key, f.Name, fi.Size()}
+			files = append(files, e)
+			if f.Key == key || (sel.Key == "" && f.Key == "plan" && !hasKey(viewable(repo), key)) {
+				sel = e
+			}
+		}
+	}
+	if sel.Key == "" && len(files) > 0 {
+		sel = files[0]
+	}
+	if sel.Key == "" {
+		return
+	}
+	data, _ := os.ReadFile(repo + "/" + sel.Name)
+	if len(data) > 400<<10 {
+		data = data[len(data)-400<<10:]
+	}
+	for _, l := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		c := ""
+		switch {
+		case sel.Key == "plan" && strings.Contains(l, "- [x]"):
+			c = "dim"
+		case sel.Key == "plan" && strings.Contains(l, "- [!]"):
+			c = "r"
+		case sel.Key == "log" || sel.Key == "notes":
+			c = lineClass(l)
+		}
+		lines = append(lines, logLine{c, l})
+	}
+	return
+}
+
+func hasKey(v []struct{ Key, Name string }, key string) bool {
+	for _, x := range v {
+		if x.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
 type commit struct{ Hash, When, Subject string }
 
 type repoView struct {
@@ -171,16 +228,21 @@ pre{margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace}.goal{max
 .g{color:#7fe08f}.r{color:#f08a8a}.y{color:#e6c35c}.b{color:#8fb0ee}.c{color:#6ccfd4}
 form{max-width:320px;margin:20vh auto;background:#151820;border:1px solid #232734;border-radius:12px;padding:1.5rem}form h1{margin-top:0}
 input{width:100%;padding:.6rem;margin:.5rem 0 1rem;border-radius:8px;border:1px solid #2b3148;background:#0e1014;color:#fff}
-button{width:100%;padding:.6rem;border:0;border-radius:8px;background:#3b66d4;color:#fff;font-weight:600;cursor:pointer}.err{color:#f08a8a}`
+button{width:100%;padding:.6rem;border:0;border-radius:8px;background:#3b66d4;color:#fff;font-weight:600;cursor:pointer}.err{color:#f08a8a}
+.tabs{display:flex;gap:.4rem;margin-bottom:1rem;border-bottom:1px solid #232734}.tabs a{color:#9aa3b5;text-decoration:none;padding:.4rem .9rem;border-bottom:2px solid transparent}.tabs a.on{color:#fff;border-color:#3b66d4}
+.fgrid{display:grid;grid-template-columns:220px 1fr;gap:1.2rem}.flist{display:flex;flex-direction:column;gap:.2rem}.flist a{display:flex;justify-content:space-between;color:#9aa3b5;text-decoration:none;padding:.4rem .7rem;border-radius:6px}.flist a.on{background:#232a3b;color:#fff}.flist small{color:#6b7388}.log.files{height:calc(100vh - 14rem)}`
 
 var loginPage = template.Must(template.New("l").Parse(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>openloop</title><style>` + css + `</style>
 <form method=post action=/login><h1>◯ openloop</h1>{{if .}}<div class=err>Wrong token.</div>{{end}}<input type=password name=token placeholder="Access token" autofocus><button>Sign in</button></form>`))
 
-var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=15><title>{{.V.Name}} · openloop</title><style>` + css + `</style>
-<header><h1>◯ openloop</h1><nav>{{range $i, $n := .Names}}<a href="/?r={{$i}}" class="{{if eq $i $.Sel}}on{{end}}">{{$n}}</a>{{end}}</nav>{{if .Auth}}<a href=/logout>Sign out</a>{{end}}</header>
+var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">{{if ne .Tab "files"}}<meta http-equiv=refresh content=15>{{end}}<title>{{.V.Name}} · openloop</title><style>` + css + `</style>
+<header><h1>◯ openloop</h1><nav>{{range $i, $n := .Names}}<a href="/?r={{$i}}&tab={{$.Tab}}" class="{{if eq $i $.Sel}}on{{end}}">{{$n}}</a>{{end}}</nav>{{if .Auth}}<a href=/logout>Sign out</a>{{end}}</header>
 <main>{{with .V}}
 <div style="display:flex;align-items:center;gap:.8rem;margin-bottom:1rem"><h1 style="margin:0">{{.Name}}</h1><span class="pill {{if .PID}}ok{{else}}off{{end}}">{{if .PID}}running · pid {{.PID}}{{else}}not running{{end}}</span><span class=dim>{{.Branch}} · run since {{.Since}}</span></div>
-<div class=cards><div class=card><b>{{.Green}}</b><span>green</span></div><div class=card><b>{{if .PerHour}}{{.PerHour}}{{else}}–{{end}}</b><span>green / hour</span></div><div class=card><b>{{.Failed}}</b><span>failed attempts</span></div><div class=card><b>{{.Splits}}</b><span>splits</span></div><div class=card><b>{{.Blocked}}</b><span>blocked (run)</span></div><div class=card><b>{{.Aborts}}</b><span>aborts</span></div><div class=card><b>{{.Compactions}}</b><span>compactions</span></div><div class=card><b>{{.Pct}}%</b><span>plan done</span></div></div>
+<div class=tabs><a href="/?r={{$.Sel}}" class="{{if ne $.Tab "files"}}on{{end}}">Overview</a><a href="/?r={{$.Sel}}&tab=files" class="{{if eq $.Tab "files"}}on{{end}}">Files</a></div>
+{{if eq $.Tab "files"}}<div class=fgrid><nav class=flist>{{range $.Files}}<a href="/?r={{$.Sel}}&tab=files&f={{.Key}}" class="{{if eq .Key $.FileKey}}on{{end}}">{{.Name}}<small>{{.Size}}</small></a>{{end}}</nav>
+<section><h2>{{$.FileName}}</h2><div class="log files" {{if or (eq $.FileKey "log") (eq $.FileKey "notes")}}data-bottom{{end}}>{{range $.Content}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div></section></div>
+{{else}}<div class=cards><div class=card><b>{{.Green}}</b><span>green</span></div><div class=card><b>{{if .PerHour}}{{.PerHour}}{{else}}–{{end}}</b><span>green / hour</span></div><div class=card><b>{{.Failed}}</b><span>failed attempts</span></div><div class=card><b>{{.Splits}}</b><span>splits</span></div><div class=card><b>{{.Blocked}}</b><span>blocked (run)</span></div><div class=card><b>{{.Aborts}}</b><span>aborts</span></div><div class=card><b>{{.Compactions}}</b><span>compactions</span></div><div class=card><b>{{.Pct}}%</b><span>plan done</span></div></div>
 {{if .Current}}<div class=now><small>Working on</small><div>{{.Current}}</div>{{if .LastSession}}<div class=dim style="margin-top:.4rem;font-size:12px">last session: {{.LastSession}}</div>{{end}}</div>{{end}}
 <div class=grid><div>
 <section><h2>Project</h2><div class=dim>{{.Path}}</div>{{if .Ladder}}<div class=dim>models: {{.Ladder}}</div>{{end}}<h2 style="margin-top:1rem">Goal</h2><pre class=goal>{{.Goal}}</pre></section>
@@ -189,8 +251,8 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 <div class=dim>Next</div><ul>{{range .Next}}<li>{{.}}</li>{{end}}</ul><br><div class=dim>Recently done</div><ul>{{range .Recent}}<li class=dim>✓ {{.}}</li>{{end}}</ul></section>
 {{if .Lessons}}<section><h2>Playbook (LESSONS.md)</h2><pre class=goal>{{.Lessons}}</pre></section>{{end}}
 <section><h2>Recent commits</h2>{{range .Commits}}<div><span class=hash>{{.Hash}}</span> {{.Subject}} <span class=dim>· {{.When}}</span></div>{{end}}</section>
-</div><section><h2>Log</h2><div class=log>{{range .Log}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div></section></div>{{end}}</main>
-<script>document.querySelectorAll('.log').forEach(function(e){e.scrollTop=e.scrollHeight})</script>`))
+</div><section><h2>Log</h2><div class=log>{{range .Log}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div></section></div>{{end}}{{end}}</main>
+<script>document.querySelectorAll('.log:not(.files),.log[data-bottom]').forEach(function(e){e.scrollTop=e.scrollHeight})</script>`))
 
 func tokenCookie(token string) string {
 	h := sha256.Sum256([]byte("openloop-session:" + token))
@@ -264,12 +326,24 @@ func serveHandler(repos []string, token string) http.Handler {
 		for i, p := range repos {
 			names[i] = filepath.Base(p)
 		}
-		page.Execute(w, struct {
-			V     repoView
-			Names []string
-			Sel   int
-			Auth  bool
-		}{viewOf(repos[sel]), names, sel, token != ""})
+		data := struct {
+			V        repoView
+			Names    []string
+			Sel      int
+			Auth     bool
+			Tab      string
+			Files    []fileEntry
+			FileKey  string
+			FileName string
+			Content  []logLine
+		}{V: viewOf(repos[sel]), Names: names, Sel: sel, Auth: token != ""}
+		if r.URL.Query().Get("tab") == "files" {
+			var f fileEntry
+			data.Tab = "files"
+			data.Files, f, data.Content = loadFile(repos[sel], r.URL.Query().Get("f"))
+			data.FileKey, data.FileName = f.Key, f.Name
+		}
+		page.Execute(w, data)
 	})
 	return mux
 }

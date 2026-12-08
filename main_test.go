@@ -548,3 +548,34 @@ func TestMaybeCurateSkipsUntilNotesGrow(t *testing.T) {
 		t.Fatal("onlyTouches wrong")
 	}
 }
+
+func TestFilesTabWhitelist(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [x] done one\n- [ ] next <b>one</b>\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "NOTES.md"), []byte("a note\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("TOPSECRET"), 0644)
+	srv := httptest.NewServer(serveHandler([]string{dir}, ""))
+	defer srv.Close()
+	get := func(q string) string {
+		req, _ := http.NewRequest("GET", srv.URL+q, nil)
+		req.Host = "127.0.0.1"
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		return string(b)
+	}
+	for _, q := range []string{"/?tab=files&f=secret.txt", "/?tab=files&f=../secret.txt", "/?tab=files&f=%2e%2e%2fsecret.txt"} {
+		if body := get(q); strings.Contains(body, "TOPSECRET") || !strings.Contains(body, "done one") {
+			t.Fatalf("%s: must fall back to the plan and never read arbitrary files", q)
+		}
+	}
+	if body := get("/?tab=files&f=notes"); !strings.Contains(body, "a note") || strings.Contains(body, "<b>one</b>") {
+		t.Fatal("notes view wrong")
+	}
+	if body := get("/?tab=files&f=plan"); !strings.Contains(body, "&lt;b&gt;one&lt;/b&gt;") {
+		t.Fatal("file content must be escaped")
+	}
+}
