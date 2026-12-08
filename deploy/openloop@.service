@@ -7,7 +7,7 @@ Wants=network-online.target
 # per-project settings: REPO=..., OPENLOOP_LADDER=..., GIT_SSH_COMMAND=..., OPENLOOP_REMOTE=..., OPENLOOP_PR=...
 EnvironmentFile=%h/.config/openloop/projects/%i.env
 # user units do not get a login PATH: toolchains the sessions need (cargo, go, node) must be on it
-Environment=PATH=%h/.local/bin:%h/.cargo/bin:%h/go/bin:%h/.npm-global/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.opencode/bin:%h/.local/bin:%h/.cargo/bin:%h/go/bin:%h/.npm-global/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/.local/bin/openloop ${REPO}
 # exit 0 = goal met / stuck / stalled (stay stopped); exit 1 = gave up on dead sessions (try again later)
 Restart=on-failure
