@@ -292,20 +292,30 @@ func TestThrashDetected(t *testing.T) {
 
 func TestDecide(t *testing.T) {
 	cases := []struct {
-		attempts, rungs int
-		tooBig, split   bool
-		want            action
+		attempts, rungs           int
+		tooBig, split, splittable bool
+		want                      action
 	}{
-		{1, 2, false, false, retry},   // wrong answer: climb
-		{1, 2, true, false, doSplit},  // blew its budget: split at once
-		{2, 2, false, false, doSplit}, // every rung failed
-		{1, 2, true, true, retry},     // already split, rungs left
-		{2, 2, true, true, block},
-		{1, 1, false, true, block},
+		{1, 2, false, false, true, retry},   // wrong answer: climb
+		{1, 2, true, false, true, doSplit},  // blew its budget: split at once
+		{2, 2, false, false, true, doSplit}, // every rung failed
+		{1, 2, true, true, true, retry},     // already split, rungs left
+		{2, 2, true, true, true, block},
+		{1, 1, false, true, true, block},
+		{1, 2, true, false, false, retry}, // too deep to split: top rung first
+		{2, 2, true, false, false, block}, // ...then block, never split again
 	}
 	for _, c := range cases {
-		if got := decide(c.attempts, c.rungs, c.tooBig, c.split); got != c.want {
+		if got := decide(c.attempts, c.rungs, c.tooBig, c.split, c.splittable); got != c.want {
 			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+}
+
+func TestCanSplit(t *testing.T) {
+	for line, want := range map[string]bool{"6. fix": true, "5c.2. fix": true, "7b.3b. x": true, "7b.3b.2b. x": false, "7b.3b.2b.2b.2b. x": false, "no id here": true} {
+		if canSplit(line) != want {
+			t.Errorf("canSplit(%q) != %v", line, want)
 		}
 	}
 }

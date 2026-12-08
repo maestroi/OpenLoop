@@ -16,13 +16,25 @@ const (
 	block
 )
 
+// maxSplitDots: an increment id with this many dots (7b.3b.2b) is already a split of a split; splitting it again
+// only re-creates "investigate + same fix", so it gets the top rung and then blocks instead.
+const maxSplitDots = 2
+
+func canSplit(line string) bool {
+	id, _, _ := strings.Cut(line, " ")
+	return strings.Count(strings.TrimRight(id, "."), ".") < maxSplitDots
+}
+
 // decide picks what to do after a failed attempt (attempts already counts it).
-// Wrong answers climb the ladder; a session that blew its time/context/output budget is too big for any rung, so it splits first.
-func decide(attempts, rungs int, tooBig, alreadySplit bool) action {
+// A session that blew its time/context/output budget is too big for any rung, so it splits first (if splitting is still allowed);
+// a wrong answer climbs the ladder first.
+func decide(attempts, rungs int, tooBig, alreadySplit, splittable bool) action {
 	switch {
-	case attempts < rungs && !(tooBig && !alreadySplit):
+	case tooBig && !alreadySplit && splittable:
+		return doSplit
+	case attempts < rungs:
 		return retry
-	case !alreadySplit:
+	case !alreadySplit && splittable:
 		return doSplit
 	default:
 		return block

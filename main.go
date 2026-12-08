@@ -96,7 +96,7 @@ func main() {
 		}
 		log.log("increment: %s", line)
 		headBefore := gitHead(repo)
-		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, lastFail)
+		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, lastFail)
 		start := time.Now()
 		reason, tooBig := "", false
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
@@ -122,13 +122,13 @@ func main() {
 			gitReset(repo, headBefore)
 			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
 			lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
-			switch decide(attempts[line], len(ladder), tooBig, split[line]) {
+			switch decide(attempts[line], len(ladder), tooBig, split[line], canSplit(line)) {
 			case retry:
 				// wrong answer: next, smarter rung
 			case doSplit:
 				// too big for any rung (or every rung failed): split once; pieces start back at the first rung
 				split[line] = true
-				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments. Each must touch one function or file, need at most ~30 tool calls, and not require reading large files (the session ran out of context). Put any investigation (find the failing case, record exact values) in its own first increment. Edit PLAN.md only, then stop.", line, repo))
+				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments. Each must touch one function or file, need at most ~30 tool calls, and not require reading large files (the session ran out of context). Put investigation in its own first increment only if NOTES.md does not already record the diagnosis; never repeat an investigation that is already in NOTES.md. The fix increments must be strictly narrower than the failed one (name the exact function and the one edit), and do not add a trailing verify-only increment. Edit PLAN.md only, then stop.", line, repo))
 			case block:
 				log.log("blocked: %s", line)
 				markBlocked(planPath, idx)
