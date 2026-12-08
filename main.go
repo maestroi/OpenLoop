@@ -358,9 +358,15 @@ func preflight(repo string, log *logger) bool {
 		log.log("%s missing, bootstrapping", s.file)
 		if !runSession(repo, "bootstrap "+s.file, modelFor("bootstrap", 0), fmt.Sprintf(s.prompt, repo), log) {
 			log.log("bootstrap of %s failed", s.file)
+			if s.file == "ACCEPTANCE.md" { // research is a bonus: the loop works without it
+				continue
+			}
 			return false
 		}
 		if _, err := os.Stat(repo + "/" + s.file); err != nil {
+			if s.file == "ACCEPTANCE.md" {
+				continue
+			}
 			log.log("%s still missing after bootstrap", s.file)
 			return false
 		}
