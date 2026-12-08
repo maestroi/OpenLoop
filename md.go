@@ -30,7 +30,10 @@ func inlineMD(s string) string {
 	})
 }
 
-func renderMD(src string) template.HTML {
+func renderMD(src string) template.HTML { return renderMDC(src, nil) }
+
+// renderMDC is renderMD with an optional per-source-line CSS class (for plan/notes colouring).
+func renderMDC(src string, cls func(string) string) template.HTML {
 	var b strings.Builder
 	list, code := "", false
 	closeList := func() {
@@ -45,6 +48,14 @@ func renderMD(src string) template.HTML {
 			b.WriteString("<" + kind + ">")
 			list = kind
 		}
+	}
+	attr := func(l string) string {
+		if cls != nil {
+			if c := cls(l); c != "" {
+				return ` class="` + c + `"`
+			}
+		}
+		return ""
 	}
 	for _, l := range strings.Split(strings.ReplaceAll(src, "\r", ""), "\n") {
 		if strings.HasPrefix(strings.TrimSpace(l), "```") {
@@ -81,13 +92,13 @@ func renderMD(src string) template.HTML {
 			case strings.HasPrefix(item, "[!] "):
 				box, item = "<span class=ck style=color:#ff8a8a>✗</span> ", item[4:]
 			}
-			b.WriteString("<li>" + box + inlineMD(item) + "</li>")
+			b.WriteString("<li" + attr(l) + ">" + box + inlineMD(item) + "</li>")
 		case numRe.MatchString(l):
 			open("ol")
 			b.WriteString("<li>" + inlineMD(numRe.FindStringSubmatch(l)[1]) + "</li>")
 		default:
 			closeList()
-			b.WriteString("<p>" + inlineMD(l) + "</p>")
+			b.WriteString("<p" + attr(l) + ">" + inlineMD(l) + "</p>")
 		}
 	}
 	closeList()
@@ -97,5 +108,5 @@ func renderMD(src string) template.HTML {
 	return template.HTML(b.String()) // ponytail: only produced from escaped text above
 }
 
-// mdKeys are the dashboard files shown rendered; plan, notes and log keep their per-line colouring.
-var mdKeys = map[string]bool{"goal": true, "accept": true, "lessons": true, "hints": true, "tools": true}
+// mdKeys are the dashboard files shown rendered (plan and notes keep their colouring through renderMDC); the log stays raw.
+var mdKeys = map[string]bool{"plan": true, "notes": true, "goal": true, "accept": true, "lessons": true, "hints": true, "tools": true}

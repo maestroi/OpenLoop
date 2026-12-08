@@ -270,7 +270,7 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 <div style="display:flex;align-items:center;gap:.8rem;margin-bottom:1rem"><h1 style="margin:0">{{.Name}}</h1><span class="pill {{if .PID}}ok{{else}}off{{end}}">{{if .PID}}running · pid {{.PID}}{{else}}not running{{end}}</span><span class=dim>{{.Branch}} · run since {{.Since}}</span></div>
 <div class=tabs><a href="/?r={{$.Sel}}" class="{{if ne $.Tab "files"}}on{{end}}">Overview</a><a href="/?r={{$.Sel}}&tab=files" class="{{if eq $.Tab "files"}}on{{end}}">Files</a></div>
 {{if eq $.Tab "files"}}<div class=fgrid><nav class=flist>{{range $.Files}}<a href="/?r={{$.Sel}}&tab=files&f={{.Key}}" class="{{if eq .Key $.FileKey}}on{{end}}">{{.Name}}<small>{{.Size}}</small></a>{{end}}</nav>
-<section><h2>{{$.FileName}}</h2>{{if $.Markdown}}<div class=md>{{$.Markdown}}</div>{{else}}<div class="log files" {{if or (eq $.FileKey "log") (eq $.FileKey "notes")}}data-bottom{{end}}>{{range $.Content}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div>{{end}}</section></div>
+<section><h2>{{$.FileName}}</h2>{{if $.Markdown}}<div class=md {{if eq $.FileKey "notes"}}data-bottom{{end}}>{{$.Markdown}}</div>{{else}}<div class="log files" {{if or (eq $.FileKey "log") (eq $.FileKey "notes")}}data-bottom{{end}}>{{range $.Content}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div>{{end}}</section></div>
 {{else}}<div class=cards><div class=card><b>{{.Green}}</b><span>green</span></div><div class=card><b>{{if .PerHour}}{{.PerHour}}{{else}}–{{end}}</b><span>green / hour</span></div><div class=card><b>{{.Failed}}</b><span>failed attempts</span></div><div class=card><b>{{.Splits}}</b><span>splits</span></div><div class=card><b>{{.Blocked}}</b><span>blocked (run)</span></div><div class=card><b>{{.Aborts}}</b><span>aborts</span></div><div class=card><b>{{.Compactions}}</b><span>compactions</span></div><div class=card><b>{{.Pct}}%</b><span>plan done</span></div></div>
 {{if .Current}}<div class=now><small>Working on</small><div>{{.Current}}</div>{{if .LastSession}}<div class=dim style="margin-top:.4rem;font-size:12px">last session: {{.LastSession}}</div>{{end}}</div>{{end}}
 {{if .Live}}<div class=now style="background:#1a2a1a;border-color:#2f6a3a"><small style="color:#7fe08f">Live · {{.Live.Role}} · {{.Live.Model}}</small><div class=dim style="font-size:12px">{{.Live.Elapsed}} · {{.Live.Steps}} steps · {{.Live.Tools}} tools · context {{.Live.Ctx}}</div><pre class=dim style="margin-top:.4rem">{{range .Live.Calls}}{{.}}
@@ -292,7 +292,7 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 async function post(p,b){var r=await fetch(p,{method:'POST',headers:{'Content-Type':'application/json','X-OpenLoop':'1'},body:JSON.stringify(b||{})});try{return await r.json()}catch(e){return {}}}
 async function act(n,a){var j=await post('/api/projects/'+n+'/'+a);alert(j.error||j.message||'ok');location.reload()}
 async function steer(n){var j=await post('/api/projects/'+n+'/inbox',{kind:document.getElementById('ik').value,id:document.getElementById('iid').value,text:document.getElementById('itx').value});document.getElementById('smsg').textContent=j.error||j.message}
-</script><script>document.querySelectorAll('.log:not(.files),.log[data-bottom]').forEach(function(e){e.scrollTop=e.scrollHeight})</script>`))
+</script><script>document.querySelectorAll('.log:not(.files),.log[data-bottom],.md[data-bottom]').forEach(function(e){e.scrollTop=e.scrollHeight})</script>`))
 
 func tokenCookie(token string) string {
 	h := sha256.Sum256([]byte("openloop-session:" + token))
@@ -535,7 +535,22 @@ func newHandler(cfg webCfg) http.Handler {
 				for _, l := range data.Content {
 					sb.WriteString(l.Text + "\n")
 				}
-				data.Markdown, data.Content = renderMD(sb.String()), nil
+				var cls func(string) string
+				switch f.Key {
+				case "plan":
+					cls = func(l string) string {
+						switch {
+						case strings.Contains(l, "- [x]"):
+							return "dim"
+						case strings.Contains(l, "- [!]"):
+							return "r"
+						}
+						return ""
+					}
+				case "notes":
+					cls = lineClass
+				}
+				data.Markdown, data.Content = renderMDC(sb.String(), cls), nil
 			}
 		}
 		page.Execute(w, data)
