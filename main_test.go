@@ -17,6 +17,7 @@ import (
 
 // TestMain gives git a committer identity: CI runners have none, and gitCommit makes real commits.
 func TestMain(m *testing.M) {
+	os.Setenv("OPENCODE_CONFIG", "/nonexistent/opencode.json") // tests must never read the developer's real config
 	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
 		os.Setenv(k, "openloop-test")
 	}

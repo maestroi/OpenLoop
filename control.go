@@ -179,6 +179,9 @@ func (c *controller) create(name, brief, remote, ladder string) (map[string]any,
 	case ladder != "" && !ladderRe.MatchString(ladder):
 		return nil, apiErr{400, "ladder must be provider/model[#variant][,...]"}
 	}
+	if err := checkLadder(ladder); err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(c.envPath(name)); err == nil {
 		return nil, apiErr{409, "project already exists"}
 	}
@@ -347,6 +350,9 @@ func (c *controller) setLadder(name, ladder string) (map[string]any, error) {
 	if !ladderRe.MatchString(ladder) {
 		return nil, apiErr{400, "ladder must be provider/model[#variant][,...]"}
 	}
+	if err := checkLadder(ladder); err != nil {
+		return nil, err
+	}
 	if err := c.setEnv(name, map[string]string{"OPENLOOP_LADDER": ladder}); err != nil {
 		return nil, apiErr{500, err.Error()}
 	}
@@ -354,7 +360,8 @@ func (c *controller) setLadder(name, ladder string) (map[string]any, error) {
 }
 
 type projView struct {
-	Name, State, Provider, Ladder, PubKey, Remote string
+	Name, State, Provider, Ladder, PubKey, Remote, KeysURL string
+	Assets                                                 []string
 }
 
 func (c *controller) list() []projView {
@@ -362,6 +369,10 @@ func (c *controller) list() []projView {
 	for _, p := range loadProjects(c.projDir()) {
 		env, _ := c.readEnv(p.Name)
 		pv := projView{Name: p.Name, State: c.state(p.Name, env), Provider: providerOf(env["OPENLOOP_LADDER"]), Ladder: env["OPENLOOP_LADDER"], Remote: env["PROJECT_REMOTE_URL"]}
+		pv.Assets = listAssets(p.Repo)
+		if o, r, ok := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(pv.Remote, "git@github.com:"), ".git"), "/"); ok && pv.Remote != "" {
+			pv.KeysURL = "https://github.com/" + o + "/" + r + "/settings/keys/new"
+		}
 		if pv.State == "awaiting-key" {
 			pub, _ := os.ReadFile(c.keyPath(p.Name) + ".pub")
 			pv.PubKey = strings.TrimSpace(string(pub))
@@ -427,10 +438,36 @@ func sameOrigin(r *http.Request) bool {
 	return false
 }
 
-type apiBody struct{ Name, Brief, Remote, Ladder, Kind, ID, Text string }
+type apiBody struct {
+	Name, Brief, Remote, Ladder, Kind, ID, Text string
+	Evidence                                    bool // append the standard evidence rule to the brief
+}
+
+// evidenceRule goes into GOAL.md so the agent builds the proof-of-work gate first and never claims what it did not run.
+const evidenceRule = `
+
+Evidence rule (most important): nothing counts as working because a test passes or a note says so. Before any feature work, create scripts/evidence.sh and run it from verify.sh. It must run the program on a known input, save a result image/text into "$(git rev-parse --git-dir)/openloop-evidence/" (frame.ppm and evidence.txt), and fail when the result is worse than the number in evidence.min (a ratchet: raise it, never lower it). Never mark an increment done without pasting real output of that script into NOTES.md. Test ROMs and game ROMs live in roms/ (git-ignored); never commit them.`
 
 // register adds the write API. wrap enforces: admin role, POST, same-origin, rate limit, JSON in/out, audit line.
 func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bool) {
+	// gate enforces admin role, same origin and the rate limit; it writes the refusal itself.
+	gate := func(w http.ResponseWriter, r *http.Request) bool {
+		code, msg := 0, ""
+		switch {
+		case !isAdmin(r):
+			code, msg = http.StatusForbidden, "admin token required"
+		case !sameOrigin(r):
+			code, msg = http.StatusForbidden, "cross-origin request refused"
+		case !c.allow():
+			code, msg = http.StatusTooManyRequests, "slow down"
+		}
+		if code != 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			json.NewEncoder(w).Encode(map[string]string{"error": msg})
+		}
+		return code == 0
+	}
 	wrap := func(action string, fn func(name string, b apiBody) (map[string]any, error)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			reply := func(code int, v any) {
@@ -438,15 +475,7 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 				w.WriteHeader(code)
 				json.NewEncoder(w).Encode(v)
 			}
-			switch {
-			case !isAdmin(r):
-				reply(http.StatusForbidden, map[string]string{"error": "admin token required"})
-				return
-			case !sameOrigin(r):
-				reply(http.StatusForbidden, map[string]string{"error": "cross-origin request refused"})
-				return
-			case !c.allow():
-				reply(http.StatusTooManyRequests, map[string]string{"error": "slow down"})
+			if !gate(w, r) {
 				return
 			}
 			var b apiBody
@@ -471,11 +500,34 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 			reply(http.StatusOK, res)
 		}
 	}
-	mux.HandleFunc("POST /api/projects", wrap("create", func(n string, b apiBody) (map[string]any, error) { return c.create(n, b.Brief, b.Remote, b.Ladder) }))
+	mux.HandleFunc("POST /api/projects", wrap("create", func(n string, b apiBody) (map[string]any, error) {
+		if b.Evidence {
+			b.Brief = strings.TrimSpace(b.Brief) + evidenceRule
+		}
+		return c.create(n, b.Brief, b.Remote, b.Ladder)
+	}))
 	mux.HandleFunc("POST /api/projects/{name}/connect", wrap("connect", func(n string, _ apiBody) (map[string]any, error) { return c.connect(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/start", wrap("start", func(n string, _ apiBody) (map[string]any, error) { return c.start(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/stop", wrap("stop", func(n string, _ apiBody) (map[string]any, error) { return c.stop(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/restart", wrap("restart", func(n string, _ apiBody) (map[string]any, error) { return c.restart(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/inbox", wrap("inbox", func(n string, b apiBody) (map[string]any, error) { return c.inbox(n, b) }))
+	mux.HandleFunc("POST /api/projects/{name}/assets", func(w http.ResponseWriter, r *http.Request) {
+		if !gate(w, r) {
+			return
+		}
+		res, err := c.saveAsset(r.PathValue("name"), r.URL.Query().Get("file"), http.MaxBytesReader(w, r.Body, maxAsset+1))
+		c.audit(r, "asset", r.PathValue("name"), err)
+		code := http.StatusOK
+		if err != nil {
+			code = http.StatusInternalServerError
+			if ae, ok := err.(apiErr); ok {
+				code = ae.Code
+			}
+			res = map[string]any{"error": err.Error()}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		json.NewEncoder(w).Encode(res)
+	})
 	mux.HandleFunc("POST /api/projects/{name}/ladder", wrap("ladder", func(n string, b apiBody) (map[string]any, error) { return c.setLadder(n, b.Ladder) }))
 }

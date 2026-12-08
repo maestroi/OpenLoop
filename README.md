@@ -86,3 +86,7 @@ git clone <this repo> && cd OpenLoop
 - **Endpoints:** up/down per provider in the project's ladder, and the deployed openloop revision.
 - **Steer (admin):** queue a hint (`HINTS.md` section), add an increment at the top of the plan, or block one. The UI only writes to `.git/openloop-inbox/`; the loop applies and commits it before its next increment, never mid-attempt. **Restart loop** asks first, because it discards the unfinished attempt.
 - **Notifications:** set `OPENLOOP_NOTIFY_URL` (a Discord webhook, or an ntfy topic URL) in `~/.config/openloop/common.env` (mode 600). It posts when an increment is blocked or fails 3+ times, when a run ends (goal met, stuck, stalled, gave up) and when `DONE` is claimed falsely. Text is redacted and best-effort.
+
+### Setting up a project from the UI (no SSH)
+
+Projects -> **New project**: name, brief, optional repo, models. Models come from a pick list built from the VM's opencode config (names only; the server rejects anything not in it). With a repo (`git@github.com:you/repo.git`, created empty on GitHub first) the page shows a deploy key and the steps: open the repo's deploy-keys page (link provided), paste the key, tick *Allow write access*, press **Connect**, then **Start**. Per project, *Models, ROMs and other files* lets you change the models and upload ROMs (`gb gbc nes sms gg md sfc rom bin zip`, 16 MB each) into `roms/`, which is excluded from git locally. The *evidence rule* checkbox (on by default) appends the proof-of-work requirement to the brief.

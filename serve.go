@@ -315,25 +315,43 @@ var projectsPage = template.Must(template.New("pr").Parse(`<!doctype html><meta 
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.5rem .6rem;border-bottom:1px solid #232734}th{color:#8b93a7;font-size:12px;text-transform:uppercase}
 .btn{display:inline-block;width:auto;padding:.3rem .8rem;margin-right:.3rem}.btn.stop{background:#8a3b3b}textarea{width:100%;min-height:7rem;padding:.6rem;margin:.5rem 0 1rem;border-radius:8px;border:1px solid #2b3148;background:#0e1014;color:#fff;font:13px ui-monospace,monospace}
 #msg{margin:1rem 0;padding:.7rem 1rem;border-radius:8px;display:none;white-space:pre-wrap;word-break:break-all}#msg.ok{display:block;background:#17391f}#msg.bad{display:block;background:#3d1b1b}
-form.new{max-width:none;margin:0;border:0;padding:0;background:none}</style>
+form.new{max-width:none;margin:0;border:0;padding:0;background:none}.guide{background:#13203a;border:1px solid #25427a;border-radius:10px;padding:.8rem 1rem}.guide ol{margin:.5rem 0;padding-left:1.2rem}</style>
 <header><h1>◯ openloop</h1><nav><a href="/">Dashboards</a><a href="/projects" class=on>Projects</a></nav>{{if .Auth}}<a href=/logout>Sign out</a>{{end}}</header>
 <main><div id=msg></div>
 <section><h2>Projects</h2><table><tr><th>Name</th><th>State</th><th>Endpoint</th><th>Models</th><th></th></tr>
 {{range .Rows}}<tr><td><a href="/?r={{.Idx}}" style="color:#8fb0ee">{{.Name}}</a></td><td><span class="pill {{if eq .State "running"}}ok{{else if eq .State "stopped"}}dim{{else}}off{{end}}">{{.State}}</span></td><td>{{.Provider}}</td><td class=dim>{{.Ladder}}</td>
 <td>{{if $.Admin}}{{if eq .State "awaiting-key"}}<button class=btn onclick="act('{{.Name}}','connect')">Connect</button>{{else if eq .State "running"}}<button class="btn stop" onclick="act('{{.Name}}','stop')">Stop</button>{{else}}<button class=btn onclick="act('{{.Name}}','start')">Start</button>{{end}}{{end}}</td></tr>
-{{if .PubKey}}<tr><td colspan=5><div class=dim>Add this as a deploy key with write access to {{.Remote}}, then press Connect:</div><pre style="word-break:break-all">{{.PubKey}}</pre></td></tr>{{end}}{{end}}</table></section>
+{{if .PubKey}}<tr><td colspan=5><div class=guide><b>Next: give this project write access to {{.Remote}}</b><ol>
+<li>Create that repository on GitHub if it does not exist yet (empty: no README, no licence).</li>
+<li>Open <a href="{{.KeysURL}}" target=_blank rel=noopener style="color:#8fb0ee">the deploy-keys page</a>, title it <i>openloop</i>, paste the key below, tick <b>Allow write access</b>, press Add key.</li>
+<li>Come back and press <b>Connect</b>. The key works for this one repository only.</li></ol>
+<pre id="key-{{.Name}}" style="word-break:break-all">{{.PubKey}}</pre><button class=btn onclick="copyKey('{{.Name}}')">Copy key</button></div></td></tr>{{end}}
+{{if and $.Admin (ne .State "awaiting-key")}}<tr><td colspan=5 style="border-bottom:1px solid #232734"><details><summary class=dim style="cursor:pointer">Models, ROMs and other files</summary>
+<div style="padding:.6rem 0"><div class=dim style="margin-bottom:.3rem">Models (1st try, then escalate; applies at the next start)</div><div class=rungs data-cur="{{.Ladder}}" id="rungs-{{.Name}}"></div><button class=btn onclick="saveLadder('{{.Name}}')">Save models</button>
+<div class=dim style="margin:.8rem 0 .3rem">Files in roms/ (never committed): {{range .Assets}}<code>{{.}}</code> {{else}}none yet{{end}}</div>
+<input type=file id="file-{{.Name}}" style="width:auto;display:inline;margin:0"> <button class=btn onclick="upload('{{.Name}}')">Upload</button></div></details></td></tr>{{end}}{{end}}</table></section>
 {{if .Admin}}<section><h2>New project</h2><form class=new onsubmit="return create(this)">
-<input name=name placeholder="name (a-z, 0-9, -) e.g. qwensega" required pattern="[a-z0-9][a-z0-9-]{0,39}">
-<textarea name=brief placeholder="Brief: what to build, the language/stack, and what 'working' looks like. This becomes GOAL.md." required></textarea>
-<input name=remote placeholder="git@github.com:owner/repo.git (empty repo you created; leave blank for local only)">
-<input name=ladder placeholder="models, e.g. qwen3.8-27b/caveling-2-mini#medium,qwen3.8-27b/caveling-2-mini#xhigh (blank = opencode default)">
+<div class=dim>Name (letters, digits, dashes)</div><input name=name placeholder="qwenboy" required pattern="[a-z0-9][a-z0-9-]{0,39}">
+<div class=dim>Brief: what to build, language/stack, and what "working" looks like. It becomes GOAL.md.</div><textarea name=brief required></textarea>
+<label class=dim style="display:flex;gap:.5rem;align-items:center;margin-bottom:1rem"><input type=checkbox name=evidence checked style="width:auto;margin:0"> Add the evidence rule (the agent must build a proof-of-work check first and may not claim what it did not run). Recommended.</label>
+<div class=dim>GitHub repository over SSH, e.g. git@github.com:you/qwenboy.git (create it empty first; leave blank for a local-only project)</div><input name=remote placeholder="git@github.com:owner/repo.git">
+<div class=dim>Models</div><div class=rungs id=rungs-new data-cur=""></div>
 <button>Create</button></form></section>{{end}}</main>
 <script>
-function msg(t,bad){var m=document.getElementById('msg');m.className=bad?'bad':'ok';m.textContent=t}
-async function post(path,body){var r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-OpenLoop':'1'},body:JSON.stringify(body||{})});var j={};try{j=await r.json()}catch(e){}return j}
+var MODELS={{.Models}};
+function msg(t,bad){var m=document.getElementById('msg');m.className=bad?'bad':'ok';m.textContent=t;window.scrollTo(0,0)}
+async function post(path,body,raw){var h={'X-OpenLoop':'1'};if(!raw)h['Content-Type']='application/json';var r=await fetch(path,{method:'POST',headers:h,body:raw?body:JSON.stringify(body||{})});var j={};try{j=await r.json()}catch(e){}return j}
 async function act(n,a){var j=await post('/api/projects/'+n+'/'+a);if(j.error){msg(j.error,true)}else{msg(j.message||'ok');setTimeout(function(){location.reload()},900)}}
-async function create(f){var j=await post('/api/projects',{name:f.name.value,brief:f.brief.value,remote:f.remote.value,ladder:f.ladder.value});
- if(j.error){msg(j.error,true)}else{msg((j.message||'created')+(j.pubkey?'\n\n'+j.pubkey:''));if(!j.pubkey)setTimeout(function(){location.reload()},900)}return false}
+function buildRungs(el){var cur=(el.dataset.cur||'').split(',').filter(Boolean),labels=['1st try','then','then'];
+ for(var i=0;i<3;i++){var s;if(MODELS.length){s=document.createElement('select');var o=document.createElement('option');o.value='';o.textContent=i?'(none)':'(opencode default)';s.appendChild(o);MODELS.forEach(function(m){var p=document.createElement('option');p.value=m;p.textContent=m;s.appendChild(p)});s.value=cur[i]||''}else{s=document.createElement('input');s.placeholder='provider/model#variant';s.value=cur[i]||''}
+  s.className='rung';s.style.cssText='width:auto;min-width:280px;margin:0 .5rem .4rem 0;padding:.4rem;background:#0e1014;color:#fff;border:1px solid #2b3148;border-radius:8px';s.title=labels[i];el.appendChild(s)}}
+function ladderOf(el){return Array.prototype.map.call(el.querySelectorAll('.rung'),function(s){return s.value.trim()}).filter(Boolean).join(',')}
+document.querySelectorAll('.rungs').forEach(buildRungs);
+async function saveLadder(n){var j=await post('/api/projects/'+n+'/ladder',{ladder:ladderOf(document.getElementById('rungs-'+n))});if(j.error){msg(j.error,true)}else{msg(j.message);setTimeout(function(){location.reload()},900)}}
+async function upload(n){var f=document.getElementById('file-'+n).files[0];if(!f){msg('Choose a file first',true);return}var j=await post('/api/projects/'+n+'/assets?file='+encodeURIComponent(f.name),f,true);if(j.error){msg(j.error,true)}else{msg(j.message);setTimeout(function(){location.reload()},1200)}}
+function copyKey(n){var t=document.getElementById('key-'+n).textContent;if(navigator.clipboard){navigator.clipboard.writeText(t).then(function(){msg('Key copied')})}else{var r=document.createRange();r.selectNode(document.getElementById('key-'+n));getSelection().removeAllRanges();getSelection().addRange(r);msg('Key selected, press Ctrl+C')}}
+async function create(f){var j=await post('/api/projects',{name:f.name.value,brief:f.brief.value,evidence:f.evidence.checked,remote:f.remote.value,ladder:ladderOf(document.getElementById('rungs-new'))});
+ if(j.error){msg(j.error,true)}else{msg(j.message||'created');setTimeout(function(){location.reload()},1500)}return false}
 </script>`))
 
 // newHandler serves the dashboards (read-only) and, when cfg.Ctl is set, the project controls (admin only).
@@ -443,7 +461,13 @@ func newHandler(cfg webCfg) http.Handler {
 		projectsPage.Execute(w, struct {
 			Rows        []row
 			Admin, Auth bool
-		}{rows, cfg.Ctl != nil && role(r) == roleAdmin, cfg.Token != "" || cfg.AdminToken != ""})
+			Models      []string
+		}{rows, cfg.Ctl != nil && role(r) == roleAdmin, cfg.Token != "" || cfg.AdminToken != "", modelCatalog()})
+	})
+	mux.HandleFunc("/api/models", func(w http.ResponseWriter, r *http.Request) {
+		if need(w, r) {
+			modelsHandler(w, r)
+		}
 	})
 	mux.HandleFunc("/evidence", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w, r) {
