@@ -1,0 +1,449 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// project is one registered loop: ~/.config/openloop/projects/<name>.env holds REPO=<dir> plus per-project settings.
+type project struct{ Name, Repo string }
+
+// parseEnv reads systemd EnvironmentFile-style KEY=VALUE lines (surrounding quotes stripped, # comments ignored).
+func parseEnv(data string) map[string]string {
+	m := map[string]string{}
+	for _, l := range strings.Split(data, "\n") {
+		l = strings.TrimSpace(l)
+		if k, v, ok := strings.Cut(l, "="); ok && l != "" && l[0] != '#' {
+			m[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"'`)
+		}
+	}
+	return m
+}
+
+func loadProjects(dir string) []project {
+	ents, _ := os.ReadDir(dir)
+	var ps []project
+	for _, e := range ents {
+		if name, ok := strings.CutSuffix(e.Name(), ".env"); ok && nameRe.MatchString(name) {
+			data, _ := os.ReadFile(filepath.Join(dir, e.Name()))
+			if repo := parseEnv(string(data))["REPO"]; repo != "" {
+				ps = append(ps, project{name, repo})
+			}
+		}
+	}
+	sort.Slice(ps, func(i, j int) bool { return ps[i].Name < ps[j].Name })
+	return ps
+}
+
+var (
+	nameRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	remoteRe = regexp.MustCompile(`^git@github\.com:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
+	rungRe   = `[A-Za-z0-9._/@:+-]+(#[A-Za-z0-9._-]+)?`
+	ladderRe = regexp.MustCompile(`^` + rungRe + `(,` + rungRe + `)*$`)
+)
+
+// apiErr is an error with an HTTP status.
+type apiErr struct {
+	Code int
+	Msg  string
+}
+
+func (e apiErr) Error() string { return e.Msg }
+
+// controller is the write side of the web UI. Everything it can do is fixed: create/connect/start/stop/set-ladder for
+// projects under Root, with systemctl --user as the only process control. Nothing client-supplied is a path or a command.
+type controller struct {
+	Root, CfgDir, Audit string
+	Slots               map[string]int                       // max concurrent loops per provider (default 1)
+	Sys                 func(args ...string) (string, error) // systemctl --user ...
+	mu                  sync.Mutex
+	hits                []time.Time
+}
+
+func systemctlUser(args ...string) (string, error) {
+	out, err := exec.Command("systemctl", append([]string{"--user"}, args...)...).CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+func parseSlots(s string) map[string]int {
+	m := map[string]int{}
+	for _, kv := range strings.Split(s, ",") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(kv), "="); ok {
+			var n int
+			if fmt.Sscan(v, &n); n > 0 {
+				m[k] = n
+			}
+		}
+	}
+	return m
+}
+
+func (c *controller) projDir() string         { return filepath.Join(c.CfgDir, "projects") }
+func (c *controller) envPath(n string) string { return filepath.Join(c.projDir(), n+".env") }
+func (c *controller) keyPath(n string) string { return filepath.Join(c.CfgDir, "keys", n) }
+
+func (c *controller) readEnv(name string) (map[string]string, error) {
+	if !nameRe.MatchString(name) {
+		return nil, apiErr{400, "invalid project name"}
+	}
+	data, err := os.ReadFile(c.envPath(name))
+	if err != nil {
+		return nil, apiErr{404, "no such project"}
+	}
+	return parseEnv(string(data)), nil
+}
+
+// setEnv rewrites or appends KEY=VALUE lines in the project's env file (mode 0600).
+func (c *controller) setEnv(name string, kv map[string]string) error {
+	data, _ := os.ReadFile(c.envPath(name))
+	var out []string
+	seen := map[string]bool{}
+	for _, l := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		if k, _, ok := strings.Cut(l, "="); ok && kv[strings.TrimSpace(k)] != "" {
+			k = strings.TrimSpace(k)
+			out, seen[k] = append(out, k+"="+kv[k]), true
+		} else if l != "" {
+			out = append(out, l)
+		}
+	}
+	keys := make([]string, 0, len(kv))
+	for k := range kv {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if !seen[k] && kv[k] != "" {
+			out = append(out, k+"="+kv[k])
+		}
+	}
+	os.MkdirAll(c.projDir(), 0755)
+	return os.WriteFile(c.envPath(name), []byte(strings.Join(out, "\n")+"\n"), 0600)
+}
+
+func run(dir string, env []string, timeout time.Duration, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+func gitEnvOf(env map[string]string) []string {
+	e := []string{"GIT_TERMINAL_PROMPT=0"}
+	if s := env["GIT_SSH_COMMAND"]; s != "" {
+		e = append(e, "GIT_SSH_COMMAND="+s)
+	}
+	return e
+}
+
+func providerOf(ladder string) string {
+	first, _, _ := strings.Cut(ladder, ",")
+	if p, _, ok := strings.Cut(first, "/"); ok && p != "" {
+		return p
+	}
+	return "default"
+}
+
+func (c *controller) isActive(name string) bool {
+	out, _ := c.Sys("is-active", "openloop@"+name)
+	return out == "active"
+}
+
+func repoReady(repo string) bool {
+	_, err := os.Stat(repo + "/.git")
+	return err == nil
+}
+
+// create registers a project and, for a project with a remote, generates its own deploy key. It does not start anything.
+func (c *controller) create(name, brief, remote, ladder string) (map[string]any, error) {
+	switch {
+	case !nameRe.MatchString(name):
+		return nil, apiErr{400, "name must be lowercase letters, digits and dashes (max 40)"}
+	case len(strings.TrimSpace(brief)) < 20 || len(brief) > 8000:
+		return nil, apiErr{400, "brief must be 20 to 8000 characters (goal, stack, what done looks like)"}
+	case remote != "" && !remoteRe.MatchString(remote):
+		return nil, apiErr{400, "remote must look like git@github.com:owner/repo.git"}
+	case ladder != "" && !ladderRe.MatchString(ladder):
+		return nil, apiErr{400, "ladder must be provider/model[#variant][,...]"}
+	}
+	if _, err := os.Stat(c.envPath(name)); err == nil {
+		return nil, apiErr{409, "project already exists"}
+	}
+	repo := filepath.Join(c.Root, name)
+	if _, err := os.Stat(repo); err == nil {
+		return nil, apiErr{409, "directory already exists under the project root"}
+	}
+	kv := map[string]string{"REPO": repo, "OPENLOOP_LADDER": ladder}
+	res := map[string]any{"name": name}
+	if remote != "" {
+		os.MkdirAll(filepath.Dir(c.keyPath(name)), 0700)
+		if out, err := run("", nil, 30*time.Second, "ssh-keygen", "-t", "ed25519", "-N", "", "-C", "openloop-"+name, "-f", c.keyPath(name)); err != nil {
+			return nil, apiErr{500, "ssh-keygen failed: " + firstLines(out, 2)}
+		}
+		kv["PROJECT_REMOTE_URL"] = remote
+		kv["GIT_SSH_COMMAND"] = fmt.Sprintf(`"ssh -i %s -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"`, c.keyPath(name))
+		pub, _ := os.ReadFile(c.keyPath(name) + ".pub")
+		res["pubkey"], res["state"] = strings.TrimSpace(string(pub)), "awaiting-key"
+		res["message"] = "Add this public key as a deploy key WITH write access to " + remote + " then press Connect."
+	}
+	os.MkdirAll(c.Root, 0755)
+	if err := c.setEnv(name, kv); err != nil {
+		return nil, apiErr{500, err.Error()}
+	}
+	if err := os.WriteFile(filepath.Join(c.projDir(), name+".brief"), []byte(brief), 0600); err != nil {
+		return nil, apiErr{500, err.Error()}
+	}
+	if remote == "" {
+		if _, err := c.connect(name); err != nil {
+			return nil, err
+		}
+		res["state"], res["message"] = "stopped", "Project created (no remote: local only). Press Start."
+	}
+	return res, nil
+}
+
+// connect checks the deploy key works, then clones the remote (or inits an empty one) and seeds GOAL.md from the brief.
+func (c *controller) connect(name string) (map[string]any, error) {
+	env, err := c.readEnv(name)
+	if err != nil {
+		return nil, err
+	}
+	repo := env["REPO"]
+	if repo == "" || filepath.Dir(repo) != filepath.Clean(c.Root) {
+		return nil, apiErr{400, "project is not under the project root"}
+	}
+	if repoReady(repo) {
+		return map[string]any{"name": name, "state": "stopped", "message": "already connected"}, nil
+	}
+	remote, genv := env["PROJECT_REMOTE_URL"], gitEnvOf(env)
+	if remote == "" {
+		if err := os.MkdirAll(repo, 0755); err != nil {
+			return nil, apiErr{500, err.Error()}
+		}
+		run(repo, nil, time.Minute, "git", "init", "-q", "-b", "main")
+	} else {
+		refs, err := run("", genv, 45*time.Second, "git", "ls-remote", remote)
+		if err != nil {
+			return nil, apiErr{424, "cannot reach the repo: is the deploy key added with write access, and does the repo exist? " + firstLines(refs, 2)}
+		}
+		if strings.TrimSpace(refs) == "" { // brand-new empty repo
+			os.MkdirAll(repo, 0755)
+			run(repo, nil, time.Minute, "git", "init", "-q", "-b", "main")
+			run(repo, nil, time.Minute, "git", "remote", "add", "origin", remote)
+		} else if out, err := run("", genv, 5*time.Minute, "git", "clone", "-q", remote, repo); err != nil {
+			return nil, apiErr{500, "clone failed: " + firstLines(out, 2)}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(repo, findGoal(repo))); err != nil {
+		brief, _ := os.ReadFile(filepath.Join(c.projDir(), name+".brief"))
+		os.WriteFile(filepath.Join(repo, "GOAL.md"), []byte("# Goal\n\n"+strings.TrimSpace(string(brief))+"\n"), 0644)
+	}
+	run(repo, nil, time.Minute, "git", "add", "-A")
+	run(repo, nil, time.Minute, "git", "-c", "user.name=openloop", "-c", "user.email=openloop@localhost", "commit", "-qm", "openloop: project brief")
+	return map[string]any{"name": name, "state": "stopped", "message": "Connected. Press Start."}, nil
+}
+
+func (c *controller) state(name string, env map[string]string) string {
+	switch {
+	case !repoReady(env["REPO"]):
+		return "awaiting-key"
+	case c.isActive(name):
+		return "running"
+	}
+	if out, _ := c.Sys("is-failed", "openloop@"+name); out == "failed" {
+		return "failed"
+	}
+	return "stopped"
+}
+
+func (c *controller) start(name string) (map[string]any, error) {
+	env, err := c.readEnv(name)
+	if err != nil {
+		return nil, err
+	}
+	switch st := c.state(name, env); st {
+	case "awaiting-key":
+		return nil, apiErr{409, "not connected yet: add the deploy key, then press Connect"}
+	case "running":
+		return nil, apiErr{409, "already running"}
+	}
+	prov := providerOf(env["OPENLOOP_LADDER"])
+	limit := 1
+	if n := c.Slots[prov]; n > 0 {
+		limit = n
+	}
+	var holders []string
+	for _, p := range loadProjects(c.projDir()) {
+		if pe, err := c.readEnv(p.Name); err == nil && p.Name != name && providerOf(pe["OPENLOOP_LADDER"]) == prov && c.isActive(p.Name) {
+			holders = append(holders, p.Name)
+		}
+	}
+	if len(holders) >= limit {
+		return nil, apiErr{409, fmt.Sprintf("endpoint %q is busy (limit %d): running %s", prov, limit, strings.Join(holders, ", "))}
+	}
+	if out, err := c.Sys("start", "openloop@"+name); err != nil {
+		return nil, apiErr{500, "systemctl start failed: " + firstLines(out, 2)}
+	}
+	return map[string]any{"name": name, "state": "running", "message": "Started."}, nil
+}
+
+func (c *controller) stop(name string) (map[string]any, error) {
+	if _, err := c.readEnv(name); err != nil {
+		return nil, err
+	}
+	if out, err := c.Sys("stop", "openloop@"+name); err != nil {
+		return nil, apiErr{500, "systemctl stop failed: " + firstLines(out, 2)}
+	}
+	return map[string]any{"name": name, "state": "stopped", "message": "Stopped. An unfinished attempt is discarded at the next start."}, nil
+}
+
+func (c *controller) setLadder(name, ladder string) (map[string]any, error) {
+	if _, err := c.readEnv(name); err != nil {
+		return nil, err
+	}
+	if !ladderRe.MatchString(ladder) {
+		return nil, apiErr{400, "ladder must be provider/model[#variant][,...]"}
+	}
+	if err := c.setEnv(name, map[string]string{"OPENLOOP_LADDER": ladder}); err != nil {
+		return nil, apiErr{500, err.Error()}
+	}
+	return map[string]any{"name": name, "message": "Ladder saved; it applies at the next start."}, nil
+}
+
+type projView struct {
+	Name, State, Provider, Ladder, PubKey, Remote string
+}
+
+func (c *controller) list() []projView {
+	var v []projView
+	for _, p := range loadProjects(c.projDir()) {
+		env, _ := c.readEnv(p.Name)
+		pv := projView{Name: p.Name, State: c.state(p.Name, env), Provider: providerOf(env["OPENLOOP_LADDER"]), Ladder: env["OPENLOOP_LADDER"], Remote: env["PROJECT_REMOTE_URL"]}
+		if pv.State == "awaiting-key" {
+			pub, _ := os.ReadFile(c.keyPath(p.Name) + ".pub")
+			pv.PubKey = strings.TrimSpace(string(pub))
+		}
+		v = append(v, pv)
+	}
+	return v
+}
+
+// allow rate-limits writes (60 a minute, all clients together).
+func (c *controller) allow() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cut := time.Now().Add(-time.Minute)
+	for len(c.hits) > 0 && c.hits[0].Before(cut) {
+		c.hits = c.hits[1:]
+	}
+	if len(c.hits) >= 60 {
+		return false
+	}
+	c.hits = append(c.hits, time.Now())
+	return true
+}
+
+func (c *controller) audit(r *http.Request, action, name string, err error) {
+	if c.Audit == "" {
+		return
+	}
+	res := "ok"
+	if err != nil {
+		res = "error: " + err.Error()
+	}
+	if f, e := os.OpenFile(c.Audit, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); e == nil {
+		fmt.Fprintf(f, "%s %s %s %s %s\n", time.Now().Format(time.RFC3339), r.RemoteAddr, action, name, redact(res))
+		f.Close()
+	}
+}
+
+// sameOrigin: state-changing requests need the custom header (a cross-site page cannot add it without a CORS preflight,
+// which we never answer) and, if the browser sent an Origin, that origin must be this host or a configured one.
+func sameOrigin(r *http.Request) bool {
+	if r.Header.Get("X-OpenLoop") != "1" {
+		return false
+	}
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
+	}
+	u, err := url.Parse(o)
+	if err != nil {
+		return false
+	}
+	for _, h := range []string{r.Host, r.Header.Get("X-Forwarded-Host")} {
+		if h != "" && u.Host == h {
+			return true
+		}
+	}
+	for _, a := range strings.Split(os.Getenv("OPENLOOP_WEB_ORIGINS"), ",") {
+		if a = strings.TrimSpace(a); a != "" && o == a {
+			return true
+		}
+	}
+	return false
+}
+
+type apiBody struct{ Name, Brief, Remote, Ladder string }
+
+// register adds the write API. wrap enforces: admin role, POST, same-origin, rate limit, JSON in/out, audit line.
+func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bool) {
+	wrap := func(action string, fn func(name string, b apiBody) (map[string]any, error)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			reply := func(code int, v any) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(code)
+				json.NewEncoder(w).Encode(v)
+			}
+			switch {
+			case !isAdmin(r):
+				reply(http.StatusForbidden, map[string]string{"error": "admin token required"})
+				return
+			case !sameOrigin(r):
+				reply(http.StatusForbidden, map[string]string{"error": "cross-origin request refused"})
+				return
+			case !c.allow():
+				reply(http.StatusTooManyRequests, map[string]string{"error": "slow down"})
+				return
+			}
+			var b apiBody
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil && err.Error() != "EOF" {
+				reply(http.StatusBadRequest, map[string]string{"error": "bad JSON"})
+				return
+			}
+			name := r.PathValue("name")
+			if name == "" {
+				name = b.Name
+			}
+			res, err := fn(name, b)
+			c.audit(r, action, name, err)
+			if err != nil {
+				code := http.StatusInternalServerError
+				if ae, ok := err.(apiErr); ok {
+					code = ae.Code
+				}
+				reply(code, map[string]string{"error": err.Error()})
+				return
+			}
+			reply(http.StatusOK, res)
+		}
+	}
+	mux.HandleFunc("POST /api/projects", wrap("create", func(n string, b apiBody) (map[string]any, error) { return c.create(n, b.Brief, b.Remote, b.Ladder) }))
+	mux.HandleFunc("POST /api/projects/{name}/connect", wrap("connect", func(n string, _ apiBody) (map[string]any, error) { return c.connect(n) }))
+	mux.HandleFunc("POST /api/projects/{name}/start", wrap("start", func(n string, _ apiBody) (map[string]any, error) { return c.start(n) }))
+	mux.HandleFunc("POST /api/projects/{name}/stop", wrap("stop", func(n string, _ apiBody) (map[string]any, error) { return c.stop(n) }))
+	mux.HandleFunc("POST /api/projects/{name}/ladder", wrap("ladder", func(n string, b apiBody) (map[string]any, error) { return c.setLadder(n, b.Ladder) }))
+}

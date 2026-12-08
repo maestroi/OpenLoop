@@ -328,7 +328,7 @@ func findGoal(repo string) string {
 
 func preflight(repo string, log *logger) bool {
 	steps := []struct{ file, prompt string }{
-		{"verify.sh", "Investigate the repo at %s: detect language(s), build system, test runner, linter/formatter, and how to run it. Write TOOLS.md noting these (commands, versions needed, gotchas). Then write an executable verify.sh (sh, set -e) that runs this repo's own build/check + tests (+ lint if cheap) and exits non-zero on failure. Run it once to confirm it works. Then stop."},
+		{"verify.sh", "Investigate the repo at %s. If a goal file (GOAL.md or goals.md) exists, read it first: for a new or empty repo it states the intended language and stack. Detect language(s), build system, test runner, linter/formatter, and how to run it. Write TOOLS.md noting these (commands, versions needed, gotchas). Then write an executable verify.sh (sh, set -e) that runs this repo's own build/check + tests (+ lint if cheap) and exits non-zero on failure. Run it once to confirm it works. Then stop."},
 		{"GOAL.md", "Read the repo at %s (README, code, git log). Write GOAL.md: '# Goal' one sentence; '## Success looks like' 2-4 checkable outcomes; '## Non-goals'; '## Constraints'. Max 20 lines. Then stop."},
 		{"PLAN.md", "Read GOAL.md in %s. Write PLAN.md: small ordered increments as `- [ ]` checkboxes that reach the goal. Each must be one focused change a small model can finish and verify in about 10 minutes (one file or one failing test), never a whole subsystem. Then stop."},
 	}

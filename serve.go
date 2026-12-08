@@ -236,7 +236,7 @@ var loginPage = template.Must(template.New("l").Parse(`<!doctype html><meta char
 <form method=post action=/login><h1>◯ openloop</h1>{{if .}}<div class=err>Wrong token.</div>{{end}}<input type=password name=token placeholder="Access token" autofocus><button>Sign in</button></form>`))
 
 var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">{{if ne .Tab "files"}}<meta http-equiv=refresh content=15>{{end}}<title>{{.V.Name}} · openloop</title><style>` + css + `</style>
-<header><h1>◯ openloop</h1><nav>{{range $i, $n := .Names}}<a href="/?r={{$i}}&tab={{$.Tab}}" class="{{if eq $i $.Sel}}on{{end}}">{{$n}}</a>{{end}}</nav>{{if .Auth}}<a href=/logout>Sign out</a>{{end}}</header>
+<header><h1>◯ openloop</h1><nav>{{range $i, $n := .Names}}<a href="/?r={{$i}}&tab={{$.Tab}}" class="{{if eq $i $.Sel}}on{{end}}">{{$n}}</a>{{end}}</nav>{{if .HasCtl}}<a href=/projects>Projects</a>{{end}}{{if .Auth}}<a href=/logout>Sign out</a>{{end}}</header>
 <main>{{with .V}}
 <div style="display:flex;align-items:center;gap:.8rem;margin-bottom:1rem"><h1 style="margin:0">{{.Name}}</h1><span class="pill {{if .PID}}ok{{else}}off{{end}}">{{if .PID}}running · pid {{.PID}}{{else}}not running{{end}}</span><span class=dim>{{.Branch}} · run since {{.Since}}</span></div>
 <div class=tabs><a href="/?r={{$.Sel}}" class="{{if ne $.Tab "files"}}on{{end}}">Overview</a><a href="/?r={{$.Sel}}&tab=files" class="{{if eq $.Tab "files"}}on{{end}}">Files</a></div>
@@ -259,38 +259,113 @@ func tokenCookie(token string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// serveHandler is read-only: it shows only the repos given on the command line (nothing client-controlled picks a path).
-// With a token, a browser signs in once at /login (cookie); ?token= and Authorization: Bearer also work for scripts.
-// Without a token only loopback Host headers are answered (DNS rebinding).
-func serveHandler(repos []string, token string) http.Handler {
-	eq := func(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
-	authed := func(r *http.Request) bool {
-		if c, err := r.Cookie("openloop"); err == nil && eq(c.Value, tokenCookie(token)) {
-			return true
+// webCfg: Token grants read-only access; AdminToken (and Ctl) enable the write API. Neither set = loopback Host only.
+type webCfg struct {
+	Projects          func() []project
+	Token, AdminToken string
+	Ctl               *controller
+}
+
+const (
+	roleNone = iota
+	roleViewer
+	roleAdmin
+)
+
+var projectsPage = template.Must(template.New("pr").Parse(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>projects · openloop</title><style>` + css + `
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.5rem .6rem;border-bottom:1px solid #232734}th{color:#8b93a7;font-size:12px;text-transform:uppercase}
+.btn{display:inline-block;width:auto;padding:.3rem .8rem;margin-right:.3rem}.btn.stop{background:#8a3b3b}textarea{width:100%;min-height:7rem;padding:.6rem;margin:.5rem 0 1rem;border-radius:8px;border:1px solid #2b3148;background:#0e1014;color:#fff;font:13px ui-monospace,monospace}
+#msg{margin:1rem 0;padding:.7rem 1rem;border-radius:8px;display:none;white-space:pre-wrap;word-break:break-all}#msg.ok{display:block;background:#17391f}#msg.bad{display:block;background:#3d1b1b}
+form.new{max-width:none;margin:0;border:0;padding:0;background:none}</style>
+<header><h1>◯ openloop</h1><nav><a href="/">Dashboards</a><a href="/projects" class=on>Projects</a></nav>{{if .Auth}}<a href=/logout>Sign out</a>{{end}}</header>
+<main><div id=msg></div>
+<section><h2>Projects</h2><table><tr><th>Name</th><th>State</th><th>Endpoint</th><th>Models</th><th></th></tr>
+{{range .Rows}}<tr><td><a href="/?r={{.Idx}}" style="color:#8fb0ee">{{.Name}}</a></td><td><span class="pill {{if eq .State "running"}}ok{{else if eq .State "stopped"}}dim{{else}}off{{end}}">{{.State}}</span></td><td>{{.Provider}}</td><td class=dim>{{.Ladder}}</td>
+<td>{{if $.Admin}}{{if eq .State "awaiting-key"}}<button class=btn onclick="act('{{.Name}}','connect')">Connect</button>{{else if eq .State "running"}}<button class="btn stop" onclick="act('{{.Name}}','stop')">Stop</button>{{else}}<button class=btn onclick="act('{{.Name}}','start')">Start</button>{{end}}{{end}}</td></tr>
+{{if .PubKey}}<tr><td colspan=5><div class=dim>Add this as a deploy key with write access to {{.Remote}}, then press Connect:</div><pre style="word-break:break-all">{{.PubKey}}</pre></td></tr>{{end}}{{end}}</table></section>
+{{if .Admin}}<section><h2>New project</h2><form class=new onsubmit="return create(this)">
+<input name=name placeholder="name (a-z, 0-9, -) e.g. qwensega" required pattern="[a-z0-9][a-z0-9-]{0,39}">
+<textarea name=brief placeholder="Brief: what to build, the language/stack, and what 'working' looks like. This becomes GOAL.md." required></textarea>
+<input name=remote placeholder="git@github.com:owner/repo.git (empty repo you created; leave blank for local only)">
+<input name=ladder placeholder="models, e.g. qwen3.8-27b/caveling-2-mini#medium,qwen3.8-27b/caveling-2-mini#xhigh (blank = opencode default)">
+<button>Create</button></form></section>{{end}}</main>
+<script>
+function msg(t,bad){var m=document.getElementById('msg');m.className=bad?'bad':'ok';m.textContent=t}
+async function post(path,body){var r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-OpenLoop':'1'},body:JSON.stringify(body||{})});var j={};try{j=await r.json()}catch(e){}return j}
+async function act(n,a){var j=await post('/api/projects/'+n+'/'+a);if(j.error){msg(j.error,true)}else{msg(j.message||'ok');setTimeout(function(){location.reload()},900)}}
+async function create(f){var j=await post('/api/projects',{name:f.name.value,brief:f.brief.value,remote:f.remote.value,ladder:f.ladder.value});
+ if(j.error){msg(j.error,true)}else{msg((j.message||'created')+(j.pubkey?'\n\n'+j.pubkey:''));if(!j.pubkey)setTimeout(function(){location.reload()},900)}return false}
+</script>`))
+
+// newHandler serves the dashboards (read-only) and, when cfg.Ctl is set, the project controls (admin only).
+func newHandler(cfg webCfg) http.Handler {
+	eq := func(a, b string) bool { return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+	role := func(r *http.Request) int {
+		if cfg.Token == "" && cfg.AdminToken == "" {
+			return roleViewer // loopback-only mode, enforced below
 		}
-		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") && eq(h[7:], token) {
-			return true
+		if c, err := r.Cookie("openloop"); err == nil {
+			if cfg.AdminToken != "" && eq(c.Value, tokenCookie("admin:"+cfg.AdminToken)) {
+				return roleAdmin
+			}
+			if cfg.Token != "" && eq(c.Value, tokenCookie(cfg.Token)) {
+				return roleViewer
+			}
 		}
-		return r.URL.Query().Get("token") != "" && eq(r.URL.Query().Get("token"), token)
+		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+			if cfg.AdminToken != "" && eq(h[7:], cfg.AdminToken) {
+				return roleAdmin
+			}
+			if cfg.Token != "" && eq(h[7:], cfg.Token) {
+				return roleViewer
+			}
+		}
+		if q := r.URL.Query().Get("token"); cfg.Token != "" && eq(q, cfg.Token) { // admin is never accepted in a URL
+			return roleViewer
+		}
+		return roleNone
 	}
 	setCookie := func(w http.ResponseWriter, r *http.Request, val string, maxAge int) {
 		http.SetCookie(w, &http.Cookie{Name: "openloop", Value: val, Path: "/", MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode,
 			Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"})
 	}
+	// need gates a page: loopback Host when no token is configured, else a login (browser) or 401.
+	need := func(w http.ResponseWriter, r *http.Request) bool {
+		if cfg.Token == "" && cfg.AdminToken == "" && !isLoopbackHost(r.Host) { // DNS rebinding
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return false
+		}
+		if role(r) == roleNone {
+			if strings.Contains(r.Header.Get("Accept"), "text/html") {
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+			} else {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+			}
+			return false
+		}
+		return true
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
-		if token == "" {
+		if cfg.Token == "" && cfg.AdminToken == "" {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
 		bad := false
 		if r.Method == http.MethodPost {
-			if eq(r.FormValue("token"), token) {
-				setCookie(w, r, tokenCookie(token), 30*24*3600)
+			t := r.FormValue("token")
+			switch {
+			case eq(cfg.AdminToken, t):
+				setCookie(w, r, tokenCookie("admin:"+cfg.AdminToken), 30*24*3600)
+			case eq(cfg.Token, t):
+				setCookie(w, r, tokenCookie(cfg.Token), 30*24*3600)
+			default:
+				bad = true
+			}
+			if !bad {
 				http.Redirect(w, r, "/", http.StatusSeeOther)
 				return
 			}
-			bad = true
 			time.Sleep(time.Second) // slows guessing
 			w.WriteHeader(http.StatusUnauthorized)
 		}
@@ -300,52 +375,94 @@ func serveHandler(repos []string, token string) http.Handler {
 		setCookie(w, r, "", -1)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 	})
+	if cfg.Ctl != nil {
+		cfg.Ctl.register(mux, func(r *http.Request) bool { return cfg.AdminToken != "" && role(r) == roleAdmin })
+	}
+	mux.HandleFunc("/projects", func(w http.ResponseWriter, r *http.Request) {
+		if !need(w, r) {
+			return
+		}
+		ps := cfg.Projects()
+		idx := map[string]int{}
+		for i, p := range ps {
+			idx[p.Name] = i
+		}
+		type row struct {
+			projView
+			Idx int
+		}
+		var rows []row
+		if cfg.Ctl != nil {
+			for _, pv := range cfg.Ctl.list() {
+				rows = append(rows, row{pv, idx[pv.Name]})
+			}
+		} else {
+			for i, p := range ps {
+				rows = append(rows, row{projView{Name: p.Name, State: "n/a"}, i})
+			}
+		}
+		projectsPage.Execute(w, struct {
+			Rows        []row
+			Admin, Auth bool
+		}{rows, cfg.Ctl != nil && role(r) == roleAdmin, cfg.Token != "" || cfg.AdminToken != ""})
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
 			return
 		}
-		if token == "" && !isLoopbackHost(r.Host) {
-			http.Error(w, "forbidden host", http.StatusForbidden)
+		if !need(w, r) {
 			return
 		}
-		if token != "" && !authed(r) {
-			if strings.Contains(r.Header.Get("Accept"), "text/html") {
-				http.Redirect(w, r, "/login", http.StatusSeeOther)
+		ps := cfg.Projects()
+		if len(ps) == 0 {
+			if cfg.Ctl != nil {
+				http.Redirect(w, r, "/projects", http.StatusSeeOther)
 			} else {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				http.Error(w, "no projects registered", http.StatusNotFound)
 			}
 			return
 		}
 		sel := 0
 		fmt.Sscan(r.URL.Query().Get("r"), &sel)
-		if sel < 0 || sel >= len(repos) {
+		if sel < 0 || sel >= len(ps) {
 			sel = 0
 		}
-		names := make([]string, len(repos))
-		for i, p := range repos {
-			names[i] = filepath.Base(p)
+		names := make([]string, len(ps))
+		for i, p := range ps {
+			names[i] = p.Name
 		}
 		data := struct {
 			V        repoView
 			Names    []string
 			Sel      int
 			Auth     bool
+			HasCtl   bool
 			Tab      string
 			Files    []fileEntry
 			FileKey  string
 			FileName string
 			Content  []logLine
-		}{V: viewOf(repos[sel]), Names: names, Sel: sel, Auth: token != ""}
+		}{V: viewOf(ps[sel].Repo), Names: names, Sel: sel, Auth: cfg.Token != "" || cfg.AdminToken != "", HasCtl: cfg.Ctl != nil}
+		data.V.Name = ps[sel].Name
 		if r.URL.Query().Get("tab") == "files" {
 			var f fileEntry
 			data.Tab = "files"
-			data.Files, f, data.Content = loadFile(repos[sel], r.URL.Query().Get("f"))
+			data.Files, f, data.Content = loadFile(ps[sel].Repo, r.URL.Query().Get("f"))
 			data.FileKey, data.FileName = f.Key, f.Name
 		}
 		page.Execute(w, data)
 	})
 	return mux
+}
+
+// serveHandler: read-only dashboards for a fixed list of repos (used by tests and `openloop serve <addr> <repo>...`).
+func serveHandler(repos []string, token string) http.Handler {
+	ps := make([]project, len(repos))
+	for i, r := range repos {
+		ps[i] = project{filepath.Base(r), r}
+	}
+	return newHandler(webCfg{Projects: func() []project { return ps }, Token: token})
 }
 
 // isLoopbackHost: "localhost", 127.0.0.0/8 or ::1, with or without a port.
@@ -362,28 +479,61 @@ func isLoopbackHost(hostport string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// runServe: openloop serve <addr> <repo>... ; OPENLOOP_WEB_TOKEN protects it. Binds localhost-only unless addr says otherwise.
+// runServe: openloop serve <addr> [--projects <dir>] [repo-dir...]
+// Env: OPENLOOP_WEB_TOKEN (read-only access), OPENLOOP_ADMIN_TOKEN (enables project controls; needs --projects),
+// OPENLOOP_PROJECTS_ROOT (where new projects are created), OPENLOOP_SLOTS ("provider=N,..." concurrent loops per endpoint).
 func runServe(args []string) {
 	if len(args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: openloop serve <addr, e.g. 127.0.0.1:8080> <repo-dir>...")
+		fmt.Fprintln(os.Stderr, "usage: openloop serve <addr, e.g. 127.0.0.1:8080> [--projects <dir>] [repo-dir...]")
 		os.Exit(2)
 	}
 	var repos []string
-	for _, a := range args[1:] {
-		abs, err := filepath.Abs(a)
+	projDir := ""
+	for i := 1; i < len(args); i++ {
+		if args[i] == "--projects" && i+1 < len(args) {
+			projDir = args[i+1]
+			i++
+			continue
+		}
+		abs, err := filepath.Abs(args[i])
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		repos = append(repos, abs)
 	}
-	token := os.Getenv("OPENLOOP_WEB_TOKEN")
-	if token == "" && !isLoopbackHost(args[0]) {
+	token, admin := os.Getenv("OPENLOOP_WEB_TOKEN"), os.Getenv("OPENLOOP_ADMIN_TOKEN")
+	if token == "" && admin == "" && !isLoopbackHost(args[0]) {
 		fmt.Fprintln(os.Stderr, "refusing to listen on a non-local address without OPENLOOP_WEB_TOKEN (the page shows your logs)")
 		os.Exit(1)
 	}
-	srv := &http.Server{Addr: args[0], Handler: serveHandler(repos, token), ReadHeaderTimeout: 10 * time.Second}
-	fmt.Fprintln(os.Stderr, "serving", repos, "on", args[0])
+	cfg := webCfg{Token: token, AdminToken: admin}
+	static := make([]project, len(repos))
+	for i, r := range repos {
+		static[i] = project{filepath.Base(r), r}
+	}
+	cfg.Projects = func() []project { return static }
+	if projDir != "" {
+		projDir, _ = filepath.Abs(projDir)
+		cfg.Projects = func() []project { return append(loadProjects(projDir), static...) }
+		if admin != "" {
+			if len(admin) < 16 {
+				fmt.Fprintln(os.Stderr, "OPENLOOP_ADMIN_TOKEN must be at least 16 characters")
+				os.Exit(1)
+			}
+			root := os.Getenv("OPENLOOP_PROJECTS_ROOT")
+			if root == "" {
+				home, _ := os.UserHomeDir()
+				root = filepath.Join(home, "openloop-projects")
+			}
+			cfg.Ctl = &controller{Root: filepath.Clean(root), CfgDir: filepath.Dir(projDir), Audit: filepath.Join(filepath.Dir(projDir), "audit.log"),
+				Slots: parseSlots(os.Getenv("OPENLOOP_SLOTS")), Sys: systemctlUser}
+		}
+	} else if admin != "" {
+		fmt.Fprintln(os.Stderr, "OPENLOOP_ADMIN_TOKEN needs --projects <dir>; project controls are disabled")
+	}
+	srv := &http.Server{Addr: args[0], Handler: newHandler(cfg), ReadHeaderTimeout: 10 * time.Second}
+	fmt.Fprintf(os.Stderr, "serving %d project(s) on %s (controls: %v)\n", len(cfg.Projects()), args[0], cfg.Ctl != nil)
 	fmt.Fprintln(os.Stderr, srv.ListenAndServe())
 	os.Exit(1)
 }
