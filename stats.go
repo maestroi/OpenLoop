@@ -18,7 +18,7 @@ type stats struct {
 	lastErr                             string // last error event or abort reason
 	think, retries                      int    // reasoning tokens; consecutive transport retries
 	lastCall                            string // tool+input of the previous call
-	repeats, sinceEdit                  int    // identical calls in a row; tool calls since the last edit
+	repeats, sinceEdit, noEditLimit     int    // identical calls in a row; tool calls since the last edit; abort threshold for the latter
 }
 
 func (s *stats) elapsed() time.Duration { return time.Since(s.start).Round(time.Second) }
@@ -77,7 +77,7 @@ func (s *stats) thrash(tool, input string) string {
 	switch {
 	case s.repeats == maxRepeats:
 		return fmt.Sprintf("thrashing: same %s call %d times in a row: %s", tool, s.repeats, tail(input, 160))
-	case s.sinceEdit == maxNoEditing:
+	case s.sinceEdit == s.noEditLimit:
 		return fmt.Sprintf("thrashing: %d tool calls without an edit", s.sinceEdit)
 	}
 	return ""
@@ -85,8 +85,11 @@ func (s *stats) thrash(tool, input string) string {
 
 // readEvents consumes opencode's --format json stream. Compactions are logged live
 // (explicit event, or context size dropping by more than half between steps).
-func readEvents(r io.Reader, log *logger, stop func()) *stats {
-	st := &stats{start: time.Now()}
+func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *stats {
+	st := &stats{start: time.Now(), noEditLimit: maxNoEditing}
+	for _, o := range opts {
+		o(st)
+	}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 16<<20) // tool outputs can be big
 	compacted := func(from, to int) {

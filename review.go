@@ -158,3 +158,40 @@ func finish(repo string, log *logger) {
 	}
 	log.log("opened draft PR: %s", url)
 }
+
+// analyze runs a long investigation on a stubborn increment: the top rung writes a hint section (root cause, exact edit,
+// verify command) into HINTS.md and may not touch anything else. Returns true if a hint was committed.
+func analyze(repo, line string, log *logger) bool {
+	if os.Getenv("OPENLOOP_ANALYZE") == "off" {
+		return false
+	}
+	h := gitHead(repo)
+	prompt := fmt.Sprintf("You are the senior investigator for a small model that keeps failing this increment in %s: %s\nRead NOTES.md (the failures and diagnoses so far), PLAN.md and TOOLS.md, then the relevant code and the failing test. Take your time. Do NOT change any source or test file. Work out exactly what change is needed and write it into HINTS.md as a section whose heading is the increment id (the part of the increment before its first space), containing: (1) the root cause with file:line; (2) the exact edit as a before/after code snippet or a diff of at most 40 lines; (3) the exact command that verifies it and what output to expect; (4) pitfalls and dead ends from NOTES.md that must be avoided. If you cannot pin down the exact edit, write the smallest experiment (a debug print or one extra test) and what to conclude from each result. Write findings into HINTS.md as soon as you have them and refine, rather than saving everything for the end. Then stop.", repo, line)
+	if !runSession(repo, "analyze", modelFor("analyze", 0), prompt, log) {
+		gitReset(repo, h)
+		log.log("analyze session failed; no hint")
+		return false
+	}
+	if !hintFilesOnly(changedFiles(repo, h)) { // anything else it touched was never verified
+		gitReset(repo, h)
+		log.log("analyze changed files other than HINTS.md/NOTES.md; discarded")
+		return false
+	}
+	if !contains(changedFiles(repo, h), "HINTS.md") {
+		log.log("analyze wrote no hint")
+		return false
+	}
+	gitCommit(repo, "openloop: hint for "+firstLines(line, 1))
+	log.log("hint written to HINTS.md; retrying once on the top rung")
+	return true
+}
+
+// hintFilesOnly: the investigator may only touch HINTS.md and NOTES.md.
+func hintFilesOnly(files []string) bool {
+	for _, f := range files {
+		if f != "" && f != "HINTS.md" && f != "NOTES.md" {
+			return false
+		}
+	}
+	return true
+}

@@ -55,6 +55,7 @@ func main() {
 	}
 	attempts := map[string]int{}
 	split := map[string]bool{}
+	hinted := map[string]bool{}
 	lastFail := ""
 	bad, idle, blockStreak := 0, 0, 0
 	for {
@@ -99,7 +100,7 @@ func main() {
 		}
 		log.log("increment: %s", line)
 		headBefore := gitHead(repo)
-		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, lastFail)
+		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and HINTS.md (if present; follow its section for this increment) and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, lastFail)
 		start := time.Now()
 		reason, tooBig := "", false
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
@@ -133,6 +134,12 @@ func main() {
 				split[line] = true
 				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments. Each must touch one function or file, need at most ~30 tool calls, and not require reading large files (the session ran out of context). Put investigation in its own first increment only if NOTES.md does not already record the diagnosis; never repeat an investigation that is already in NOTES.md. The fix increments must be strictly narrower than the failed one (name the exact function and the one edit), and do not add a trailing verify-only increment. Edit PLAN.md only, then stop.", line, repo))
 			case block:
+				if !hinted[line] && analyze(repo, line, log) {
+					// one more try, on the top rung, with the investigator's hint in HINTS.md
+					hinted[line] = true
+					attempts[line] = len(ladder) - 1
+					continue
+				}
 				log.log("blocked: %s", line)
 				markBlocked(planPath, idx)
 				gitCommit(repo, "openloop: blocked "+line)
@@ -375,6 +382,8 @@ func timeoutFor(name string) time.Duration {
 		return incrementTimeout
 	case "review":
 		return 10 * time.Minute
+	case "analyze":
+		return 30 * time.Minute // x3 on the top rung: investigators think long
 	}
 	return sessionTimeout
 }
@@ -413,7 +422,11 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 		log.log("could not start opencode")
 		return false
 	}
-	st := readEvents(out, log, cancel)
+	var opts []func(*stats)
+	if name == "analyze" { // investigators read a lot before writing anything
+		opts = append(opts, func(s *stats) { s.noEditLimit = 1 << 30 })
+	}
+	st := readEvents(out, log, cancel, opts...)
 	lastSessionErr = st.lastErr
 	err = cmd.Wait()
 	log.log("%s [%s] %s | %s", name, model[strings.LastIndex(model, "/")+1:], st.elapsed(), st)

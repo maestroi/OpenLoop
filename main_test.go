@@ -512,3 +512,18 @@ func TestLoginFlow(t *testing.T) {
 		t.Fatalf("raw token as cookie must not work: %d", r.StatusCode)
 	}
 }
+
+func TestHintFilesOnlyAndNoEditLimit(t *testing.T) {
+	if !hintFilesOnly([]string{"HINTS.md", "NOTES.md", ""}) || hintFilesOnly([]string{"HINTS.md", "src/ppu.rs"}) {
+		t.Fatal("investigator may only touch HINTS.md and NOTES.md")
+	}
+	var ev strings.Builder
+	for i := 0; i < maxNoEditing+10; i++ {
+		fmt.Fprintf(&ev, `{"type":"tool_use","part":{"tool":"read","state":{"input":{"n":%d}}}}`+"\n", i)
+	}
+	stopped := 0
+	readEvents(strings.NewReader(ev.String()), newLogger(filepath.Join(t.TempDir(), "l")), func() { stopped++ }, func(s *stats) { s.noEditLimit = 1 << 30 })
+	if stopped != 0 {
+		t.Fatal("investigator sessions must not be aborted for reading")
+	}
+}
