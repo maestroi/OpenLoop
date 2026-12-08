@@ -3,7 +3,7 @@ Description=openloop status page and project controls
 After=network-online.target
 
 [Service]
-# OPENLOOP_WEB_ADDR=127.0.0.1:8080  OPENLOOP_WEB_TOKEN=...  OPENLOOP_ADMIN_TOKEN=...  OPENLOOP_PROJECTS_ROOT=...  OPENLOOP_SLOTS=...
+# OPENLOOP_WEB_ADDR=0.0.0.0:8080  OPENLOOP_WEB_TOKEN=...  OPENLOOP_ADMIN_TOKEN=...  OPENLOOP_PROJECTS_ROOT=...  OPENLOOP_SLOTS=...
 EnvironmentFile=%h/.config/openloop/web.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/.local/bin/openloop serve ${OPENLOOP_WEB_ADDR} --projects %h/.config/openloop/projects
