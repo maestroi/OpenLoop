@@ -432,7 +432,7 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 		return false
 	}
 	var opts []func(*stats)
-	if name == "analyze" { // investigators read a lot before writing anything
+	if name == "analyze" || name == "review" { // read-only roles: no edits is their normal state
 		opts = append(opts, func(s *stats) { s.noEditLimit = 1 << 30 })
 	}
 	st := readEvents(out, log, cancel, opts...)
