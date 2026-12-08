@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -453,7 +454,7 @@ func TestServeTokenAndEscaping(t *testing.T) {
 	}
 	r, _ := http.Get(srv.URL + "?token=tok")
 	body, _ := io.ReadAll(r.Body)
-	if r.StatusCode != 200 || strings.Contains(string(body), "<script>") || !strings.Contains(string(body), "&lt;script&gt;") {
+	if r.StatusCode != 200 || strings.Contains(string(body), "<script>alert") || !strings.Contains(string(body), "&lt;script&gt;") {
 		t.Fatalf("status %d, body not escaped: %s", r.StatusCode, body)
 	}
 }
@@ -477,5 +478,37 @@ func TestLoopbackHostOnly(t *testing.T) {
 	serveHandler([]string{dir}, "").ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8080/", nil))
 	if w.Code != 200 {
 		t.Fatalf("loopback Host: %d", w.Code)
+	}
+}
+
+func TestLoginFlow(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	srv := httptest.NewServer(serveHandler([]string{dir}, "tok"))
+	defer srv.Close()
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest("GET", srv.URL, nil)
+	req.Header.Set("Accept", "text/html")
+	if r, _ := noFollow.Do(req); r.StatusCode != 303 || r.Header.Get("Location") != "/login" {
+		t.Fatalf("browser without cookie should go to /login: %d", r.StatusCode)
+	}
+	r, _ := noFollow.PostForm(srv.URL+"/login", url.Values{"token": {"wrong"}})
+	if r.StatusCode != 401 || len(r.Cookies()) != 0 {
+		t.Fatalf("bad token: %d cookies %v", r.StatusCode, r.Cookies())
+	}
+	r, _ = noFollow.PostForm(srv.URL+"/login", url.Values{"token": {"tok"}})
+	cookies := r.Cookies()
+	if r.StatusCode != 303 || len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].Value == "tok" {
+		t.Fatalf("login: %d %v", r.StatusCode, cookies)
+	}
+	req, _ = http.NewRequest("GET", srv.URL, nil)
+	req.AddCookie(cookies[0])
+	if r, _ := noFollow.Do(req); r.StatusCode != 200 {
+		t.Fatalf("with cookie: %d", r.StatusCode)
+	}
+	req, _ = http.NewRequest("GET", srv.URL, nil)
+	req.AddCookie(&http.Cookie{Name: "openloop", Value: "tok"}) // the raw token is not the cookie value
+	if r, _ := noFollow.Do(req); r.StatusCode != 401 {
+		t.Fatalf("raw token as cookie must not work: %d", r.StatusCode)
 	}
 }

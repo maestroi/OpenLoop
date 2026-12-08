@@ -53,4 +53,6 @@ The loop only needs `opencode` and a reachable OpenAI-compatible endpoint, so it
 OPENLOOP_WEB_TOKEN=secret ./openloopctl serve 0.0.0.0:8080 /path/to/repo [/path/to/other]
 ```
 
-A read-only page (auto-refreshes every 15 s): running or not, current increment, this run's counters, plan progress, and the last 60 log lines. It only shows the repos named on the command line. It refuses a non-localhost address without `OPENLOOP_WEB_TOKEN`; send the token as `?token=` or `Authorization: Bearer`. Put it behind your reverse proxy with TLS if it leaves the LAN. There are no start/stop controls on purpose.
+A read-only dashboard (refreshes every 15 s). With a token it shows a sign-in page first and then sets an HttpOnly, SameSite=Strict cookie (30 days; the cookie holds a hash, not the token). `?token=` and `Authorization: Bearer` still work for scripts. The dashboard has a tab per repo and shows: running or not, stat cards (green, green/hour, failed attempts, splits, blocked, aborts, compactions, plan %), the increment being worked on and the last session's stats, the goal from GOAL.md, the model ladder, plan progress (blocked, next, recently done), recent commits, and a colour-coded log.
+
+It only shows the repos named on the command line. Without a token it only answers loopback `Host` headers and refuses to bind a non-local address. Put it behind your reverse proxy with TLS if it leaves the LAN (the cookie is marked Secure when it sees HTTPS). There are no start/stop controls on purpose.
