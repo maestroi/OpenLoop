@@ -51,7 +51,7 @@ func main() {
 		os.Exit(1)
 	}
 	if l, _, _ := nextIncrement(planPath); l != "" {
-		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and NOTES.md (if present) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Conversely, merge an unchecked increment that only runs a check, verifies a test passes or locks a ratchet into the unchecked increment right before it (one line), since a session start costs more than the check. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
+		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and NOTES.md (if present) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Conversely, if several unchecked increments only verify the same test or lock the same ratchet entry, keep just one of them (the last) and delete the others; never fold a verify step into a fix increment. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
 	}
 	attempts := map[string]int{}
 	split := map[string]bool{}

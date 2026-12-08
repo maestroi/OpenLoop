@@ -76,7 +76,7 @@ func (s *stats) thrash(tool, input string) string {
 	}
 	switch {
 	case s.repeats == maxRepeats:
-		return fmt.Sprintf("thrashing: same %s call %d times in a row", tool, s.repeats)
+		return fmt.Sprintf("thrashing: same %s call %d times in a row: %s", tool, s.repeats, tail(input, 160))
 	case s.sinceEdit == maxNoEditing:
 		return fmt.Sprintf("thrashing: %d tool calls without an edit", s.sinceEdit)
 	}
