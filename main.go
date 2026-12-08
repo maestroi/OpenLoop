@@ -38,11 +38,14 @@ func main() {
 	excludeLog(repo)
 	log := newLogger(repo + "/openloop.log")
 	defer log.close()
+	recoverLeftover(repo, log)
 	if gitDirty(repo) {
 		fmt.Fprintln(os.Stderr, "repo has uncommitted changes; commit or stash first (openloop resets failed attempts)")
 		os.Exit(1)
 	}
-	defer finish(repo, log) // normal returns (goal met, stuck, stalled) open a draft PR; os.Exit paths don't
+	defer os.Remove(runMarker(repo)) // present while a loop runs; a leftover marker means the last run died mid-attempt
+	defer finish(repo, log)          // normal returns (goal met, stuck, stalled) open a draft PR; os.Exit paths don't
+	os.WriteFile(runMarker(repo), []byte(time.Now().Format(time.RFC3339)), 0644)
 	log.banner("started " + time.Now().Format("2006-01-02 15:04") + "  ladder: " + os.Getenv("OPENLOOP_LADDER"))
 	if b := ensureBranch(repo); b != "" {
 		log.log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())

@@ -237,3 +237,28 @@ func maybeCurate(repo string, seen *int64, log *logger) {
 	gitCommit(repo, "openloop: update playbook")
 	log.log("playbook updated (LESSONS.md, %d bytes)", len(data))
 }
+
+// runMarker is a file in .git that exists while a loop runs on repo.
+func runMarker(repo string) string {
+	out, err := exec.Command("git", "-C", repo, "rev-parse", "--absolute-git-dir").Output()
+	if err != nil {
+		return repo + "/.openloop.running"
+	}
+	return strings.TrimSpace(string(out)) + "/openloop.running"
+}
+
+// recoverLeftover: if the previous loop died mid-attempt (power loss, systemctl stop, kill) its marker is still there and the
+// dirty tree is that attempt's leftovers, so discard it (listing the files). Without a marker, or off an openloop/ branch,
+// a dirty tree is somebody's own work and is left alone (the caller then refuses to start).
+func recoverLeftover(repo string, log *logger) {
+	if _, err := os.Stat(runMarker(repo)); err != nil || !gitDirty(repo) {
+		return
+	}
+	branch, _ := exec.Command("git", "-C", repo, "symbolic-ref", "--short", "HEAD").Output()
+	if !strings.HasPrefix(strings.TrimSpace(string(branch)), "openloop/") {
+		return
+	}
+	files, _ := exec.Command("git", "-C", repo, "status", "--short").Output()
+	log.log("previous run died mid-attempt; discarding its leftovers: %s", firstLines(string(files), 8))
+	gitReset(repo, "HEAD")
+}

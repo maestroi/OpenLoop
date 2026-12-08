@@ -590,3 +590,37 @@ func TestFilesTabWhitelist(t *testing.T) {
 		t.Fatal("file content must be escaped")
 	}
 }
+
+func TestRecoverLeftover(t *testing.T) {
+	mk := func(branch string, marker bool) string {
+		dir := t.TempDir()
+		g := func(args ...string) { exec.Command("git", append([]string{"-C", dir}, args...)...).Run() }
+		g("init", "-q", "-b", "main")
+		os.WriteFile(filepath.Join(dir, "a.txt"), []byte("1"), 0644)
+		g("add", "-A")
+		g("commit", "-qm", "i")
+		g("checkout", "-q", "-b", branch)
+		os.WriteFile(filepath.Join(dir, "a.txt"), []byte("dirty"), 0644)
+		os.WriteFile(filepath.Join(dir, "new.txt"), []byte("x"), 0644)
+		if marker {
+			os.WriteFile(runMarker(dir), []byte("t"), 0644)
+		}
+		return dir
+	}
+	log := newLogger(filepath.Join(t.TempDir(), "l"))
+	d := mk("openloop/2026-01-01", true)
+	recoverLeftover(d, log)
+	if gitDirty(d) {
+		t.Fatal("marker + openloop branch + dirty: leftovers must be discarded")
+	}
+	d = mk("openloop/2026-01-01", false)
+	recoverLeftover(d, log)
+	if !gitDirty(d) {
+		t.Fatal("no marker: a dirty tree is the human's, never discard")
+	}
+	d = mk("feature", true)
+	recoverLeftover(d, log)
+	if !gitDirty(d) {
+		t.Fatal("not an openloop branch: never discard")
+	}
+}
