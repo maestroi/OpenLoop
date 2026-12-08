@@ -121,6 +121,10 @@ func main() {
 		curIncrement = line
 		headBefore := gitHead(repo)
 		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read LESSONS.md (the playbook, if present), TOOLS.md and HINTS.md (if present; follow its section for this increment) and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. Claim nothing you did not run: for any behaviour you say works, paste the command and its real output into NOTES.md (the repo's evidence script if it has one). If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, tddNote()+lastFail)
+		role := roleOf(line)
+		if role != "" {
+			prompt = rolePrompt(role, repo, line, lastFail)
+		}
 		start := time.Now()
 		reason, tooBig := "", false
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
@@ -134,6 +138,8 @@ func main() {
 			reason, tooBig = "session failed or timed out (increment likely too big): "+lastSessionErr, true
 		} else if contains(changedFiles(repo, headBefore), "verify.sh") {
 			reason = "session modified verify.sh, which is not allowed"
+		} else if why := roleGuard(role, changedFiles(repo, headBefore)); why != "" {
+			reason = why
 		} else if out, err := verify(repo); err != nil {
 			reason = "verify.sh failed:\n" + out
 		} else if why := review(repo, headBefore, line, log); why != "" {
@@ -345,7 +351,7 @@ func preflight(repo string, log *logger) bool {
 		{"verify.sh", "Investigate the repo at %s. If a goal file (GOAL.md or goals.md) exists, read it first: for a new or empty repo it states the intended language and stack. Detect language(s), build system, test runner, linter/formatter, and how to run it. Write TOOLS.md noting these (commands, versions needed, gotchas). Then write an executable verify.sh (sh, set -e) that runs this repo's own build/check + tests (+ lint if cheap) and exits non-zero on failure. Run it once to confirm it works. Then stop."},
 		{"GOAL.md", "Read the repo at %s (README, code, git log). Write GOAL.md: '# Goal' one sentence; '## Success looks like' 2-4 checkable outcomes; '## Non-goals'; '## Constraints'. Max 20 lines. Then stop."},
 		{"ACCEPTANCE.md", "Read GOAL.md in %s and list the files it refers to (roms/, test inputs, reference images). Write ACCEPTANCE.md, max 40 lines, so a later reader can tell whether the goal is REALLY met without trusting anyone. (1) What the target is: name each program, game, ROM or input the goal mentions and what it is (for example mario.nes is the NES game Super Mario Bros.). (2) Observable milestones in order from first run to done; for each: what a person would see or read (for example for a game: what the title screen shows, what changes after Start, what the first level looks like) and a check anyone can run (command plus expected output, or a reference to compare with). Make each milestone concrete from your general knowledge of the program: say what the screen looks like (background colour, text, logos, sprites, rough positions) and what the player can do, tagged [from memory] so it can later be compared with a real frame. Describe behaviour and appearance only; do not prescribe how to implement it. (3) Ground truth that exists outside the code: test ROMs with a known pass text, reference images, documented values, and where they live. Be honest: tag every fact [known] only if you verified it in this repo by running a command or reading a file (for a ROM header run xxd -l 16 and decode it), [from memory] if it is your general knowledge, and [unsure] if you cannot tell; never invent details. Work fast: use at most 10 tool calls (read GOAL.md, ls, xxd -l 16 on each ROM, maybe README), never repeat a command, then write the file and stop."},
-		{"PLAN.md", "Read GOAL.md and ACCEPTANCE.md in %s. Write PLAN.md: include an early increment that builds a check for each milestone in ACCEPTANCE.md (so progress is measured, not claimed), and small ordered increments as `- [ ]` checkboxes that reach the goal. Each must be one focused change a small model can finish and verify in about 10 minutes (one file or one failing test), never a whole subsystem. Then stop."},
+		{"PLAN.md", "Read GOAL.md and ACCEPTANCE.md in %s. Write PLAN.md: include an early increment that builds a check for each milestone in ACCEPTANCE.md (so progress is measured, not claimed), one `- [ ] [devops] ...` increment near the start (CI pipeline, build from a fresh clone, versioning) and a `- [ ] [ux] ...` increment after each group of milestones (a tester will run the real product like a user and report), and small ordered increments as `- [ ]` checkboxes that reach the goal. Each must be one focused change a small model can finish and verify in about 10 minutes (one file or one failing test), never a whole subsystem. Then stop."},
 	}
 	goalFile = findGoal(repo)
 	for _, s := range steps {

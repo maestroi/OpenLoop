@@ -1,0 +1,42 @@
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// Role-tagged plan items: `- [ ] [ux] ...` and `- [ ] [devops] ...` run a different prompt in a fresh context.
+// Everything after the session (verify, reviewer, QA) is the same as for any increment; roleGuard limits what they may touch.
+var roleRe = regexp.MustCompile(`(?i)^\s*(?:\S+\s+)?\[(ux|devops)\]`)
+
+func roleOf(line string) string {
+	if m := roleRe.FindStringSubmatch(line); m != nil {
+		return strings.ToLower(m[1])
+	}
+	return ""
+}
+
+func rolePrompt(role, repo, line, extra string) string {
+	switch role {
+	case "ux":
+		return fmt.Sprintf("You are a user-experience tester in a fresh context. Increment: %s. Read PLAN.md, ACCEPTANCE.md (if present) and the last 30 lines of NOTES.md in %s. Run the PRODUCT exactly as a user would, not its tests: find the real entry point (README, ACCEPTANCE.md; for a game or emulator the real frontend or the CLI/terminal mode) and do a sequence over time: start it, wait, give a real input, wait, give another input, wait. Capture evidence at every step (screenshots or output saved under \"$(git rev-parse --git-dir)/openloop-evidence/\"; measure by script: colour count, how many pixels or bytes changed between steps; never judge from a single frame). Compare what you saw with the milestones in ACCEPTANCE.md. Do NOT edit source, tests or scripts. Append a `- [ux]` block (max 8 lines) to NOTES.md: each step, the real command and its real output, and a verdict per relevant milestone (met / not met / cannot tell). If anything a user would notice is wrong, insert directly below this increment in PLAN.md at most 3 new `- [ ] fix: ...` increments (each one focused change with a command that checks it) followed by one `- [ ] [ux] re-check: ...` line; then mark this increment done, commit PLAN.md and NOTES.md, and stop. Claim nothing you did not run.%s", line, repo, extra)
+	case "devops":
+		return fmt.Sprintf("You are DevOps in a fresh context. Increment: %s. Read PLAN.md, TOOLS.md and the last 30 lines of NOTES.md in %s. Scope: pipeline, versioning and release plumbing only: .github/workflows/*.yml (run ./verify.sh on push and pull request, cache the build, build release binaries), README run instructions (a fresh clone must build and run from them alone: prove it by following them in a temporary clone, `git clone . $(mktemp -d)`), the version in the manifest, CHANGELOG.md, and a suggested tag in NOTES.md. Never change source code, tests or verify.sh, never push, never create tags. Paste the real output of the fresh-clone build into NOTES.md, commit, mark the increment done and stop.%s", line, repo, extra)
+	}
+	return ""
+}
+
+// roleGuard returns a reason when a role session touched something outside its remit.
+func roleGuard(role string, files []string) string {
+	for _, f := range files {
+		switch {
+		case f == "":
+		case role == "ux" && f != "NOTES.md" && f != "PLAN.md":
+			return "the UX tester may only write NOTES.md and PLAN.md, but changed " + f
+		case role == "devops" && (f == "verify.sh" || srcRe.MatchString(f) || testRe.MatchString(f)):
+			return "DevOps may not change source, tests or verify.sh, but changed " + f
+		}
+	}
+	return ""
+}
