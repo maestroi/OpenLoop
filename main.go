@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -413,8 +414,17 @@ func modelFor(name string, attempt int) string {
 	return ladder[len(ladder)-1]
 }
 
+const stallLimit = 6 * time.Minute
+
+// capped roles never get the top-rung x3 time: research and the QA roles are short by design.
+func capped(name string) bool {
+	return name == "qa" || name == "review" || strings.HasPrefix(name, "bootstrap ACCEPTANCE")
+}
+
 func timeoutFor(name string) time.Duration {
 	switch name {
+	case "bootstrap ACCEPTANCE.md":
+		return 8 * time.Minute
 	case "increment", "split", "tighten":
 		return incrementTimeout
 	case "review", "qa":
@@ -446,7 +456,7 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 	}
 	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
 	d := timeoutFor(name)
-	if len(ladder) > 1 && model == ladder[len(ladder)-1] {
+	if len(ladder) > 1 && model == ladder[len(ladder)-1] && !capped(name) {
 		d *= 3 // the top rung thinks longer (~3x medium in the benchmark)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), d)
@@ -466,14 +476,36 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 		opts = append(opts, func(s *stats) { s.noEditLimit = 1 << 30 })
 	}
 	began := time.Now().Unix()
+	var lastEvt atomic.Int64
+	var stalled atomic.Bool
+	lastEvt.Store(time.Now().Unix())
+	go func() { // a session that produces no step for stallLimit is hung (server busy or stuck), not thinking
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(15 * time.Second):
+				if time.Since(time.Unix(lastEvt.Load(), 0)) > stallLimit {
+					stalled.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
 	opts = append(opts, func(s *stats) {
 		s.onEvent = func(s *stats) {
+			lastEvt.Store(time.Now().Unix())
 			writeLive(repo, liveState{Role: name, Model: model, Increment: curIncrement, Started: began, Updated: time.Now().Unix(), Steps: s.steps, Tools: s.tools, Ctx: s.lastCtx, Calls: s.calls})
 		}
 	})
 	st := readEvents(out, log, cancel, opts...)
 	os.Remove(gitSub(repo, "openloop-live.json"))
 	lastSessionErr = st.lastErr
+	if stalled.Load() {
+		lastSessionErr = "aborted after no model output for " + stallLimit.String()
+		log.log("ABORT: %s", lastSessionErr)
+	}
 	err = cmd.Wait()
 	log.log("%s [%s] %s | %s", name, model[strings.LastIndex(model, "/")+1:], st.elapsed(), st)
 	if err != nil {
