@@ -15,6 +15,17 @@ import (
 	"time"
 )
 
+// TestMain gives git a committer identity: CI runners have none, and gitCommit makes real commits.
+func TestMain(m *testing.M) {
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
+		os.Setenv(k, "openloop-test")
+	}
+	for _, k := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
+		os.Setenv(k, "test@example.invalid")
+	}
+	os.Exit(m.Run())
+}
+
 func TestEmptyPlanDetection(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "PLAN.md")
