@@ -104,7 +104,7 @@ do_update() {
     fi
   done
   [[ -z "$stale" ]] || echo "still on the old binary:$stale  (restart with: openloopctl update --loops, or systemctl --user restart <unit>; an unfinished attempt is discarded)"
-  addr="$(sed -n 's/^OPENLOOP_WEB_ADDR=//p' "$CFG/web.env" 2>/dev/null | tail -1)"; port="${addr##*:}"
+  addr="$(sed -n 's/^OPENLOOP_WEB_ADDR=//p' "$CFG/web.env" 2>/dev/null | tail -1 || true)"; port="${addr##*:}"
   sleep 2
   code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port:-8080}/login" || true)"
   echo "deployed $rev (binary says: $("$HOME/.local/bin/openloop" version)); web /login -> ${code:-none}"
