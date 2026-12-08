@@ -1,0 +1,20 @@
+[Unit]
+Description=openloop loop for project %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# per-project settings: REPO=..., OPENLOOP_LADDER=..., GIT_SSH_COMMAND=..., OPENLOOP_REMOTE=..., OPENLOOP_PR=...
+EnvironmentFile=%h/.config/openloop/projects/%i.env
+# user units do not get a login PATH: toolchains the sessions need (cargo, go, node) must be on it
+Environment=PATH=%h/.local/bin:%h/.cargo/bin:%h/go/bin:%h/.npm-global/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/openloop ${REPO}
+# exit 0 = goal met / stuck / stalled (stay stopped); exit 1 = gave up on dead sessions (try again later)
+Restart=on-failure
+RestartSec=600
+# stopping kills opencode, cargo and test ROMs too; an unfinished attempt is discarded at the next start
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

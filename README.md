@@ -56,3 +56,25 @@ OPENLOOP_WEB_TOKEN=secret ./openloopctl serve 0.0.0.0:8080 /path/to/repo [/path/
 A read-only dashboard with an Overview tab (refreshes every 15 s) and a Files tab that shows the raw GOAL, PLAN, NOTES, LESSONS, HINTS, TOOLS and the full log (a fixed list of names, never a client-supplied path). With a token it shows a sign-in page first and then sets an HttpOnly, SameSite=Strict cookie (30 days; the cookie holds a hash, not the token). `?token=` and `Authorization: Bearer` still work for scripts. The dashboard has a tab per repo and shows: running or not, stat cards (green, green/hour, failed attempts, splits, blocked, aborts, compactions, plan %), the increment being worked on and the last session's stats, the goal from GOAL.md, the model ladder, plan progress (blocked, next, recently done), recent commits, and a colour-coded log.
 
 It only shows the repos named on the command line. Without a token it only answers loopback `Host` headers and refuses to bind a non-local address. Put it behind your reverse proxy with TLS if it leaves the LAN (the cookie is marked Secure when it sees HTTPS). There are no start/stop controls on purpose.
+
+## Running as services on a VM (several projects, controlled from the web UI)
+
+```
+git clone <this repo> && cd OpenLoop
+./openloopctl install        # builds + installs ~/.local/bin/openloop, systemd --user units, web tokens in ~/.config/openloop/web.env (mode 600), enables linger
+./openloopctl add <name> <repo-dir> [ladder]   # register an existing checkout; starts openloop@<name>
+./openloopctl ls | rm <name>
+```
+
+- **One unit per project:** `openloop@<name>.service` reads `~/.config/openloop/projects/<name>.env` (`REPO=`, `OPENLOOP_LADDER=`, `GIT_SSH_COMMAND=`, any `OPENLOOP_*`). Exit 0 (goal met, stuck, stalled) stays stopped; exit 1 (gave up on dead sessions) is retried after 10 min. Stopping kills opencode and everything it spawned (cgroup).
+- **Crash recovery:** a loop that dies mid-attempt (power loss, `systemctl stop`) leaves a marker in `.git`. The next start sees it and discards the dirty tree (listing the files), on `openloop/*` branches only. A dirty tree with no marker is someone's own work and is refused.
+- **Toolchains:** install what `verify.sh` needs (Go, Rust, Node, ...) for the service user, plus `opencode` with its config (provider `baseURL` pointing at the GPU boxes). The unit's PATH covers `~/.local/bin`, `~/.cargo/bin`, `~/go/bin`, `/usr/local/go/bin`; add more in a project's env file with `PATH=`.
+
+### Web controls
+
+`openloop-web.service` serves every registered project. With `OPENLOOP_ADMIN_TOKEN` set (>=16 chars, in `web.env`) the Projects page can **create** a project, **connect** it, **start/stop** its loop and set its model ladder. The read-only `OPENLOOP_WEB_TOKEN` can only look. Admin works only via the sign-in cookie or a Bearer header, never in a URL.
+
+- **New project:** name, a brief (becomes `GOAL.md`; preflight then writes `TOOLS.md`, `verify.sh`, `PLAN.md`), an optional `git@github.com:owner/repo.git` and a ladder. With a remote, openloop generates an ed25519 **deploy key for that project only** (`~/.config/openloop/keys/<name>`, mode 600, `IdentitiesOnly`) and shows the public key: create the (empty) repo on GitHub yourself, add the key with write access, press **Connect**. Connect clones the repo, or inits it if it is empty, and commits the brief. No GitHub token with account-wide rights is ever on the box.
+- **Endpoints:** each provider in the ladder is an inference endpoint, and by default only one loop may use it at a time (`OPENLOOP_SLOTS=provider=N,...` raises that; sharing a `llama-server` between loops splits its context). A start that would exceed the limit is refused and names the project holding the slot.
+- **What it can and can't do:** names must match `[a-z0-9-]{1,40}`; remotes must be `git@github.com:owner/repo`; projects live under `OPENLOOP_PROJECTS_ROOT` (default `~/openloop-projects`); the only process control is `systemctl --user start|stop openloop@<name>`; no delete, no arbitrary commands, no client-supplied paths. Writes need the admin role, POST, the `X-OpenLoop: 1` header and a matching `Origin` (this host, `X-Forwarded-Host`, or `OPENLOOP_WEB_ORIGINS`), are rate-limited to 60/min, and every action is appended to `~/.config/openloop/audit.log`.
+- **Exposure:** the agent runs with `--auto` (a shell), so anyone with the admin token effectively has a shell as the service user. Keep it on the LAN behind your reverse proxy with TLS (the proxy should pass `Host` and `X-Forwarded-Proto`), and use a VM with no other credentials on it.

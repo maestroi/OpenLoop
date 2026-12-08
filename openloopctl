@@ -10,6 +10,78 @@ BIN="$HERE/openloop"
 : "${OPENLOOP_LADDER:=qwen3.8-27b/caveling-2-mini#medium,qwen3.8-27b/caveling-2-mini#xhigh}"
 export OPENLOOP_LADDER
 
+# --- multi-project service setup (systemd --user) ---------------------------------------------------------------
+CFG="${XDG_CONFIG_HOME:-$HOME/.config}/openloop"
+rand() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+
+do_install() {
+  mkdir -p "$HOME/.local/bin" "$CFG/projects" "$CFG/keys" "$HOME/.config/systemd/user"
+  chmod 700 "$CFG/keys"
+  command -v go >/dev/null && (cd "$HERE" && go build -o openloop .)
+  [[ -x "$BIN" ]] || { echo "no $BIN and no go toolchain to build it" >&2; exit 1; }
+  install -m 755 "$BIN" "$HOME/.local/bin/openloop"
+  ln -sf "$HERE/openloopctl" "$HOME/.local/bin/openloopctl"
+  cp "$HERE"/deploy/*.service "$HOME/.config/systemd/user/"
+  git config --global user.name >/dev/null 2>&1 || git config --global user.name "openloop"
+  git config --global user.email >/dev/null 2>&1 || git config --global user.email "openloop@localhost"
+  if [[ ! -f "$CFG/web.env" ]]; then
+    local viewer admin; viewer="$(rand 16)"; admin="$(rand 24)"
+    (umask 077; cat >"$CFG/web.env" <<EOF
+OPENLOOP_WEB_ADDR=0.0.0.0:8080
+OPENLOOP_WEB_TOKEN=$viewer
+OPENLOOP_ADMIN_TOKEN=$admin
+OPENLOOP_PROJECTS_ROOT=$HOME/openloop-projects
+# concurrent loops per inference endpoint (provider name from the model id); default 1 each:
+# OPENLOOP_SLOTS=qwen3.8-27b=1
+# extra allowed Origin for the write API when a proxy rewrites Host (comma separated):
+# OPENLOOP_WEB_ORIGINS=https://openloop.example.lan
+EOF
+)
+    echo "web tokens written to $CFG/web.env (mode 600):"
+    echo "  read-only: $viewer"
+    echo "  admin:     $admin"
+  fi
+  loginctl enable-linger "$USER" 2>/dev/null || echo "note: could not enable linger; services stop when you log out"
+  systemctl --user daemon-reload
+  systemctl --user enable --now openloop-web.service
+  echo "installed. Put it behind your proxy (TLS) and open the page; add a project with: openloopctl add <name> <repo-dir>"
+}
+
+do_add() { # openloopctl add <name> <repo-dir> [ladder]
+  local name="${1:-}" dir="${2:-}" ladder="${3:-$OPENLOOP_LADDER}"
+  [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || { echo "name must be lowercase letters, digits, dashes" >&2; exit 2; }
+  [[ -n "$dir" ]] && git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || { echo "usage: openloopctl add <name> <git-repo-dir> [ladder]" >&2; exit 2; }
+  [[ -e "$CFG/projects/$name.env" ]] && { echo "project $name already exists" >&2; exit 1; }
+  mkdir -p "$CFG/projects"
+  (umask 077; printf 'REPO=%s\nOPENLOOP_LADDER=%s\n' "$(cd "$dir" && pwd)" "$ladder" >"$CFG/projects/$name.env")
+  systemctl --user enable --now "openloop@$name.service"
+  echo "added $name -> $(cd "$dir" && pwd); logs: journalctl --user -u openloop@$name -f   (or the dashboard)"
+}
+
+do_rm() { # stops and unregisters; the repo is left alone
+  local name="${1:-}"
+  [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,39}$ && -e "$CFG/projects/$name.env" ]] || { echo "no such project" >&2; exit 2; }
+  systemctl --user disable --now "openloop@$name.service" || true
+  rm -f "$CFG/projects/$name.env"
+  echo "removed $name (repo left untouched)"
+}
+
+do_ls() {
+  local f n
+  for f in "$CFG"/projects/*.env; do
+    [[ -e "$f" ]] || { echo "no projects"; return; }
+    n="$(basename "$f" .env)"
+    printf '%-20s %-10s %s\n' "$n" "$(systemctl --user is-active "openloop@$n.service" 2>/dev/null || true)" "$(sed -n 's/^REPO=//p' "$f")"
+  done
+}
+
+case "${1:-}" in
+  install) do_install; exit ;;
+  add)     shift; do_add "$@"; exit ;;
+  rm)      shift; do_rm "$@"; exit ;;
+  ls)      do_ls; exit ;;
+esac
+
 # web status page (read-only): openloopctl serve <addr> <repo>...   (OPENLOOP_WEB_TOKEN required off-localhost)
 if [[ "${1:-}" == serve ]]; then
   shift
@@ -18,7 +90,7 @@ if [[ "${1:-}" == serve ]]; then
 fi
 
 cmd="${1:-}"; repo="${2:-}"
-[[ -n "$cmd" && -n "$repo" ]] || { echo "usage: openloopctl start|stop|restart|status|logs|report <repo-dir> [all]" >&2; exit 2; }
+[[ -n "$cmd" && -n "$repo" ]] || { echo "usage: openloopctl start|stop|restart|status|logs|report <repo-dir> [all] | install | add <name> <repo> [ladder] | rm <name> | ls | serve <addr> <repo>..." >&2; exit 2; }
 repo="$(cd "$repo" && pwd)"
 git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { echo "$repo is not a git repo" >&2; exit 1; }
 gitdir="$(git -C "$repo" rev-parse --absolute-git-dir)"
