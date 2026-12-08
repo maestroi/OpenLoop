@@ -119,24 +119,29 @@ func (c *controller) saveAsset(name, file string, body io.Reader) (map[string]an
 		return nil, apiErr{400, "file name must be letters, digits, . _ - with a ROM-like extension (gb gbc nes sms gg md sfc rom bin zip)"}
 	}
 	dir := filepath.Join(repo, "roms")
+	if fi, err := os.Lstat(dir); err == nil && !fi.IsDir() { // a symlink (or file) named roms/ in the repo must not redirect the write
+		return nil, apiErr{409, "roms/ in this repo is not a plain directory"}
+	}
 	os.MkdirAll(dir, 0755)
 	excludeLocal(repo, "roms/")
 	dst := filepath.Join(dir, file)
 	if fi, err := os.Lstat(dst); err == nil && !fi.Mode().IsRegular() {
 		return nil, apiErr{409, "refusing to overwrite a non-regular file"}
 	}
-	tmp := dst + ".part"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0644)
+	f, err := os.CreateTemp(dir, ".upload-*") // O_EXCL with a random name: never follows a planted link
 	if err != nil {
 		return nil, apiErr{500, err.Error()}
 	}
+	tmp := f.Name()
 	n, err := io.Copy(f, io.LimitReader(body, maxAsset+1))
 	f.Close()
 	if err != nil || n > maxAsset || n == 0 {
 		os.Remove(tmp)
 		return nil, apiErr{400, fmt.Sprintf("file must be 1 byte to %d MB", maxAsset>>20)}
 	}
+	os.Chmod(tmp, 0644)
 	if err := os.Rename(tmp, dst); err != nil {
+		os.Remove(tmp)
 		return nil, apiErr{500, err.Error()}
 	}
 	return map[string]any{"name": name, "message": fmt.Sprintf("Uploaded roms/%s (%d bytes). It is not committed to git.", file, n)}, nil

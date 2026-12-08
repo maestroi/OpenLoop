@@ -73,12 +73,21 @@ func TestAssetsUpload(t *testing.T) {
 	if _, err := c.saveAsset("alpha", "big.gb", strings.NewReader(strings.Repeat("x", maxAsset+10))); err == nil {
 		t.Error("oversized file must be rejected")
 	}
-	if _, err := os.Stat(repo + "/roms/big.gb.part"); err == nil {
-		t.Error("partial file left behind")
+	if ents, _ := os.ReadDir(repo + "/roms"); len(ents) != 1 {
+		t.Errorf("temp files left behind: %v", ents)
 	}
 	os.Symlink("/etc/passwd", repo+"/roms/link.gb")
 	if _, err := c.saveAsset("alpha", "link.gb", strings.NewReader("x")); err == nil {
 		t.Error("must not write through a symlink")
+	}
+	os.RemoveAll(repo + "/roms")
+	outside := t.TempDir()
+	os.Symlink(outside, repo+"/roms") // roms/ redirected elsewhere
+	if _, err := c.saveAsset("alpha", "z.gb", strings.NewReader("x")); err == nil {
+		t.Error("must refuse a symlinked roms/")
+	}
+	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
+		t.Errorf("wrote outside the project: %v", ents)
 	}
 	if _, err := c.saveAsset("../x", "a.gb", strings.NewReader("x")); err == nil {
 		t.Error("bad project name must be rejected")
