@@ -70,9 +70,9 @@ func treePrint(repo, head string) string {
 	}
 	h := sha256.New()
 	h.Write([]byte(out("diff", head)))
-	h.Write([]byte(out("status", "--porcelain", "-z", "--", ".", ":(exclude)REJECT")))
+	h.Write([]byte(out("status", "--porcelain", "-z", "--", ".", ":(exclude)REJECT", ":(exclude)QA-PASS", ":(exclude)QA-FAIL")))
 	for _, f := range strings.Split(out("ls-files", "-o", "--exclude-standard", "-z"), "\x00") {
-		if f != "" && f != "REJECT" {
+		if f != "" && f != "REJECT" && f != "QA-PASS" && f != "QA-FAIL" {
 			data, _ := os.ReadFile(repo + "/" + f)
 			fmt.Fprintf(h, "%s\x00%x", f, sha256.Sum256(data))
 		}
@@ -261,4 +261,37 @@ func recoverLeftover(repo string, log *logger) {
 	files, _ := exec.Command("git", "-C", repo, "status", "--short").Output()
 	log.log("previous run died mid-attempt; discarding its leftovers: %s", firstLines(string(files), 8))
 	gitReset(repo, "HEAD")
+}
+
+// qa is a second, independent check in a fresh context: it re-runs what the increment claims instead of reading the diff.
+// A passing QA appends its evidence to NOTES.md; a failing or silent QA rejects the attempt. Fails open only when the
+// session itself cannot run (model down), never when it ran and said nothing. OPENLOOP_QA=off disables it.
+func qa(repo, head, line string, log *logger) string {
+	if os.Getenv("OPENLOOP_QA") == "off" {
+		return ""
+	}
+	for _, f := range []string{"QA-PASS", "QA-FAIL"} {
+		os.Remove(repo + "/" + f)
+	}
+	before := treePrint(repo, head)
+	prompt := fmt.Sprintf("You are QA, a fresh pair of eyes. Do not trust anything the author wrote. In %s the author just finished this increment: %s. Their notes are the last lines of NOTES.md and the commit messages since %s (`git log %s..HEAD`). Do this: (1) list what they CLAIM works; (2) run ./verify.sh yourself, plus the repo's evidence or demo command for each claim (for example `sh scripts/evidence.sh`, or the exact command they quote), and compare the real output with what they claimed; (3) check the increment's own goal was really met, not just that tests pass (a fix must change the observed behaviour; a check that says 'if X then do Y' where X is false is NOT done). Never edit, create or delete project files and never commit. Use at most about 15 tool calls and keep output short (pipe through tail -40). If everything claimed is true and the goal is met, write a file named QA-PASS with 2 to 6 lines: each command you ran and its key real output. Otherwise write one to four lines into a file named QA-FAIL: what was claimed, the command you ran, the real output, and what is still wrong. Then stop.", repo, line, head, head)
+	if !runSession(repo, "qa", modelFor("qa", 0), prompt, log) {
+		log.log("qa session failed; accepting")
+		return ""
+	}
+	fail, _ := os.ReadFile(repo + "/QA-FAIL")
+	pass, _ := os.ReadFile(repo + "/QA-PASS")
+	for _, f := range []string{"QA-PASS", "QA-FAIL"} {
+		os.Remove(repo + "/" + f)
+	}
+	switch {
+	case treePrint(repo, head) != before:
+		return "QA modified files, so the change is no longer the one that passed verify.sh"
+	case strings.TrimSpace(string(fail)) != "":
+		return "QA failed: " + strings.TrimSpace(string(fail))
+	case strings.TrimSpace(string(pass)) == "":
+		return "QA gave no verdict (neither QA-PASS with command output nor QA-FAIL)"
+	}
+	appendNote(repo, "- [qa] "+firstLines(strings.TrimSpace(string(pass)), 6))
+	return ""
 }

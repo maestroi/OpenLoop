@@ -386,7 +386,8 @@ func TestTreePrintAndUntracked(t *testing.T) {
 	git("commit", "-q", "--allow-empty", "-m", "i")
 	head := gitHead(dir)
 	a := treePrint(dir, head)
-	os.WriteFile(filepath.Join(dir, "REJECT"), []byte("why"), 0644) // the verdict file must not count as a modification
+	os.WriteFile(filepath.Join(dir, "REJECT"), []byte("why"), 0644) // the verdict files must not count as a modification
+	os.WriteFile(filepath.Join(dir, "QA-PASS"), []byte("ok"), 0644)
 	if treePrint(dir, head) != a {
 		t.Fatal("REJECT changed the fingerprint")
 	}

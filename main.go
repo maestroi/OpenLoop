@@ -138,6 +138,8 @@ func main() {
 			reason = "verify.sh failed:\n" + out
 		} else if why := review(repo, headBefore, line, log); why != "" {
 			reason = "reviewer rejected the change: " + why
+		} else if why := qa(repo, headBefore, line, log); why != "" {
+			reason = "QA rejected the change: " + why
 		}
 		bad = 0
 		if reason != "" {
@@ -400,7 +402,7 @@ func timeoutFor(name string) time.Duration {
 	switch name {
 	case "increment", "split", "tighten":
 		return incrementTimeout
-	case "review":
+	case "review", "qa":
 		return 10 * time.Minute
 	case "curate":
 		return 10 * time.Minute
@@ -445,7 +447,7 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 		return false
 	}
 	var opts []func(*stats)
-	if name == "analyze" || name == "review" { // read-only roles: no edits is their normal state
+	if name == "analyze" || name == "review" || name == "qa" { // read-only roles: no edits is their normal state
 		opts = append(opts, func(s *stats) { s.noEditLimit = 1 << 30 })
 	}
 	began := time.Now().Unix()
