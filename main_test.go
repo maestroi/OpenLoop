@@ -527,3 +527,24 @@ func TestHintFilesOnlyAndNoEditLimit(t *testing.T) {
 		t.Fatal("investigator sessions must not be aborted for reading")
 	}
 }
+
+func TestMaybeCurateSkipsUntilNotesGrow(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	log := newLogger(filepath.Join(t.TempDir(), "l"))
+	os.WriteFile(filepath.Join(dir, "NOTES.md"), []byte("small"), 0644)
+	var seen int64
+	maybeCurate(dir, &seen, log) // would try to start opencode if it did not skip
+	if seen != 0 {
+		t.Fatalf("seen moved without a curation attempt: %d", seen)
+	}
+	t.Setenv("OPENLOOP_CURATE", "off")
+	os.WriteFile(filepath.Join(dir, "NOTES.md"), []byte(strings.Repeat("x", curateAfter+1)), 0644)
+	maybeCurate(dir, &seen, log)
+	if seen != 0 {
+		t.Fatal("OPENLOOP_CURATE=off must do nothing")
+	}
+	if !onlyTouches([]string{"LESSONS.md", ""}, "LESSONS.md") || onlyTouches([]string{"LESSONS.md", "a.rs"}, "LESSONS.md") {
+		t.Fatal("onlyTouches wrong")
+	}
+}

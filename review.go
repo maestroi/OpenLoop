@@ -186,12 +186,54 @@ func analyze(repo, line string, log *logger) bool {
 	return true
 }
 
-// hintFilesOnly: the investigator may only touch HINTS.md and NOTES.md.
-func hintFilesOnly(files []string) bool {
+// onlyTouches: every changed file is one of allowed (empty names from split are ignored).
+func onlyTouches(files []string, allowed ...string) bool {
 	for _, f := range files {
-		if f != "" && f != "HINTS.md" && f != "NOTES.md" {
+		if f != "" && !contains(allowed, f) {
 			return false
 		}
 	}
 	return true
+}
+
+// hintFilesOnly: the investigator may only touch HINTS.md and NOTES.md.
+func hintFilesOnly(files []string) bool { return onlyTouches(files, "HINTS.md", "NOTES.md") }
+
+const (
+	curateAfter    = 2000 // bytes NOTES.md must grow before the playbook is re-curated
+	maxLessonBytes = 6000 // the playbook is read by every session, so it stays small
+)
+
+// maybeCurate distills NOTES.md into LESSONS.md (a short, repo-specific playbook every increment reads) once NOTES.md has grown.
+// *seen is NOTES.md's size at the last attempt, so a failed or rejected curation is not retried until there is more to learn from.
+func maybeCurate(repo string, seen *int64, log *logger) {
+	if os.Getenv("OPENLOOP_CURATE") == "off" {
+		return
+	}
+	fi, err := os.Stat(repo + "/NOTES.md")
+	if err != nil || fi.Size()-*seen < curateAfter {
+		return
+	}
+	*seen = fi.Size()
+	h := gitHead(repo)
+	prompt := fmt.Sprintf("Maintain the playbook for the small model that works on %s. Read NOTES.md (failures, diagnoses, dead ends) and the existing LESSONS.md if present. Rewrite LESSONS.md as a short playbook of at most 40 lines: where things live (files, functions), commands that work, conventions, and mistakes or dead ends to avoid. Merge duplicates, delete lessons that later notes contradict or that no longer apply, keep every line concrete (file names, exact commands), and leave out per-increment history, which stays in NOTES.md. Do not touch any other file. Then stop.", repo)
+	if !runSession(repo, "curate", modelFor("curate", 0), prompt, log) {
+		gitReset(repo, h)
+		log.log("curate session failed; keeping the old playbook")
+		return
+	}
+	if !onlyTouches(changedFiles(repo, h), "LESSONS.md") {
+		gitReset(repo, h)
+		log.log("curate changed files other than LESSONS.md; discarded")
+		return
+	}
+	data, err := os.ReadFile(repo + "/LESSONS.md")
+	if err != nil || len(data) > maxLessonBytes {
+		gitReset(repo, h)
+		log.log("curate produced no usable LESSONS.md (missing or over %d bytes); keeping the old one", maxLessonBytes)
+		return
+	}
+	os.WriteFile(repo+"/LESSONS.md", []byte(redact(string(data))), 0644)
+	gitCommit(repo, "openloop: update playbook")
+	log.log("playbook updated (LESSONS.md, %d bytes)", len(data))
 }

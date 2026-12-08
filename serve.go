@@ -79,11 +79,11 @@ type logLine struct{ Class, Text string }
 type commit struct{ Hash, When, Subject string }
 
 type repoView struct {
-	Name, Path, Branch, Goal, Ladder, LastSession, PerHour string
-	PID, Pct                                               int
-	Log                                                    []logLine
-	Commits                                                []commit
-	Next, Stuck, Recent                                    []string
+	Name, Path, Branch, Goal, Ladder, LastSession, PerHour, Lessons string
+	PID, Pct                                                        int
+	Log                                                             []logLine
+	Commits                                                         []commit
+	Next, Stuck, Recent                                             []string
 	summary
 }
 
@@ -107,9 +107,10 @@ func viewOf(repo string) repoView {
 	logB, _ := os.ReadFile(repo + "/openloop.log")
 	planB, _ := os.ReadFile(repo + "/PLAN.md")
 	goalB, _ := os.ReadFile(repo + "/" + findGoal(repo))
+	lessons, _ := os.ReadFile(repo + "/LESSONS.md")
 	br, _ := exec.Command("git", "-C", repo, "symbolic-ref", "--short", "HEAD").Output()
 	cm, _ := exec.Command("git", "-C", repo, "log", "-10", "--format=%h%x09%ar%x09%s").Output()
-	v := repoView{Name: filepath.Base(repo), Path: repo, Branch: strings.TrimSpace(string(br)), PID: loopPID(repo), summary: summarize(string(logB), string(planB))}
+	v := repoView{Name: filepath.Base(repo), Path: repo, Branch: strings.TrimSpace(string(br)), Lessons: string(lessons), PID: loopPID(repo), summary: summarize(string(logB), string(planB))}
 	if g := strings.Split(strings.TrimSpace(string(goalB)), "\n"); len(g) > 0 {
 		v.Goal = strings.Join(g[:min(len(g), 30)], "\n")
 	}
@@ -186,6 +187,7 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 <section><h2>Plan · {{.Done}} done · {{.Open}} open · {{.Skipped}} blocked</h2><div class=bar><i style="width:{{.Pct}}%"></i></div>
 {{if .Stuck}}<ul>{{range .Stuck}}<li class=bl>✕ {{.}}</li>{{end}}</ul><br>{{end}}
 <div class=dim>Next</div><ul>{{range .Next}}<li>{{.}}</li>{{end}}</ul><br><div class=dim>Recently done</div><ul>{{range .Recent}}<li class=dim>✓ {{.}}</li>{{end}}</ul></section>
+{{if .Lessons}}<section><h2>Playbook (LESSONS.md)</h2><pre class=goal>{{.Lessons}}</pre></section>{{end}}
 <section><h2>Recent commits</h2>{{range .Commits}}<div><span class=hash>{{.Hash}}</span> {{.Subject}} <span class=dim>· {{.When}}</span></div>{{end}}</section>
 </div><section><h2>Log</h2><div class=log>{{range .Log}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div></section></div>{{end}}</main>
 <script>document.querySelectorAll('.log').forEach(function(e){e.scrollTop=e.scrollHeight})</script>`))

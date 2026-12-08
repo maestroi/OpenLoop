@@ -56,9 +56,16 @@ func main() {
 	attempts := map[string]int{}
 	split := map[string]bool{}
 	hinted := map[string]bool{}
+	var notesSeen int64 // NOTES.md size at the last playbook curation; a repo with no LESSONS.md yet starts at 0
+	if _, err := os.Stat(repo + "/LESSONS.md"); err == nil {
+		if fi, err := os.Stat(repo + "/NOTES.md"); err == nil {
+			notesSeen = fi.Size()
+		}
+	}
 	lastFail := ""
 	bad, idle, blockStreak := 0, 0, 0
 	for {
+		maybeCurate(repo, &notesSeen, log)
 		line, idx, err := nextIncrement(planPath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -100,7 +107,7 @@ func main() {
 		}
 		log.log("increment: %s", line)
 		headBefore := gitHead(repo)
-		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read TOOLS.md and HINTS.md (if present; follow its section for this increment) and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, lastFail)
+		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read LESSONS.md (the playbook, if present), TOOLS.md and HINTS.md (if present; follow its section for this increment) and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, lastFail)
 		start := time.Now()
 		reason, tooBig := "", false
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
@@ -381,6 +388,8 @@ func timeoutFor(name string) time.Duration {
 	case "increment", "split", "tighten":
 		return incrementTimeout
 	case "review":
+		return 10 * time.Minute
+	case "curate":
 		return 10 * time.Minute
 	case "analyze":
 		return 30 * time.Minute // x3 on the top rung: investigators think long
