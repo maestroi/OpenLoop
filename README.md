@@ -38,3 +38,19 @@ Log (`openloop.log`) is one line per event plus one summary per session: steps, 
 ## Models
 
 `OPENLOOP_LADDER="provider/low,provider/xhigh"` sets the models tried per increment, in order (default: one model). Planning roles (bootstrap, tighten, split, refine) and bug-hunt use the last rung, or `OPENLOOP_MODEL_PLAN` if set. The top rung gets three times the session timeout. Each session log line shows the model used.
+
+## Running on a VM with a remote model server
+
+The loop only needs `opencode` and a reachable OpenAI-compatible endpoint, so it can live on a small VM while a GPU box runs `llama-server`:
+
+- On the GPU box: `llama-server --host 0.0.0.0 --api-key <key> ...`. On the VM, set the provider's `options.baseURL` in `~/.config/opencode/opencode.json` to `http://<gpu-box>:8002/v1` (and its `apiKey`).
+- Before every session openloop checks `<baseURL>/models` (override with `OPENLOOP_MODEL_URL`; any HTTP answer below 500 counts as up). If the server is down it waits up to 30 min, then the session counts as a dead one and the usual backoff applies.
+- Give the VM a deploy key scoped to the one repo rather than your main GitHub credentials: sessions run with `--auto`, i.e. unprompted shell access.
+
+## Status page
+
+```
+OPENLOOP_WEB_TOKEN=secret ./openloopctl serve 0.0.0.0:8080 /path/to/repo [/path/to/other]
+```
+
+A read-only page (auto-refreshes every 15 s): running or not, current increment, this run's counters, plan progress, and the last 60 log lines. It only shows the repos named on the command line. It refuses a non-localhost address without `OPENLOOP_WEB_TOKEN`; send the token as `?token=` or `Authorization: Bearer`. Put it behind your reverse proxy with TLS if it leaves the LAN. There are no start/stop controls on purpose.

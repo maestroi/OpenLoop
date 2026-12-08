@@ -2,11 +2,16 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestEmptyPlanDetection(t *testing.T) {
@@ -380,5 +385,75 @@ func TestTreePrintAndUntracked(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "new.rs"), []byte("y"), 0644)
 	if b == a || treePrint(dir, head) == b {
 		t.Fatal("fingerprint must change with untracked content")
+	}
+}
+
+func TestWaitForModel(t *testing.T) {
+	var up atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			w.WriteHeader(503)
+		} else if r.URL.Path == "/v1/models" {
+			w.WriteHeader(401) // alive but wants a key: still counts as up
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("OPENLOOP_MODEL_URL", srv.URL+"/v1")
+	oldW, oldP := modelWait, modelPoll
+	defer func() { modelWait, modelPoll = oldW, oldP }()
+	modelWait, modelPoll = 300*time.Millisecond, 20*time.Millisecond
+	log := newLogger(filepath.Join(t.TempDir(), "l"))
+	if waitForModel("p/m", log) {
+		t.Fatal("503 server must time out")
+	}
+	go func() { time.Sleep(100 * time.Millisecond); up.Store(true) }()
+	modelWait = 2 * time.Second
+	if !waitForModel("p/m", log) {
+		t.Fatal("should come back")
+	}
+}
+
+func TestModelURLFromConfig(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "c.json")
+	os.WriteFile(cfg, []byte(`{"provider":{"qwen":{"options":{"baseURL":"http://xtx:8002/v1","apiKey":"s"}}}}`), 0644)
+	t.Setenv("OPENCODE_CONFIG", cfg)
+	if got := modelURL("qwen/caveling#xhigh"); got != "http://xtx:8002/v1" {
+		t.Fatalf("got %q", got)
+	}
+	if modelURL("other/x") != "" {
+		t.Fatal("unknown provider must not wait")
+	}
+}
+
+func TestSummarizeCurrentRunOnly(t *testing.T) {
+	logText := `[2026-12-07T10:00:00] branch: x
+[2026-12-07T10:01:00] green: old
+[2026-12-07T11:00:00] branch: x
+[2026-12-07T11:01:00] increment: 7b. Fix it
+[2026-12-07T11:02:00] green: a
+[2026-12-07T11:03:00] attempt 1 failed: x
+[2026-12-07T11:03:01] ABORT: thrashing
+[2026-12-07T11:04:00] split [m] 1s | x
+[2026-12-07T11:05:00] WARN compaction #1 (ctx 1 -> 2)`
+	s := summarize(logText, "- [x] a\n- [ ] b\n- [!] c\n- [ ] d")
+	if s.Green != 1 || s.Failed != 1 || s.Aborts != 1 || s.Splits != 1 || s.Compactions != 1 || s.Current != "7b. Fix it" ||
+		s.Since != "2026-12-07T11:00:00" || s.Done != 1 || s.Open != 2 || s.Skipped != 1 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestServeTokenAndEscaping(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	os.WriteFile(filepath.Join(dir, "openloop.log"), []byte("[2026-12-07T11:00:00] branch: x\n<script>alert(1)</script>\n"), 0644)
+	srv := httptest.NewServer(serveHandler([]string{dir}, "tok"))
+	defer srv.Close()
+	if r, _ := http.Get(srv.URL); r.StatusCode != 401 {
+		t.Fatalf("no token: %d", r.StatusCode)
+	}
+	r, _ := http.Get(srv.URL + "?token=tok")
+	body, _ := io.ReadAll(r.Body)
+	if r.StatusCode != 200 || strings.Contains(string(body), "<script>") || !strings.Contains(string(body), "&lt;script&gt;") {
+		t.Fatalf("status %d, body not escaped: %s", r.StatusCode, body)
 	}
 }

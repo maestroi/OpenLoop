@@ -10,6 +10,13 @@ BIN="$HERE/openloop"
 : "${OPENLOOP_LADDER:=qwen3.8-27b/caveling-2-mini#medium,qwen3.8-27b/caveling-2-mini#xhigh}"
 export OPENLOOP_LADDER
 
+# web status page (read-only): openloopctl serve <addr> <repo>...   (OPENLOOP_WEB_TOKEN required off-localhost)
+if [[ "${1:-}" == serve ]]; then
+  shift
+  command -v go >/dev/null && (cd "$HERE" && go build -o openloop .)
+  exec "$BIN" serve "$@"
+fi
+
 cmd="${1:-}"; repo="${2:-}"
 [[ -n "$cmd" && -n "$repo" ]] || { echo "usage: openloopctl start|stop|restart|status|logs|report <repo-dir> [all]" >&2; exit 2; }
 repo="$(cd "$repo" && pwd)"

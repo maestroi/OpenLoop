@@ -26,6 +26,9 @@ const (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "serve" {
+		runServe(os.Args[2:])
+	}
 	if len(os.Args) != 2 {
 		fmt.Fprintln(os.Stderr, "usage: openloop <repo-dir>")
 		os.Exit(2)
@@ -388,6 +391,11 @@ var lastSessionErr string
 // runSession runs opencode with JSON events and logs one summary line:
 // steps, tools, peak context, compactions, output tok/s. Agent text is not echoed.
 func runSession(repo, name, model, prompt string, log *logger) bool {
+	if !waitForModel(model, log) {
+		lastSessionErr = "provider.unreachable: model endpoint down"
+		log.log("%s skipped: model endpoint still down", name)
+		return false
+	}
 	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
 	d := timeoutFor(name)
 	if len(ladder) > 1 && model == ladder[len(ladder)-1] {
