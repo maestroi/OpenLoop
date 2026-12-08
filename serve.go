@@ -83,7 +83,7 @@ type fileEntry struct {
 
 // viewable lists the only files the Files tab can show (a fixed set; nothing the client sends picks a path).
 func viewable(repo string) []struct{ Key, Name string } {
-	return []struct{ Key, Name string }{{"goal", findGoal(repo)}, {"plan", "PLAN.md"}, {"notes", "NOTES.md"}, {"lessons", "LESSONS.md"},
+	return []struct{ Key, Name string }{{"goal", findGoal(repo)}, {"accept", "ACCEPTANCE.md"}, {"plan", "PLAN.md"}, {"notes", "NOTES.md"}, {"lessons", "LESSONS.md"},
 		{"hints", "HINTS.md"}, {"tools", "TOOLS.md"}, {"log", "openloop.log"}}
 }
 
@@ -251,6 +251,7 @@ main{padding:1.2rem 1.5rem}.cards{display:grid;grid-template-columns:repeat(auto
 section{background:#151820;border:1px solid #232734;border-radius:10px;padding:.8rem 1rem;margin-bottom:1.2rem}section h2{font-size:.8rem;margin:.1rem 0 .6rem;color:#8b93a7;text-transform:uppercase;letter-spacing:.06em}
 .bar{height:8px;background:#232734;border-radius:4px;overflow:hidden;margin:.3rem 0 .6rem}.bar i{display:block;height:100%;background:#4caf6a}
 ul{margin:0;padding-left:1.1rem}li{margin:.15rem 0}li.bl{color:#f08a8a}.dim{color:#8b93a7}.hash{font:12px monospace;color:#8fb0ee}
+.md{line-height:1.55;color:#c4c9d6;max-height:70vh;overflow:auto}.md h2,.md h3,.md h4,.md h5{margin:1rem 0 .3rem;color:#e6e9f2}.md p{margin:.3rem 0}.md ul,.md ol{margin:.3rem 0;padding-left:1.3rem}.md code{background:#0e1014;padding:.05rem .3rem;border-radius:4px;font:12px ui-monospace,monospace}.md .mdcode{background:#0e1014;padding:.5rem;border-radius:6px;margin:.4rem 0}.md a{color:#8ab4ff}.ck{color:#7fe08f}.tag{font-size:10px;padding:0 .3rem;border-radius:4px;border:1px solid #2b3148;color:#9aa3b8}.t-unsure{color:#ffcc66;border-color:#6a5a2f}.t-known{color:#7fe08f;border-color:#2f6a3a}
 pre{margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace}.goal{max-height:16rem;overflow:auto;color:#c4c9d6}
 .log{height:calc(100vh - 17rem);min-height:24rem;overflow:auto;background:#07080b;border-radius:8px;padding:.7rem}.log div{white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace}
 .g{color:#7fe08f}.r{color:#f08a8a}.y{color:#e6c35c}.b{color:#8fb0ee}.c{color:#6ccfd4}
@@ -269,7 +270,7 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 <div style="display:flex;align-items:center;gap:.8rem;margin-bottom:1rem"><h1 style="margin:0">{{.Name}}</h1><span class="pill {{if .PID}}ok{{else}}off{{end}}">{{if .PID}}running · pid {{.PID}}{{else}}not running{{end}}</span><span class=dim>{{.Branch}} · run since {{.Since}}</span></div>
 <div class=tabs><a href="/?r={{$.Sel}}" class="{{if ne $.Tab "files"}}on{{end}}">Overview</a><a href="/?r={{$.Sel}}&tab=files" class="{{if eq $.Tab "files"}}on{{end}}">Files</a></div>
 {{if eq $.Tab "files"}}<div class=fgrid><nav class=flist>{{range $.Files}}<a href="/?r={{$.Sel}}&tab=files&f={{.Key}}" class="{{if eq .Key $.FileKey}}on{{end}}">{{.Name}}<small>{{.Size}}</small></a>{{end}}</nav>
-<section><h2>{{$.FileName}}</h2><div class="log files" {{if or (eq $.FileKey "log") (eq $.FileKey "notes")}}data-bottom{{end}}>{{range $.Content}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div></section></div>
+<section><h2>{{$.FileName}}</h2>{{if $.Markdown}}<div class=md>{{$.Markdown}}</div>{{else}}<div class="log files" {{if or (eq $.FileKey "log") (eq $.FileKey "notes")}}data-bottom{{end}}>{{range $.Content}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div>{{end}}</section></div>
 {{else}}<div class=cards><div class=card><b>{{.Green}}</b><span>green</span></div><div class=card><b>{{if .PerHour}}{{.PerHour}}{{else}}–{{end}}</b><span>green / hour</span></div><div class=card><b>{{.Failed}}</b><span>failed attempts</span></div><div class=card><b>{{.Splits}}</b><span>splits</span></div><div class=card><b>{{.Blocked}}</b><span>blocked (run)</span></div><div class=card><b>{{.Aborts}}</b><span>aborts</span></div><div class=card><b>{{.Compactions}}</b><span>compactions</span></div><div class=card><b>{{.Pct}}%</b><span>plan done</span></div></div>
 {{if .Current}}<div class=now><small>Working on</small><div>{{.Current}}</div>{{if .LastSession}}<div class=dim style="margin-top:.4rem;font-size:12px">last session: {{.LastSession}}</div>{{end}}</div>{{end}}
 {{if .Live}}<div class=now style="background:#1a2a1a;border-color:#2f6a3a"><small style="color:#7fe08f">Live · {{.Live.Role}} · {{.Live.Model}}</small><div class=dim style="font-size:12px">{{.Live.Elapsed}} · {{.Live.Steps}} steps · {{.Live.Tools}} tools · context {{.Live.Ctx}}</div><pre class=dim style="margin-top:.4rem">{{range .Live.Calls}}{{.}}
@@ -520,6 +521,7 @@ func newHandler(cfg webCfg) http.Handler {
 			FileKey  string
 			FileName string
 			Content  []logLine
+			Markdown template.HTML
 			Admin    bool
 		}{V: viewOf(ps[sel].Repo), Names: names, Sel: sel, Auth: cfg.Token != "" || cfg.AdminToken != "", HasCtl: cfg.Ctl != nil, Admin: cfg.Ctl != nil && role(r) == roleAdmin}
 		data.V.Name = ps[sel].Name
@@ -528,6 +530,13 @@ func newHandler(cfg webCfg) http.Handler {
 			data.Tab = "files"
 			data.Files, f, data.Content = loadFile(ps[sel].Repo, r.URL.Query().Get("f"))
 			data.FileKey, data.FileName = f.Key, f.Name
+			if mdKeys[f.Key] {
+				var sb strings.Builder
+				for _, l := range data.Content {
+					sb.WriteString(l.Text + "\n")
+				}
+				data.Markdown, data.Content = renderMD(sb.String()), nil
+			}
 		}
 		page.Execute(w, data)
 	})

@@ -1,0 +1,101 @@
+package main
+
+import (
+	"html"
+	"html/template"
+	"regexp"
+	"strings"
+)
+
+// renderMD turns the project's own markdown files into HTML for the dashboard. Everything is HTML-escaped first and only
+// a small, fixed set of tags is produced (headings, lists, checkboxes, code, bold, http(s) links), so a file the model
+// wrote cannot inject markup or script.
+var (
+	codeSpanRe = regexp.MustCompile("`([^`]+)`")
+	boldRe     = regexp.MustCompile(`\*\*([^*]+)\*\*`)
+	linkRe     = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
+	headRe     = regexp.MustCompile(`^(#{1,4}) +(.*)$`)
+	listRe     = regexp.MustCompile(`^\s*[-*] +(.*)$`)
+	numRe      = regexp.MustCompile(`^\s*\d+[.)] +(.*)$`)
+	tagRe      = regexp.MustCompile(`\[(known|from memory|unsure)\]`)
+)
+
+func inlineMD(s string) string {
+	s = html.EscapeString(s) // escapes & < > " '
+	s = codeSpanRe.ReplaceAllString(s, "<code>$1</code>")
+	s = boldRe.ReplaceAllString(s, "<b>$1</b>")
+	s = linkRe.ReplaceAllString(s, `<a href="$2" rel="noopener noreferrer" target="_blank">$1</a>`)
+	return tagRe.ReplaceAllStringFunc(s, func(m string) string {
+		return `<span class="tag t-` + strings.ReplaceAll(m[1:len(m)-1], " ", "-") + `">` + m[1:len(m)-1] + `</span>`
+	})
+}
+
+func renderMD(src string) template.HTML {
+	var b strings.Builder
+	list, code := "", false
+	closeList := func() {
+		if list != "" {
+			b.WriteString("</" + list + ">")
+			list = ""
+		}
+	}
+	open := func(kind string) {
+		if list != kind {
+			closeList()
+			b.WriteString("<" + kind + ">")
+			list = kind
+		}
+	}
+	for _, l := range strings.Split(strings.ReplaceAll(src, "\r", ""), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "```") {
+			closeList()
+			if code {
+				b.WriteString("</pre>")
+			} else {
+				b.WriteString("<pre class=mdcode>")
+			}
+			code = !code
+			continue
+		}
+		if code {
+			b.WriteString(html.EscapeString(l) + "\n")
+			continue
+		}
+		switch {
+		case strings.TrimSpace(l) == "":
+			closeList()
+		case headRe.MatchString(l):
+			closeList()
+			m := headRe.FindStringSubmatch(l)
+			n := len(m[1]) + 1
+			b.WriteString("<h" + string(rune('0'+n)) + ">" + inlineMD(m[2]) + "</h" + string(rune('0'+n)) + ">")
+		case listRe.MatchString(l):
+			open("ul")
+			item := listRe.FindStringSubmatch(l)[1]
+			box := ""
+			switch {
+			case strings.HasPrefix(item, "[x] "):
+				box, item = "<span class=ck>✓</span> ", item[4:]
+			case strings.HasPrefix(item, "[ ] "):
+				box, item = "<span class=ck>○</span> ", item[4:]
+			case strings.HasPrefix(item, "[!] "):
+				box, item = "<span class=ck style=color:#ff8a8a>✗</span> ", item[4:]
+			}
+			b.WriteString("<li>" + box + inlineMD(item) + "</li>")
+		case numRe.MatchString(l):
+			open("ol")
+			b.WriteString("<li>" + inlineMD(numRe.FindStringSubmatch(l)[1]) + "</li>")
+		default:
+			closeList()
+			b.WriteString("<p>" + inlineMD(l) + "</p>")
+		}
+	}
+	closeList()
+	if code {
+		b.WriteString("</pre>")
+	}
+	return template.HTML(b.String()) // ponytail: only produced from escaped text above
+}
+
+// mdKeys are the dashboard files shown rendered; plan, notes and log keep their per-line colouring.
+var mdKeys = map[string]bool{"goal": true, "accept": true, "lessons": true, "hints": true, "tools": true}
