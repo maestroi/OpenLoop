@@ -169,6 +169,7 @@ func repoReady(repo string) bool {
 
 // create registers a project and, for a project with a remote, generates its own deploy key. It does not start anything.
 func (c *controller) create(name, brief, remote, ladder string) (map[string]any, error) {
+	name = strings.NewReplacer(" ", "-", "_", "-").Replace(strings.ToLower(strings.TrimSpace(name))) // QwenBoy -> qwenboy
 	switch {
 	case !nameRe.MatchString(name):
 		return nil, apiErr{400, "name must be lowercase letters, digits and dashes (max 40)"}
@@ -279,7 +280,7 @@ func (c *controller) start(name string) (map[string]any, error) {
 	}
 	switch st := c.state(name, env); st {
 	case "awaiting-key":
-		return nil, apiErr{409, "not connected yet: add the deploy key, then press Connect"}
+		return nil, apiErr{409, "not connected yet: this project is waiting for its deploy key. Add the key on GitHub (repo Settings, Deploy keys, tick Allow write access), then press Connect on the Projects page, then Start"}
 	case "running":
 		return nil, apiErr{409, "already running"}
 	}

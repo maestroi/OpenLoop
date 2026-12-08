@@ -59,7 +59,7 @@ func TestParseEnvAndLoadProjects(t *testing.T) {
 func TestCreateValidation(t *testing.T) {
 	c, _ := newTestCtl(t)
 	for name, args := range map[string][4]string{
-		"bad name":        {"Bad Name", brief, "", ""},
+		"bad name":        {"Bad!Name", brief, "", ""},
 		"path in name":    {"../evil", brief, "", ""},
 		"short brief":     {"ok", "too short", "", ""},
 		"https remote":    {"ok", brief, "https://github.com/o/r.git", ""},
