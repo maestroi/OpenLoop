@@ -79,8 +79,41 @@ do_ls() {
   done
 }
 
+# update [--loops]: run ON the VM from the synced source dir (deploy/deploy.sh does that). Rebuilds, replaces the binary
+# atomically (running loops keep their old copy), refreshes the units and restarts the web service. Loops are only restarted
+# with --loops, because that discards an unfinished attempt; without it, loops still on the old binary are listed.
+do_update() {
+  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/go/bin:$HOME/go/bin:$PATH"
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  local rev u pid stale="" addr port code
+  rev="$(cat "$HERE/.deployed-rev" 2>/dev/null || git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo dev)"
+  command -v go >/dev/null || { echo "no go toolchain on this machine" >&2; exit 1; }
+  (cd "$HERE" && go build -ldflags "-X main.version=$rev" -o openloop .) || { echo "build failed; nothing changed" >&2; exit 1; }
+  mkdir -p "$HOME/.local/bin" "$HOME/.config/systemd/user"
+  install -m 755 "$HERE/openloop" "$HOME/.local/bin/openloop.new" && mv -f "$HOME/.local/bin/openloop.new" "$HOME/.local/bin/openloop"
+  ln -sf "$HERE/openloopctl" "$HOME/.local/bin/openloopctl"
+  cp "$HERE"/deploy/*.service "$HOME/.config/systemd/user/"
+  systemctl --user daemon-reload
+  systemctl --user restart openloop-web.service
+  for u in $(systemctl --user list-units 'openloop@*.service' --state=active --no-legend --plain 2>/dev/null | awk '{print $1}'); do
+    if [[ "${1:-}" == "--loops" ]]; then
+      systemctl --user restart "$u" && echo "restarted $u"
+    else
+      pid="$(systemctl --user show -p MainPID --value "$u")"
+      [[ "$(readlink "/proc/$pid/exe" 2>/dev/null)" == *"(deleted)" ]] && stale="$stale $u"
+    fi
+  done
+  [[ -z "$stale" ]] || echo "still on the old binary:$stale  (restart with: openloopctl update --loops, or systemctl --user restart <unit>; an unfinished attempt is discarded)"
+  addr="$(sed -n 's/^OPENLOOP_WEB_ADDR=//p' "$CFG/web.env" 2>/dev/null | tail -1)"; port="${addr##*:}"
+  sleep 2
+  code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port:-8080}/login" || true)"
+  echo "deployed $rev (binary says: $("$HOME/.local/bin/openloop" version)); web /login -> ${code:-none}"
+  [[ "$code" == 200 ]] || { echo "web service did not answer 200: systemctl --user status openloop-web" >&2; exit 1; }
+}
+
 case "${1:-}" in
   install) do_install; exit ;;
+  update)  shift; do_update "$@"; exit ;;
   add)     shift; do_add "$@"; exit ;;
   rm)      shift; do_rm "$@"; exit ;;
   ls)      do_ls; exit ;;
@@ -94,7 +127,7 @@ if [[ "${1:-}" == serve ]]; then
 fi
 
 cmd="${1:-}"; repo="${2:-}"
-[[ -n "$cmd" && -n "$repo" ]] || { echo "usage: openloopctl start|stop|restart|status|logs|report <repo-dir> [all] | install | add <name> <repo> [ladder] | rm <name> | ls | serve <addr> <repo>..." >&2; exit 2; }
+[[ -n "$cmd" && -n "$repo" ]] || { echo "usage: openloopctl start|stop|restart|status|logs|report <repo-dir> [all] | install | update [--loops] | add <name> <repo> [ladder] | rm <name> | ls | serve <addr> <repo>..." >&2; exit 2; }
 repo="$(cd "$repo" && pwd)"
 git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { echo "$repo is not a git repo" >&2; exit 1; }
 gitdir="$(git -C "$repo" rev-parse --absolute-git-dir)"
