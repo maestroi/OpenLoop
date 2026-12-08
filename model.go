@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -69,4 +70,42 @@ func waitForModel(model string, log *logger) bool {
 		}
 	}
 	return false
+}
+
+// Two opencode generations exist: one takes "--model provider/model#variant", the other a separate "--variant <name>" flag
+// (and rejects the '#' form with an "Unexpected server error"). OPENLOOP_VARIANT_STYLE=suffix|flag|none overrides detection.
+var variantStyle string // detected once; ponytail: package var since the loop is single-threaded
+
+func detectVariantStyle() string {
+	switch v := os.Getenv("OPENLOOP_VARIANT_STYLE"); v {
+	case "suffix", "flag", "none":
+		return v
+	}
+	out, _ := exec.Command("opencode", "run", "--help").CombinedOutput()
+	switch s := string(out); {
+	case strings.Contains(s, "#variant"):
+		return "suffix"
+	case strings.Contains(s, "--variant"):
+		return "flag"
+	}
+	return "none"
+}
+
+// modelArgsFor returns the opencode arguments that select model ("provider/name" or "provider/name#variant").
+func modelArgsFor(style, model string) []string {
+	base, variant, _ := strings.Cut(model, "#")
+	switch {
+	case variant == "" || style == "none":
+		return []string{"--model", base}
+	case style == "flag":
+		return []string{"--model", base, "--variant", variant}
+	}
+	return []string{"--model", model}
+}
+
+func modelArgs(model string) []string {
+	if variantStyle == "" {
+		variantStyle = detectVariantStyle()
+	}
+	return modelArgsFor(variantStyle, model)
 }

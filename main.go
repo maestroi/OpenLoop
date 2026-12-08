@@ -431,7 +431,7 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "opencode", "run", "--model", model, "--format", "json", "--auto", prompt)
+	cmd := exec.CommandContext(ctx, "opencode", append(append([]string{"run"}, modelArgs(model)...), "--format", "json", "--auto", prompt)...)
 	cmd.Dir = repo
 	killGroup(cmd)
 	var errBuf bytes.Buffer

@@ -624,3 +624,23 @@ func TestRecoverLeftover(t *testing.T) {
 		t.Fatal("not an openloop branch: never discard")
 	}
 }
+
+func TestModelArgsForBothOpencodeGenerations(t *testing.T) {
+	join := func(a []string) string { return strings.Join(a, " ") }
+	cases := []struct{ style, model, want string }{
+		{"suffix", "p/m#xhigh", "--model p/m#xhigh"},
+		{"flag", "p/m#xhigh", "--model p/m --variant xhigh"},
+		{"none", "p/m#xhigh", "--model p/m"},
+		{"flag", "p/m", "--model p/m"},
+		{"suffix", "p/m", "--model p/m"},
+	}
+	for _, c := range cases {
+		if got := join(modelArgsFor(c.style, c.model)); got != c.want {
+			t.Errorf("%s %s: got %q want %q", c.style, c.model, got, c.want)
+		}
+	}
+	t.Setenv("OPENLOOP_VARIANT_STYLE", "flag")
+	if detectVariantStyle() != "flag" {
+		t.Fatal("override ignored")
+	}
+}

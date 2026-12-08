@@ -30,7 +30,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 git archive HEAD | tar -x -C "$tmp"
 echo "$rev" >"$tmp/.deployed-rev"
 ssh -o BatchMode=yes "$host" "mkdir -p '$dir'"
-# the built binary lives in the same dir on the VM; --delete must not remove it
-rsync -a --delete -e "ssh -o BatchMode=yes" --exclude /openloop "$tmp"/ "$host:$dir/"
+# the built binary (and a git checkout, if the dir was cloned) live in the same dir on the VM; --delete must not remove them
+rsync -a --delete -e "ssh -o BatchMode=yes" --exclude /openloop --exclude /.git "$tmp"/ "$host:$dir/"
 echo "synced $rev to $host:$dir"
 [[ "$sync_only" == 1 ]] || ssh -o BatchMode=yes "$host" "cd '$dir' && ./openloopctl update $loops"
