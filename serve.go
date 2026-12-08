@@ -334,6 +334,7 @@ form.new{max-width:none;margin:0;border:0;padding:0;background:none}.guide{backg
 <div class=dim>Name (letters, digits, dashes)</div><input name=name placeholder="qwenboy" required pattern="[a-z0-9][a-z0-9-]{0,39}">
 <div class=dim>Brief: what to build, language/stack, and what "working" looks like. It becomes GOAL.md.</div><textarea name=brief required></textarea>
 <label class=dim style="display:flex;gap:.5rem;align-items:center;margin-bottom:1rem"><input type=checkbox name=evidence checked style="width:auto;margin:0"> Add the evidence rule (the agent must build a proof-of-work check first and may not claim what it did not run). Recommended.</label>
+<label class=dim style="display:flex;gap:.5rem;align-items:center;margin-bottom:1rem"><input type=checkbox name=tdd checked style="width:auto;margin:0"> Enforce test-first (every code change needs a new test in its own file that fails on the old code). Recommended.</label>
 <div class=dim>GitHub repository over SSH, e.g. git@github.com:you/qwenboy.git (create it empty first; leave blank for a local-only project)</div><input name=remote placeholder="git@github.com:owner/repo.git">
 <div class=dim>Models</div><div class=rungs id=rungs-new data-cur=""></div>
 <button>Create</button></form></section>{{end}}</main>
@@ -350,7 +351,7 @@ document.querySelectorAll('.rungs').forEach(buildRungs);
 async function saveLadder(n){var j=await post('/api/projects/'+n+'/ladder',{ladder:ladderOf(document.getElementById('rungs-'+n))});if(j.error){msg(j.error,true)}else{msg(j.message);setTimeout(function(){location.reload()},900)}}
 async function upload(n){var f=document.getElementById('file-'+n).files[0];if(!f){msg('Choose a file first',true);return}var j=await post('/api/projects/'+n+'/assets?file='+encodeURIComponent(f.name),f,true);if(j.error){msg(j.error,true)}else{msg(j.message);setTimeout(function(){location.reload()},1200)}}
 function copyKey(n){var t=document.getElementById('key-'+n).textContent;if(navigator.clipboard){navigator.clipboard.writeText(t).then(function(){msg('Key copied')})}else{var r=document.createRange();r.selectNode(document.getElementById('key-'+n));getSelection().removeAllRanges();getSelection().addRange(r);msg('Key selected, press Ctrl+C')}}
-async function create(f){var j=await post('/api/projects',{name:f.name.value,brief:f.brief.value,evidence:f.evidence.checked,remote:f.remote.value,ladder:ladderOf(document.getElementById('rungs-new'))});
+async function create(f){var j=await post('/api/projects',{name:f.name.value,brief:f.brief.value,evidence:f.evidence.checked,tdd:f.tdd.checked,remote:f.remote.value,ladder:ladderOf(document.getElementById('rungs-new'))});
  if(j.error){msg(j.error,true)}else{msg(j.message||'created');setTimeout(function(){location.reload()},1500)}return false}
 </script>`))
 

@@ -442,6 +442,7 @@ func sameOrigin(r *http.Request) bool {
 type apiBody struct {
 	Name, Brief, Remote, Ladder, Kind, ID, Text string
 	Evidence                                    bool // append the standard evidence rule to the brief
+	TDD                                         bool // OPENLOOP_TDD=on: new tests must fail on the old source
 }
 
 // evidenceRule goes into GOAL.md so the agent builds the proof-of-work gate first and never claims what it did not run.
@@ -505,7 +506,13 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 		if b.Evidence {
 			b.Brief = strings.TrimSpace(b.Brief) + evidenceRule
 		}
-		return c.create(n, b.Brief, b.Remote, b.Ladder)
+		res, err := c.create(n, b.Brief, b.Remote, b.Ladder)
+		if err == nil && b.TDD {
+			if nm, _ := res["name"].(string); nm != "" {
+				err = c.setEnv(nm, map[string]string{"OPENLOOP_TDD": "on"})
+			}
+		}
+		return res, err
 	}))
 	mux.HandleFunc("POST /api/projects/{name}/connect", wrap("connect", func(n string, _ apiBody) (map[string]any, error) { return c.connect(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/start", wrap("start", func(n string, _ apiBody) (map[string]any, error) { return c.start(n) }))

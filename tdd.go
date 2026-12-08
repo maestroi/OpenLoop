@@ -1,0 +1,103 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Red/green gate (OPENLOOP_TDD=on): an increment that changes source must also add or change a test file, and that test
+// must FAIL against the source as it was before the increment. A test that already passes on the old code proves nothing.
+// Tests must live in their own files (Rust tests/*.rs, *_test.go, test_*.py, *.test.ts) so the old source can be checked out
+// with the new tests dropped on top; inline #[cfg(test)] modules cannot be separated and do not count.
+
+var (
+	srcRe  = regexp.MustCompile(`\.(rs|go|py|js|ts|c|h|cpp)$`)
+	testRe = regexp.MustCompile(`(^|/)(tests?/|test_[^/]*\.py$)|_test\.(go|py)$|\.(test|spec)\.(js|ts)$`)
+)
+
+func tddCmd(repo string) string {
+	if c := os.Getenv("OPENLOOP_TDD_CMD"); c != "" {
+		return c
+	}
+	for f, c := range map[string]string{"Cargo.toml": "cargo test --workspace", "go.mod": "go test ./...", "package.json": "npm test --silent"} {
+		if _, err := os.Stat(filepath.Join(repo, f)); err == nil {
+			return c
+		}
+	}
+	return ""
+}
+
+// tddSplit separates changed files into source and test files.
+func tddSplit(files []string) (src, tests []string) {
+	for _, f := range files {
+		switch {
+		case f == "" || !srcRe.MatchString(f) && !testRe.MatchString(f):
+		case testRe.MatchString(f):
+			tests = append(tests, f)
+		default:
+			src = append(src, f)
+		}
+	}
+	return
+}
+
+// tdd returns a rejection reason, or "" to accept. It fails open when the project has no known test command.
+func tdd(repo, head, line string, log *logger) string {
+	if os.Getenv("OPENLOOP_TDD") != "on" {
+		return ""
+	}
+	src, tests := tddSplit(changedFiles(repo, head))
+	if len(src) == 0 {
+		return "" // docs, notes, scripts: nothing to test first
+	}
+	if len(tests) == 0 {
+		return "TDD: source changed (" + strings.Join(src, ", ") + ") but no test file was added or changed. Write the failing test first, in its own file (Rust: tests/<name>.rs), see it fail, then make the change."
+	}
+	cmd := tddCmd(repo)
+	if cmd == "" {
+		log.log("tdd: no test command for this project; set OPENLOOP_TDD_CMD (accepting)")
+		return ""
+	}
+	wt, err := os.MkdirTemp("", "openloop-red-")
+	if err != nil {
+		return ""
+	}
+	defer os.RemoveAll(wt)
+	git := func(args ...string) error { return exec.Command("git", append([]string{"-C", repo}, args...)...).Run() }
+	if git("worktree", "add", "--detach", "-f", wt, head) != nil {
+		log.log("tdd: cannot make a worktree (accepting)")
+		return ""
+	}
+	defer git("worktree", "remove", "--force", wt)
+	for _, t := range tests { // the new tests, on top of the OLD source
+		data, err := os.ReadFile(filepath.Join(repo, t))
+		if err != nil {
+			continue
+		}
+		os.MkdirAll(filepath.Dir(filepath.Join(wt, t)), 0755)
+		os.WriteFile(filepath.Join(wt, t), data, 0644)
+	}
+	c := exec.Command("sh", "-c", cmd)
+	c.Dir = wt
+	c.Env = append(os.Environ(), "CARGO_TARGET_DIR="+filepath.Join(gitSub(repo, "openloop-red-target")))
+	timer := time.AfterFunc(10*time.Minute, func() { c.Process.Kill() })
+	out, err := c.CombinedOutput()
+	timer.Stop()
+	if err == nil {
+		return "TDD: the new tests (" + strings.Join(tests, ", ") + ") PASS on the code from before this change, so they do not prove it. A test must fail first. Make it assert the behaviour you are adding."
+	}
+	log.log("tdd: red on old source as required (%s)", firstLines(tail(string(out), 200), 1))
+	return ""
+}
+
+// tddNote is added to every increment prompt when the gate is on.
+func tddNote() string {
+	if os.Getenv("OPENLOOP_TDD") != "on" {
+		return ""
+	}
+	return "\n\nTDD is enforced: when the increment changes source code, FIRST add a test in its own file (Rust: tests/<name>.rs using the crate's public API; Go: *_test.go; Python: test_*.py) that asserts the new behaviour, run it and see it FAIL, then make the change and see it pass. The loop re-runs your new tests against the old code and rejects the increment if they pass there. Inline #[cfg(test)] modules do not count. Prefer expected values taken from a real reference (a test ROM's output, a documented value), not from your own reasoning."
+}
