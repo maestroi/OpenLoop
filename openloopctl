@@ -27,7 +27,10 @@ do_install() {
   if [[ ! -f "$CFG/web.env" ]]; then
     local viewer admin; viewer="$(rand 16)"; admin="$(rand 24)"
     (umask 077; cat >"$CFG/web.env" <<EOF
-OPENLOOP_WEB_ADDR=0.0.0.0:8080
+# loopback by default: only a proxy on this VM can reach it. If your reverse proxy is another machine, bind ONE interface
+# (this VM's LAN address) and firewall the port to the proxy's IP; plain HTTP would expose the tokens to the whole LAN.
+OPENLOOP_WEB_ADDR=127.0.0.1:8080
+# OPENLOOP_WEB_ADDR=192.168.x.y:8080
 OPENLOOP_WEB_TOKEN=$viewer
 OPENLOOP_ADMIN_TOKEN=$admin
 OPENLOOP_PROJECTS_ROOT=$HOME/openloop-projects
@@ -44,7 +47,8 @@ EOF
   loginctl enable-linger "$USER" 2>/dev/null || echo "note: could not enable linger; services stop when you log out"
   systemctl --user daemon-reload
   systemctl --user enable --now openloop-web.service
-  echo "installed. Put it behind your proxy (TLS) and open the page; add a project with: openloopctl add <name> <repo-dir>"
+  echo "installed. The page listens on 127.0.0.1:8080 only. For a proxy on another machine set OPENLOOP_WEB_ADDR in $CFG/web.env to this VM's LAN address,"
+  echo "firewall that port to the proxy, and terminate TLS there. Add a project with: openloopctl add <name> <repo-dir>"
 }
 
 do_add() { # openloopctl add <name> <repo-dir> [ladder]
