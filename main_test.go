@@ -664,3 +664,15 @@ func TestReadVerdictRefusesSymlinks(t *testing.T) {
 		t.Fatal("verdict file must be removed")
 	}
 }
+
+func TestPauseOutageNeverGivesUp(t *testing.T) {
+	outageWait = 0
+	defer func() { outageWait = modelPoll; lastSessionErr = "" }()
+	lastSessionErr = "provider.unreachable: model endpoint down"
+	bad := 0
+	for i := 0; i < 3*maxBad; i++ {
+		if !pause(&bad, &logger{}) || bad != 0 {
+			t.Fatalf("outage counted or gave up at %d (bad=%d)", i, bad)
+		}
+	}
+}

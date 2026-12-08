@@ -189,8 +189,15 @@ func main() {
 	}
 }
 
+var outageWait = modelPoll // var so tests can zero it
+
 // pause backs off after a dead session (opencode/model unreachable); false = give up.
 func pause(bad *int, log *logger) bool {
+	if strings.HasPrefix(lastSessionErr, "provider.") { // model down or restarting (e.g. GPU freed for a game): wait, never give up
+		log.log("model unavailable; waiting for it (not counted as a dead session)")
+		time.Sleep(outageWait)
+		return true
+	}
 	if *bad++; *bad >= maxBad {
 		log.log("%d dead sessions in a row; giving up", *bad)
 		return false
