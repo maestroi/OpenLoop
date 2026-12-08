@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRenderMD(t *testing.T) {
@@ -41,5 +42,21 @@ func TestAcceptanceTabRendered(t *testing.T) {
 	body := string(b)
 	if !strings.Contains(body, "ACCEPTANCE.md") || !strings.Contains(body, "<h2>Accept</h2>") || strings.Contains(body, "<i>x</i>") {
 		t.Fatalf("acceptance file not listed/rendered safely: %.600s", body)
+	}
+}
+
+func TestTiming(t *testing.T) {
+	now := time.Date(2026, 12, 8, 17, 0, 0, 0, time.Local)
+	got := timing([]string{
+		"  ◯ OPENLOOP  started 2026-12-08 15:16  rev x",
+		"[2026-12-08T15:16:05] branch: openloop/x",
+		"[2026-12-08T16:30:00] green: A",
+		"  ◯ OPENLOOP  started 2026-12-08 16:48  rev y",
+		"[2026-12-08T16:56:00] increment: B",
+	}, now)
+	for _, w := range []string{"up 1h43m (since 15:16)", "this run 12m (restarted 16:48)", "last green 30m ago", "last log line 4m ago"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing %q in %q", w, got)
+		}
 	}
 }

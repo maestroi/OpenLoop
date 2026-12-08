@@ -148,7 +148,7 @@ type endpoint struct {
 }
 
 type repoView struct {
-	Name, Path, Branch, Goal, Ladder, LastSession, PerHour, Lessons string
+	Name, Path, Branch, Goal, Ladder, LastSession, PerHour, Lessons, Timing string
 	PID, Pct, Inbox                                                 int
 	Live                                                            *liveView
 	Evidence                                                        []evidenceFile
@@ -237,6 +237,7 @@ func viewOf(repo string) repoView {
 			v.PerHour = fmt.Sprintf("%.1f", float64(v.Green)/to.Sub(from).Hours())
 		}
 	}
+	v.Timing = timing(lines, time.Now())
 	return v
 }
 
@@ -271,7 +272,7 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 <div class=tabs><a href="/?r={{$.Sel}}" class="{{if ne $.Tab "files"}}on{{end}}">Overview</a><a href="/?r={{$.Sel}}&tab=files" class="{{if eq $.Tab "files"}}on{{end}}">Files</a></div>
 {{if eq $.Tab "files"}}<div class=fgrid><nav class=flist>{{range $.Files}}<a href="/?r={{$.Sel}}&tab=files&f={{.Key}}" class="{{if eq .Key $.FileKey}}on{{end}}">{{.Name}}<small>{{.Size}}</small></a>{{end}}</nav>
 <section><h2>{{$.FileName}}</h2>{{if $.Markdown}}<div class=md {{if eq $.FileKey "notes"}}data-bottom{{end}}>{{$.Markdown}}</div>{{else}}<div class="log files" {{if or (eq $.FileKey "log") (eq $.FileKey "notes")}}data-bottom{{end}}>{{range $.Content}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div>{{end}}</section></div>
-{{else}}<div class=cards><div class=card><b>{{.Green}}</b><span>green</span></div><div class=card><b>{{if .PerHour}}{{.PerHour}}{{else}}–{{end}}</b><span>green / hour</span></div><div class=card><b>{{.Failed}}</b><span>failed attempts</span></div><div class=card><b>{{.Splits}}</b><span>splits</span></div><div class=card><b>{{.Blocked}}</b><span>blocked (run)</span></div><div class=card><b>{{.Aborts}}</b><span>aborts</span></div><div class=card><b>{{.Compactions}}</b><span>compactions</span></div><div class=card><b>{{.Pct}}%</b><span>plan done</span></div></div>
+{{else}}<div class=cards><div class=card><b>{{.Green}}</b><span>green</span></div><div class=card><b>{{if .PerHour}}{{.PerHour}}{{else}}–{{end}}</b><span>green / hour</span></div><div class=card><b>{{.Failed}}</b><span>failed attempts</span></div><div class=card><b>{{.Splits}}</b><span>splits</span></div><div class=card><b>{{.Blocked}}</b><span>blocked (run)</span></div><div class=card><b>{{.Aborts}}</b><span>aborts</span></div><div class=card><b>{{.Compactions}}</b><span>compactions</span></div><div class=card><b>{{.Pct}}%</b><span>plan done</span></div></div>{{if .Timing}}<div class=dim style="margin:-.6rem 0 1rem;font-size:12px">{{.Timing}}</div>{{end}}
 {{if .Current}}<div class=now><small>Working on</small><div>{{.Current}}</div>{{if .LastSession}}<div class=dim style="margin-top:.4rem;font-size:12px">last session: {{.LastSession}}</div>{{end}}</div>{{end}}
 {{if .Live}}<div class=now style="background:#1a2a1a;border-color:#2f6a3a"><small style="color:#7fe08f">Live · {{.Live.Role}} · {{.Live.Model}}</small><div class=dim style="font-size:12px">{{.Live.Elapsed}} · {{.Live.Steps}} steps · {{.Live.Tools}} tools · context {{.Live.Ctx}}</div><pre class=dim style="margin-top:.4rem">{{range .Live.Calls}}{{.}}
 {{end}}</pre></div>{{end}}
