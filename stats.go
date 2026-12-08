@@ -78,7 +78,7 @@ func (s *stats) thrash(tool, input string) string {
 	}
 	switch {
 	case s.repeats == maxRepeats:
-		return fmt.Sprintf("thrashing: same %s call %d times in a row: %s", tool, s.repeats, tail(input, 160))
+		return fmt.Sprintf("thrashing: same %s call %d times in a row: %s", tool, s.repeats, tail(redact(input), 160))
 	case s.sinceEdit == s.noEditLimit:
 		return fmt.Sprintf("thrashing: %d tool calls without an edit", s.sinceEdit)
 	}
@@ -113,7 +113,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			st.stepStart = e.Timestamp
 		case "tool_use":
 			st.tools++
-			st.calls = append(st.calls, redact(e.Part.Tool+" "+tail(string(e.Part.State.Input), 90))) // shown on the dashboard: no secrets
+			st.calls = append(st.calls, tail(redact(e.Part.Tool+" "+string(e.Part.State.Input)), 90)) // shown on the dashboard: no secrets
 			if len(st.calls) > 8 {
 				st.calls = st.calls[1:]
 			}

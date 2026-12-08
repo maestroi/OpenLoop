@@ -89,6 +89,13 @@ func TestLiveStateAndEventHook(t *testing.T) {
 	readEvents(strings.NewReader(sec), newLogger(filepath.Join(t.TempDir(), "l")), nil, func(s *stats) {
 		s.onEvent = func(s *stats) { last = strings.Join(s.calls, "|") }
 	})
+	long := `{"type":"tool_use","part":{"tool":"bash","state":{"input":{"command":"` + strings.Repeat("x", 60) + ` api_key=sk-yyyyyyyyyyyyyyyyyyyy"}}}}` + "\n" // the secret straddles the 90-char cut
+	readEvents(strings.NewReader(long), newLogger(filepath.Join(t.TempDir(), "l")), nil, func(s *stats) {
+		s.onEvent = func(s *stats) { last = strings.Join(s.calls, "|") }
+	})
+	if strings.Contains(last, "sk-yyyy") {
+		t.Fatalf("truncation exposed a secret: %q", last)
+	}
 	if strings.Contains(last, "abcdef1234567890") || strings.Contains(last, "sk-zzzz") {
 		t.Fatalf("secret in the live calls: %q", last)
 	}
@@ -161,6 +168,14 @@ func TestDashboardShowsEvidenceLiveAndServesImages(t *testing.T) {
 	}
 	if w := get("/evidence?r=0&f=frame.ppm"); w.Code != 200 || w.Header().Get("Content-Type") != "image/png" || !strings.HasPrefix(w.Body.String(), "\x89PNG") {
 		t.Fatalf("png: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
+	os.WriteFile(filepath.Join(repo, "secret.txt"), []byte("TOPSECRET"), 0644)
+	os.Symlink(filepath.Join(repo, "secret.txt"), filepath.Join(ev, "link.txt"))
+	if w := get("/evidence?r=0&f=link.txt"); w.Code == 200 || strings.Contains(w.Body.String(), "TOPSECRET") {
+		t.Fatalf("symlink followed: %d", w.Code)
+	}
+	if strings.Contains(get("/").Body.String(), "TOPSECRET") {
+		t.Fatal("symlink content shown on the dashboard")
 	}
 	for _, p := range []string{"/evidence?r=0&f=evil.sh", "/evidence?r=0&f=../PLAN.md", "/evidence?r=9&f=frame.ppm", "/evidence?r=0&f=missing.png"} {
 		if w := get(p); w.Code == 200 {

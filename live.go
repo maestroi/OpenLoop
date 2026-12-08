@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -100,12 +101,22 @@ func serveEvidence(w http.ResponseWriter, repo, name string) {
 		http.NotFound(w, nil)
 		return
 	}
-	f, err := os.Open(filepath.Join(gitSub(repo, "openloop-evidence"), name))
+	p := filepath.Join(gitSub(repo, "openloop-evidence"), name)
+	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() { // a symlink here could point anywhere the service user can read
+		http.NotFound(w, nil)
+		return
+	}
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		http.NotFound(w, nil)
 		return
 	}
 	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		http.NotFound(w, nil)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	switch {
 	case strings.HasSuffix(name, ".ppm"):
 		w.Header().Set("Content-Type", "image/png")
