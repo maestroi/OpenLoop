@@ -457,3 +457,25 @@ func TestServeTokenAndEscaping(t *testing.T) {
 		t.Fatalf("status %d, body not escaped: %s", r.StatusCode, body)
 	}
 }
+
+func TestLoopbackHostOnly(t *testing.T) {
+	for h, want := range map[string]bool{"127.0.0.1:8080": true, "localhost:80": true, "[::1]:8080": true, "localhost": true,
+		"127.0.0.1.evil.com:80": false, "evil.com": false, "0.0.0.0:8080": false, ":8080": false, "192.168.1.5:80": false} {
+		if isLoopbackHost(h) != want {
+			t.Errorf("isLoopbackHost(%q) != %v", h, want)
+		}
+	}
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	req := httptest.NewRequest("GET", "http://evil.com/", nil) // rebinding: loopback IP, attacker Host
+	w := httptest.NewRecorder()
+	serveHandler([]string{dir}, "").ServeHTTP(w, req)
+	if w.Code != 403 {
+		t.Fatalf("foreign Host without token: %d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	serveHandler([]string{dir}, "").ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8080/", nil))
+	if w.Code != 200 {
+		t.Fatalf("loopback Host: %d", w.Code)
+	}
+}

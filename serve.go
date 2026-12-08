@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"html/template"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -100,6 +101,10 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 // If token is set, requests need ?token=... or Authorization: Bearer ....
 func serveHandler(repos []string, token string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if token == "" && !isLoopbackHost(r.Host) { // no token: only loopback names, so DNS rebinding can't read the logs from a web page
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
 		if token != "" {
 			got := r.URL.Query().Get("token")
 			if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
@@ -118,6 +123,20 @@ func serveHandler(repos []string, token string) http.Handler {
 	})
 }
 
+// isLoopbackHost: "localhost", 127.0.0.0/8 or ::1, with or without a port.
+func isLoopbackHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // runServe: openloop serve <addr> <repo>... ; OPENLOOP_WEB_TOKEN protects it. Binds localhost-only unless addr says otherwise.
 func runServe(args []string) {
 	if len(args) < 2 {
@@ -134,7 +153,7 @@ func runServe(args []string) {
 		repos = append(repos, abs)
 	}
 	token := os.Getenv("OPENLOOP_WEB_TOKEN")
-	if token == "" && !strings.HasPrefix(args[0], "127.0.0.1") && !strings.HasPrefix(args[0], "localhost") {
+	if token == "" && !isLoopbackHost(args[0]) {
 		fmt.Fprintln(os.Stderr, "refusing to listen on a non-local address without OPENLOOP_WEB_TOKEN (the page shows your logs)")
 		os.Exit(1)
 	}
