@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -92,12 +93,11 @@ func hasCodeChange(files []string) bool {
 
 // reviewVerdict reads and removes the REJECT file.
 func reviewVerdict(repo string) string {
-	data, err := os.ReadFile(repo + "/REJECT")
-	os.Remove(repo + "/REJECT")
-	if err != nil {
+	path := repo + "/REJECT"
+	if _, err := os.Lstat(path); err != nil {
 		return ""
 	}
-	if s := strings.TrimSpace(string(data)); s != "" {
+	if s := readVerdict(path); s != "" {
 		return s
 	}
 	return "reviewer rejected without a reason"
@@ -279,19 +279,32 @@ func qa(repo, head, line string, log *logger) string {
 		log.log("qa session failed; accepting")
 		return ""
 	}
-	fail, _ := os.ReadFile(repo + "/QA-FAIL")
-	pass, _ := os.ReadFile(repo + "/QA-PASS")
-	for _, f := range []string{"QA-PASS", "QA-FAIL"} {
-		os.Remove(repo + "/" + f)
-	}
+	fail, pass := readVerdict(repo+"/QA-FAIL"), readVerdict(repo+"/QA-PASS")
 	switch {
 	case treePrint(repo, head) != before:
 		return "QA modified files, so the change is no longer the one that passed verify.sh"
-	case strings.TrimSpace(string(fail)) != "":
-		return "QA failed: " + strings.TrimSpace(string(fail))
-	case strings.TrimSpace(string(pass)) == "":
+	case fail != "":
+		return "QA failed: " + fail
+	case pass == "":
 		return "QA gave no verdict (neither QA-PASS with command output nor QA-FAIL)"
 	}
-	appendNote(repo, "- [qa] "+firstLines(strings.TrimSpace(string(pass)), 6))
+	appendNote(repo, "- [qa] "+firstLines(pass, 6))
 	return ""
+}
+
+// readVerdict reads and removes a verdict file the model wrote. The model has write access, so it could leave a symlink
+// to a secret that would then be committed into NOTES.md: only a small regular file is read, and the text is redacted.
+func readVerdict(path string) string {
+	defer os.Remove(path)
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, _ := io.ReadAll(io.LimitReader(f, 4096))
+	return redact(strings.TrimSpace(string(b)))
 }

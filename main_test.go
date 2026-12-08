@@ -646,3 +646,21 @@ func TestModelArgsForBothOpencodeGenerations(t *testing.T) {
 		t.Fatal("override ignored")
 	}
 }
+
+func TestReadVerdictRefusesSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	secret := filepath.Join(dir, "secret")
+	os.WriteFile(secret, []byte("api_key=hunter2hunter2"), 0600)
+	v := filepath.Join(dir, "QA-PASS")
+	os.Symlink(secret, v)
+	if got := readVerdict(v); got != "" {
+		t.Fatalf("symlink verdict was read: %q", got)
+	}
+	os.WriteFile(v, []byte("ran it\ntoken=abcdef123456 ok"), 0644)
+	if got := readVerdict(v); strings.Contains(got, "abcdef123456") || !strings.Contains(got, "ran it") {
+		t.Fatalf("verdict not redacted or lost: %q", got)
+	}
+	if _, err := os.Lstat(v); err == nil {
+		t.Fatal("verdict file must be removed")
+	}
+}
