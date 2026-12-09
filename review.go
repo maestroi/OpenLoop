@@ -339,7 +339,7 @@ func qa(repo, head, line string, log *logger) string {
 		os.Remove(repo + "/" + f)
 	}
 	before := treePrint(repo, head)
-	prompt := fmt.Sprintf("You are QA, a fresh pair of eyes. Do not trust anything the author wrote. In %s the author just finished this increment: %s. Their notes are the last lines of NOTES.md and the commit messages since %s (`git log %s..HEAD`). Do this: (1) list what they CLAIM works; (2) run ./verify.sh yourself, plus the repo's evidence or demo command for each claim (for example `sh scripts/evidence.sh`, or the exact command they quote), and compare the real output with what they claimed; (3) if ACCEPTANCE.md exists, say which of its milestones are met by real output; (4) check the increment's own goal was really met, not just that tests pass (a fix must change the observed behaviour; a check that says 'if X then do Y' where X is false is NOT done). Never edit, create or delete project files and never commit. Use at most about 15 tool calls and keep output short (pipe through tail -40). If everything claimed is true and the goal is met, write a file named QA-PASS with 2 to 6 lines: each command you ran and its key real output. Otherwise write one to four lines into a file named QA-FAIL: what was claimed, the command you ran, the real output, and what is still wrong. Then stop.", repo, line, head, head)
+	prompt := fmt.Sprintf("You are QA, a fresh pair of eyes. Do not trust anything the author wrote. In %s the author just finished this increment: %s. Their notes are the last lines of NOTES.md and the commit messages since %s (`git log %s..HEAD`). Do this: (1) list what they CLAIM works; (2) run ./verify.sh yourself, plus the repo's evidence or demo command for each claim (for example `sh scripts/evidence.sh`, or the exact command they quote), and compare the real output with what they claimed; (3) if ACCEPTANCE.md exists, say which of its milestones are met by real output; (4) check the increment's own goal was really met, not just that tests pass (a fix must change the observed behaviour; a check that says 'if X then do Y' where X is false is NOT done).%s Never edit, create or delete project files and never commit. Use at most about 15 tool calls and keep output short (pipe through tail -40). If everything claimed is true and the goal is met, write a file named QA-PASS with 2 to 6 lines: each command you ran and its key real output. Otherwise write one to four lines into a file named QA-FAIL: what was claimed, the command you ran, the real output, and what is still wrong. Then stop.", repo, line, head, head, visionNote())
 	if !runSession(repo, "qa", modelFor("qa", 0), prompt, log) {
 		log.log("qa session failed; accepting")
 		return ""
@@ -404,4 +404,14 @@ func maybeTriage(repo string, greens *int, log *logger) {
 			}
 		}
 	}
+}
+
+// visionNote tells QA to look at frames the increment claims to draw: the models can read images, a pixel count cannot say
+// "this is the IBM logo". Qwen4 misreads small pixel fonts, so what QA sees is supporting evidence, never the only ground for a reject.
+// OPENLOOP_VISION=off drops it.
+func visionNote() string {
+	if os.Getenv("OPENLOOP_VISION") == "off" {
+		return ""
+	}
+	return fmt.Sprintf(" (4b) If a claim is about what is on screen (a frame, screenshot or .ppm file), LOOK at it: run `%s png FRAME.ppm /tmp/qa-frame.png` (writes a scaled-up PNG outside the repo) and open /tmp/qa-frame.png with the read tool; say in one line what you see (text, shapes, colours) and compare it with ACCEPTANCE.md or the reference image. Your reading of an image is supporting evidence only: reject on it only when a pixel or reference comparison you ran agrees; if you cannot view images, say so and go on.", selfExe())
 }

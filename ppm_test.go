@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -26,5 +27,15 @@ func TestReadPPMAndScale(t *testing.T) {
 	}
 	if _, err := readPPM(bytes.NewReader([]byte("P5\n1 1\n255\nx"))); err == nil {
 		t.Error("P5 must be rejected")
+	}
+}
+
+func TestVisionNote(t *testing.T) {
+	if n := visionNote(); !strings.Contains(n, " png FRAME.ppm ") || !strings.Contains(n, "supporting evidence only") {
+		t.Fatalf("note: %q", n)
+	}
+	t.Setenv("OPENLOOP_VISION", "off")
+	if visionNote() != "" {
+		t.Error("OPENLOOP_VISION=off must drop the note")
 	}
 }
