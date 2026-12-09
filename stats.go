@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -164,19 +165,21 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 	return st
 }
 
+var ctxRe = regexp.MustCompile(`ctx peak (\d+(?:\.\d+)?)(k?)`)
+
 var sessRe = regexp.MustCompile(`\] ([a-z][a-z-]*) \[([^\]]+)\] (\S+) \| .*@ (\d+) tok/s gen`)
 
 // roleStat: per role+model averages over the finished sessions in the log.
 type roleStat struct {
-	Role, Model, AvgTime string
-	N, AvgTok            int
+	Role, Model, AvgTime, AvgCtx string
+	N, AvgTok                    int
 }
 
 // sessionStats averages session duration and generation speed per role and model, from the log lines readEvents' summary produces.
 func sessionStats(lines []string) []roleStat {
 	type acc struct {
-		n, tok int
-		dur    time.Duration
+		n, tok, ctx int
+		dur         time.Duration
 	}
 	m := map[[2]string]*acc{}
 	for _, l := range lines {
@@ -198,10 +201,17 @@ func sessionStats(lines []string) []roleStat {
 		a.n++
 		a.dur += d
 		a.tok += tok
+		if c := ctxRe.FindStringSubmatch(l); c != nil {
+			f, _ := strconv.ParseFloat(c[1], 64)
+			if c[2] == "k" {
+				f *= 1000
+			}
+			a.ctx += int(f)
+		}
 	}
 	var out []roleStat
 	for key, a := range m {
-		out = append(out, roleStat{key[0], key[1], (a.dur / time.Duration(a.n)).Round(time.Second).String(), a.n, a.tok / a.n})
+		out = append(out, roleStat{key[0], key[1], (a.dur / time.Duration(a.n)).Round(time.Second).String(), k(a.ctx / a.n), a.n, a.tok / a.n})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].N != out[j].N {

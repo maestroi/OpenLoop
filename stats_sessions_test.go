@@ -9,7 +9,7 @@ func TestSessionStats(t *testing.T) {
 		"[2026-12-09T03:58:38] qa [qwen4-35b-a3b] 57s | 6 steps, 7 tools (0 err) | ctx peak 20.0k | compactions 0 | out 3.6k (think 0) @ 83 tok/s gen, 63 wall",
 		"[2026-12-09T03:58:39] green: x",
 	})
-	if len(got) != 2 || got[0].Role != "increment" || got[0].N != 2 || got[0].AvgTime != "3m30s" || got[0].AvgTok != 88 {
+	if len(got) != 2 || got[0].Role != "increment" || got[0].N != 2 || got[0].AvgTime != "3m30s" || got[0].AvgTok != 88 || got[0].AvgCtx != "19.2k" {
 		t.Fatalf("%+v", got)
 	}
 }
