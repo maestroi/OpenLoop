@@ -179,6 +179,9 @@ func main() {
 			gitReset(repo, headBefore)
 			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
 			lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
+			if contradictionRe.MatchString(reason) {
+				greens = triageEvery // the project files disagree: the lead rules on it before the next attempt
+			}
 			switch decide(attempts[line], len(ladder), tooBig, split[line], canSplit(line)) {
 			case retry:
 				// wrong answer: next, smarter rung
@@ -678,3 +681,6 @@ func selfExe() string {
 	}
 	return "openloop"
 }
+
+// contradictionRe spots a rejection that is really "the project files disagree" (QA asks for a human ruling); the lead resolves those.
+var contradictionRe = regexp.MustCompile(`(?i)human ruling|needs? a human|contradict`)
