@@ -511,9 +511,11 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "opencode", append(append([]string{"run"}, modelArgs(model)...), "--format", "json", "--auto", prompt)...)
+	agArgs, agEnv := agentArgs()
+	args := append(append(append([]string{"run"}, modelArgs(model)...), agArgs...), "--format", "json", "--auto", prompt)
+	cmd := exec.CommandContext(ctx, "opencode", args...)
 	cmd.Dir = repo
-	cmd.Env = childEnv(os.Environ())
+	cmd.Env = append(childEnv(os.Environ()), agEnv...)
 	killGroup(cmd)
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
