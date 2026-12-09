@@ -163,7 +163,12 @@ func main() {
 			case doSplit:
 				// too big for any rung (or every rung failed): split once; pieces start back at the first rung
 				split[line] = true
-				oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. Replace that line with 2-4 much smaller `- [ ]` increments. Each must touch one function or file, need at most ~30 tool calls, and not require reading large files (the session ran out of context). Put investigation in its own first increment only if NOTES.md does not already record the diagnosis; never repeat an investigation that is already in NOTES.md. The fix increments must be strictly narrower than the failed one (name the exact function and the one edit), and do not add a trailing verify-only increment. Edit PLAN.md only, then stop.", line, repo))
+				if !oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read NOTES.md for why. FIRST decide whether it failed because a prerequisite is missing (code not wired up, a feature an earlier increment only stubbed, a tool that does not exist yet): if so, do NOT split it, insert 1-3 `- [ ]` prerequisite increments directly ABOVE it (name the exact file/function) and leave the line itself unchanged. You are PLANNING: at most 10 tool calls, no debugging, never repeat a command. Otherwise replace that line with 2-4 much smaller `- [ ]` increments. Each must touch one function or file, need at most ~30 tool calls, and not require reading large files (the session ran out of context). Put investigation in its own first increment only if NOTES.md does not already record the diagnosis; never repeat an investigation that is already in NOTES.md. The fix increments must be strictly narrower than the failed one (name the exact function and the one edit), and do not add a trailing verify-only increment. Edit PLAN.md only, then stop.", line, repo)) {
+					// a split that itself failed would just reload the same failing line: park it so the loop moves on
+					log.log("blocked (split failed): %s", line)
+					markBlocked(planPath, idx)
+					gitCommit(repo, "openloop: blocked "+line)
+				}
 			case block:
 				if !hinted[line] && analyze(repo, line, log) {
 					// one more try, on the top rung, with the investigator's hint in HINTS.md
@@ -425,14 +430,16 @@ const stallLimit = 6 * time.Minute
 
 // capped roles never get the top-rung x3 time: research and the QA roles are short by design.
 func capped(name string) bool {
-	return name == "qa" || name == "review" || strings.HasPrefix(name, "bootstrap ACCEPTANCE")
+	return name == "qa" || name == "review" || name == "split" || strings.HasPrefix(name, "bootstrap ACCEPTANCE")
 }
 
 func timeoutFor(name string) time.Duration {
 	switch name {
 	case "bootstrap ACCEPTANCE.md":
 		return 8 * time.Minute
-	case "increment", "split", "tighten":
+	case "split":
+		return 8 * time.Minute // editing PLAN.md, not debugging: a longer one is a spiral
+	case "increment", "tighten":
 		return incrementTimeout
 	case "review", "qa":
 		return 10 * time.Minute
