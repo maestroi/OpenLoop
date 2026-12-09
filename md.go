@@ -110,3 +110,40 @@ func renderMDC(src string, cls func(string) string) template.HTML {
 
 // mdKeys are the dashboard files shown rendered (plan and notes keep their colouring through renderMDC); the log stays raw.
 var mdKeys = map[string]bool{"plan": true, "notes": true, "goal": true, "accept": true, "lessons": true, "hints": true, "tools": true}
+
+// openPlanMD renders PLAN.md for the dashboard's Plan tab without the finished `- [x]` items (they are counted in the header and
+// stay in Files > PLAN.md); phase headings left with nothing under them are dropped. Blocked items are coloured.
+func openPlanMD(plan string) template.HTML {
+	var out []string
+	for _, l := range strings.Split(plan, "\n") {
+		if strings.Contains(l, "- [x]") {
+			continue
+		}
+		out = append(out, l)
+	}
+	var keep []string
+	for i, l := range out {
+		if headRe.MatchString(l) {
+			has := false
+			for _, n := range out[i+1:] {
+				if headRe.MatchString(n) {
+					break
+				}
+				if strings.TrimSpace(n) != "" {
+					has = true
+					break
+				}
+			}
+			if !has {
+				continue
+			}
+		}
+		keep = append(keep, l)
+	}
+	return renderMDC(strings.Join(keep, "\n"), func(l string) string {
+		if strings.Contains(l, "- [!]") {
+			return "r"
+		}
+		return ""
+	})
+}

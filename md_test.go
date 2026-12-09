@@ -60,3 +60,10 @@ func TestTiming(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenPlanMD(t *testing.T) {
+	got := string(openPlanMD("# Plan\n## Done phase\n- [x] a\n## Open phase\n- [ ] b\n- [!] c\n"))
+	if strings.Contains(got, "Done phase") || strings.Contains(got, ">a<") || !strings.Contains(got, "Open phase") || !strings.Contains(got, "b") {
+		t.Fatal(got)
+	}
+}
