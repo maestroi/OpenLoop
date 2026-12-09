@@ -82,7 +82,7 @@ type logLine struct {
 	HTML        template.HTML
 }
 
-var logRoleRe = regexp.MustCompile(`^(\[[^\]]+\] )(increment|review|qa|triage|split|tighten|refine|analyze|curate|bug-hunt|bootstrap[^ :\[]*|ux|devops|research)( \[[^\]]*\])?`)
+var logRoleRe = regexp.MustCompile(`^(\[[^\]]+\] )(increment|review|qa|lead|triage|split|tighten|refine|analyze|curate|bug-hunt|bootstrap[^ :\[]*|ux|devops|research)( \[[^\]]*\])?`)
 
 // newLogLine colours the role word of a log line (and dims the model bracket after it) so it is clear which role is doing what.
 func newLogLine(class, text string) logLine {
@@ -105,7 +105,7 @@ type fileEntry struct {
 // viewable lists the only files the Files tab can show (a fixed set; nothing the client sends picks a path).
 func viewable(repo string) []struct{ Key, Name string } {
 	return []struct{ Key, Name string }{{"goal", findGoal(repo)}, {"accept", "ACCEPTANCE.md"}, {"plan", "PLAN.md"}, {"notes", "NOTES.md"}, {"lessons", "LESSONS.md"},
-		{"hints", "HINTS.md"}, {"tools", "TOOLS.md"}, {"checks", "CHECKS.md"}, {"refs", "REFERENCES.md"}, {"log", "openloop.log"}}
+		{"direction", "DIRECTION.md"}, {"hints", "HINTS.md"}, {"tools", "TOOLS.md"}, {"checks", "CHECKS.md"}, {"refs", "REFERENCES.md"}, {"log", "openloop.log"}}
 }
 
 // loadFile returns the files that exist and the lines of the selected one (default: plan, else the first that exists),
@@ -171,7 +171,7 @@ type endpoint struct {
 type repoView struct {
 	Name, Path, Branch, Goal, Ladder, LastSession, PerHour, Lessons, Timing string
 	Sessions                                                                []roleStat
-	PlanMD                                                                  template.HTML
+	PlanMD, Direction                                                       template.HTML
 	PID, Pct, Inbox                                                         int
 	Live                                                                    *liveView
 	Evidence                                                                []evidenceFile
@@ -252,6 +252,9 @@ func viewOf(repo string) repoView {
 		}
 	}
 	v.PlanMD = openPlanMD(string(planB))
+	if d, err := os.ReadFile(repo + "/DIRECTION.md"); err == nil {
+		v.Direction = renderMD(string(d))
+	}
 	v.Recent = done[max(0, len(done)-6):]
 	v.Next = v.Next[:min(len(v.Next), 8)]
 	if t := v.Done + v.Open + v.Skipped; t > 0 {
@@ -285,7 +288,7 @@ section table{width:100%;border-collapse:collapse}section td,section th{text-ali
 .side{min-width:0}.stabs{display:flex;gap:.2rem;flex-wrap:wrap;margin-bottom:.5rem}.stabs button{width:auto;padding:.3rem .7rem;background:#151820;color:#9aa3b5;border:1px solid #232734;font-weight:500}.stabs button.on{background:#232a3b;color:#fff;border-color:#3b66d4}
 .panes{max-height:calc(100vh - 17rem);min-height:24rem;overflow:auto}.pane{display:none}.pane.on{display:block}.pane section{margin-top:0}
 .cl{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer;margin:.15rem 0;font-size:13px}.cl.open,.pane .md li.open{display:block;-webkit-line-clamp:unset}.pane .md li{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}.pane .md{overflow:visible}
-.ro-increment{color:#8fb0ee}.ro-review{color:#f0a35e}.ro-qa{color:#c08cf0}.ro-triage{color:#5fd4b0}.ro-split{color:#6ccfd4}.ro-tighten{color:#6ccfd4}.ro-refine{color:#f08cc0}.ro-analyze{color:#e6c35c}.ro-curate{color:#a6c48a}.ro-bootstrap,.ro-research{color:#d4b48a}.ro-ux,.ro-devops,.ro-bug-hunt{color:#e08a8a}.log b[class^=ro-]{font-weight:700}.mdl{color:#6b7285}
+.ro-increment{color:#8fb0ee}.ro-review{color:#f0a35e}.ro-qa{color:#c08cf0}.ro-triage,.ro-lead{color:#5fd4b0}.ro-split{color:#6ccfd4}.ro-tighten{color:#6ccfd4}.ro-refine{color:#f08cc0}.ro-analyze{color:#e6c35c}.ro-curate{color:#a6c48a}.ro-bootstrap,.ro-research{color:#d4b48a}.ro-ux,.ro-devops,.ro-bug-hunt{color:#e08a8a}.log b[class^=ro-]{font-weight:700}.mdl{color:#6b7285}
 .g{color:#7fe08f}.r{color:#f08a8a}.y{color:#e6c35c}.b{color:#8fb0ee}.c{color:#6ccfd4}
 form{max-width:320px;margin:20vh auto;background:#151820;border:1px solid #232734;border-radius:12px;padding:1.5rem}form h1{margin-top:0}
 input{width:100%;padding:.6rem;margin:.5rem 0 1rem;border-radius:8px;border:1px solid #2b3148;background:#0e1014;color:#fff}
@@ -312,7 +315,7 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 <div class=grid><div class=side><div class=stabs><button data-t=plan>Plan</button>{{if $.Admin}}<button data-t=steer>Steer{{if .Inbox}} · {{.Inbox}}{{end}}</button>{{end}}<button data-t=sessions>Sessions</button>{{if .Lessons}}<button data-t=playbook>Playbook</button>{{end}}<button data-t=commits>Commits</button><button data-t=project>Project</button></div><div class=panes>
 <div class=pane data-p=plan>
 <section><h2>Plan · {{.Done}} done · {{.Open}} open · {{.Skipped}} blocked</h2><div class=bar><i style="width:{{.Pct}}%"></i></div>
-<div class=md style="max-height:none">{{.PlanMD}}</div><div class=dim style="font-size:12px;margin-top:.5rem">Finished items are hidden here; see Files › PLAN.md.</div></section>
+{{if .Direction}}<div class=md style="max-height:none;border-left:3px solid #5fd4b0;padding-left:.6rem;margin-bottom:.6rem"><small class=dim>LEAD · DIRECTION.md</small>{{.Direction}}</div>{{end}}<div class=md style="max-height:none">{{.PlanMD}}</div><div class=dim style="font-size:12px;margin-top:.5rem">Finished items are hidden here; see Files › PLAN.md.</div></section>
 </div>
 <div class=pane data-p=steer>
 {{if $.Admin}}<section><h2>Steer{{if .Inbox}} · {{.Inbox}} queued{{end}}</h2><div class=dim style="font-size:12px;margin-bottom:.4rem">Applied by the loop before its next increment, never mid-attempt.</div>

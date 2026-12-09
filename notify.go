@@ -12,7 +12,7 @@ import (
 )
 
 // notable log lines worth a push: the run needs a human, or ended.
-var notableRe = regexp.MustCompile(`^(blocked:|stuck:|stalled:|goal met|\d+ dead sessions in a row; giving up|attempt [3-9] failed|DONE claimed but)`)
+var notableRe = regexp.MustCompile(`^(blocked:|stuck:|stalled:|goal met|lead:|\d+ dead sessions in a row; giving up|attempt [3-9] failed|DONE claimed but)`)
 
 // notify posts msg to OPENLOOP_NOTIFY_URL (a Discord webhook gets {"content":...}; anything else, e.g. ntfy, gets the text as body).
 // Best effort: short timeout, errors ignored, never blocks the loop for long. The URL is a secret: it is only read from the environment.

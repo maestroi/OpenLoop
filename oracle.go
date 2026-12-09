@@ -390,13 +390,13 @@ func queueRegression(planPath, name, line string) bool {
 
 // maybeRegress runs CHECKS.md every triageEvery greens (and once at start). A check that passed at some commit and fails
 // now is bisected to the commit that broke it and queued as a regression increment. It never reverts anything.
-func maybeRegress(repo, planPath string, greens *int, log *logger) {
+func maybeRegress(repo, planPath string, greens *int, log *logger) bool {
 	if os.Getenv("OPENLOOP_CHECKS") == "off" || *greens < triageEvery {
-		return
+		return false
 	}
 	checks := readChecks(repo)
 	if len(checks) == 0 {
-		return
+		return false
 	}
 	*greens = 0
 	head := gitHead(repo)
@@ -428,4 +428,5 @@ func maybeRegress(repo, planPath string, greens *int, log *logger) {
 	if queued {
 		gitCommit(repo, "openloop: regression queued")
 	}
+	return queued
 }

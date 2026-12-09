@@ -84,7 +84,9 @@ func main() {
 	checkGreens := triageEvery
 	for {
 		applyInbox(repo, log)
-		maybeRegress(repo, planPath, &checkGreens, log)
+		if maybeRegress(repo, planPath, &checkGreens, log) {
+			greens = triageEvery // a regression is the lead's cue to re-plan
+		}
 		maybeTriage(repo, &greens, log)
 		maybeCurate(repo, &notesSeen, log)
 		line, idx, err := nextIncrement(planPath)
@@ -136,7 +138,7 @@ func main() {
 		log.log("increment: %s", line)
 		curIncrement = line
 		headBefore := gitHead(repo)
-		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read LESSONS.md (the playbook, if present), TOOLS.md and HINTS.md (if present; follow its section for this increment) and run ./verify.sh. Reference material (specs, opcode tables, known-good traces) the loop downloaded is listed in .git/openloop-ref/INDEX.md (if present): read it when it helps, never copy or commit it. To find where your output first departs from a reference trace or log use `%s firstdiff OURS REFERENCE [context]` (prints the first differing line and the lines before it). If this increment adds a ground-truth check that runs today (test ROM, reference compare), append a bullet `- **name**: `command`` (exit 0 = pass) to CHECKS.md. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. Claim nothing you did not run: for any behaviour you say works, paste the command and its real output into NOTES.md (the repo's evidence script if it has one). If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, selfExe(), tddNote()+lastFail)
+		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read DIRECTION.md first (the project lead's current focus and parked work, if present), then LESSONS.md (the playbook, if present), TOOLS.md and HINTS.md (if present; follow its section for this increment) and run ./verify.sh. Reference material (specs, opcode tables, known-good traces) the loop downloaded is listed in .git/openloop-ref/INDEX.md (if present): read it when it helps, never copy or commit it. To find where your output first departs from a reference trace or log use `%s firstdiff OURS REFERENCE [context]` (prints the first differing line and the lines before it). If this increment adds a ground-truth check that runs today (test ROM, reference compare), append a bullet `- **name**: `command`` (exit 0 = pass) to CHECKS.md. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. Claim nothing you did not run: for any behaviour you say works, paste the command and its real output into NOTES.md (the repo's evidence script if it has one). If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, selfExe(), tddNote()+lastFail)
 		role := roleOf(line)
 		if role != "" {
 			prompt = rolePrompt(role, repo, line, lastFail)
@@ -195,7 +197,10 @@ func main() {
 				markBlocked(planPath, idx)
 				gitCommit(repo, "openloop: blocked "+line)
 				lastFail = ""
-				if blockStreak++; blockStreak >= maxBlockStreak {
+				if blockStreak++; blockStreak == 2 {
+					greens = triageEvery // two blocked in a row: the lead re-plans before the next one
+				}
+				if blockStreak >= maxBlockStreak {
 					log.log("stuck: %d increments blocked in a row; stopping", blockStreak)
 					return
 				}
@@ -447,15 +452,17 @@ const stallLimit = 6 * time.Minute
 
 // capped roles never get the top-rung x3 time: research and the QA roles are short by design.
 func capped(name string) bool {
-	return name == "qa" || name == "review" || name == "split" || name == "triage" || strings.HasPrefix(name, "bootstrap ACCEPTANCE")
+	return name == "qa" || name == "review" || name == "split" || name == "lead" || strings.HasPrefix(name, "bootstrap ACCEPTANCE")
 }
 
 func timeoutFor(name string) time.Duration {
 	switch name {
 	case "bootstrap ACCEPTANCE.md":
 		return 8 * time.Minute
-	case "split", "triage":
-		return 8 * time.Minute // editing PLAN.md, not debugging: a longer one is a spiral
+	case "split":
+		return 8 * time.Minute
+	case "lead":
+		return 12 * time.Minute // editing PLAN.md, not debugging: a longer one is a spiral
 	case "increment", "tighten":
 		return incrementTimeout
 	case "review", "qa":
