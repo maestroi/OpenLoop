@@ -166,7 +166,7 @@ func analyze(repo, line string, log *logger) bool {
 		return false
 	}
 	h := gitHead(repo)
-	prompt := fmt.Sprintf("You are the senior investigator for a small model that keeps failing this increment in %s: %s\nRead NOTES.md (the failures and diagnoses so far), PLAN.md and TOOLS.md, then the relevant code and the failing test. Take your time. Do NOT change any source or test file. Work out exactly what change is needed and write it into HINTS.md as a section whose heading is the increment id (the part of the increment before its first space), containing: (1) the root cause with file:line; (2) the exact edit as a before/after code snippet or a diff of at most 40 lines; (3) the exact command that verifies it and what output to expect; (4) pitfalls and dead ends from NOTES.md that must be avoided. If you cannot pin down the exact edit, write the smallest experiment (a debug print or one extra test) and what to conclude from each result. Write findings into HINTS.md as soon as you have them and refine, rather than saving everything for the end. Then stop.", repo, line)
+	prompt := fmt.Sprintf("You are the senior investigator for a small model that keeps failing this increment in %s: %s\nRead NOTES.md (the failures and diagnoses so far; older history is in NOTES-archive.md), PLAN.md and TOOLS.md, then the relevant code and the failing test. Take your time. Do NOT change any source or test file. Work out exactly what change is needed and write it into HINTS.md as a section whose heading is the increment id (the part of the increment before its first space), containing: (1) the root cause with file:line; (2) the exact edit as a before/after code snippet or a diff of at most 40 lines; (3) the exact command that verifies it and what output to expect; (4) pitfalls and dead ends from NOTES.md that must be avoided. If you cannot pin down the exact edit, write the smallest experiment (a debug print or one extra test) and what to conclude from each result. Write findings into HINTS.md as soon as you have them and refine, rather than saving everything for the end. Then stop.", repo, line)
 	if !runSession(repo, "analyze", modelFor("analyze", 0), prompt, log) {
 		gitReset(repo, h)
 		log.log("analyze session failed; no hint")
@@ -234,8 +234,44 @@ func maybeCurate(repo string, seen *int64, log *logger) {
 		return
 	}
 	os.WriteFile(repo+"/LESSONS.md", []byte(redact(string(data))), 0644)
+	if n := archiveNotes(repo, keepNotes); n > 0 {
+		log.log("archived %d bytes of NOTES.md into NOTES-archive.md (its lessons are in LESSONS.md now)", n)
+	}
+	if fi, err := os.Stat(repo + "/NOTES.md"); err == nil {
+		*seen = fi.Size() // NOTES.md shrank: count the next growth from here
+	}
 	gitCommit(repo, "openloop: update playbook")
 	log.log("playbook updated (LESSONS.md, %d bytes)", len(data))
+}
+
+const notesHeader = "# Notes (older entries: NOTES-archive.md)\n\n"
+
+const keepNotes = 8000 // bytes of recent NOTES.md kept after curation (~2k tokens, the last few increments)
+
+// archiveNotes moves all but the last ~keep bytes of NOTES.md to the end of NOTES-archive.md, cutting at an entry ("## ")
+// so no entry is split. Every role reads NOTES.md; without this it grows forever. Returns the bytes moved.
+func archiveNotes(repo string, keep int) int {
+	data, err := os.ReadFile(repo + "/NOTES.md")
+	if err != nil || len(data) <= keep {
+		return 0
+	}
+	cut := strings.Index(string(data[len(data)-keep:]), "\n## ")
+	if cut < 0 {
+		return 0 // no entry boundary in the tail: one huge entry, leave it
+	}
+	cut += len(data) - keep + 1
+	f, err := os.OpenFile(repo+"/NOTES-archive.md", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		return 0
+	}
+	_, err = f.Write([]byte(strings.TrimPrefix(string(data[:cut]), notesHeader)))
+	if f.Close() != nil || err != nil {
+		return 0
+	}
+	if os.WriteFile(repo+"/NOTES.md", append([]byte(notesHeader), data[cut:]...), 0644) != nil {
+		return 0
+	}
+	return cut
 }
 
 // runMarker is a file in .git that exists while a loop runs on repo.
