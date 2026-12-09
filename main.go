@@ -66,6 +66,12 @@ func main() {
 		os.Exit(1)
 	}
 	fetchReferences(repo, log)
+	greens := triageEvery // the lead (checks, re-plan, DIRECTION.md) is the first job at startup, then every triageEvery greens
+	checkGreens := triageEvery
+	if maybeRegress(repo, planPath, &checkGreens, log) {
+		greens = triageEvery
+	}
+	maybeTriage(repo, &greens, log)
 	if l, _, _ := nextIncrement(planPath); l != "" {
 		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and NOTES.md (if present) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Conversely, if several unchecked increments only verify the same test or lock the same ratchet entry, keep just one of them (the last) and delete the others; never fold a verify step into a fix increment. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
 	}
@@ -80,8 +86,6 @@ func main() {
 	}
 	lastFail := ""
 	bad, idle, blockStreak := 0, 0, 0
-	greens := triageEvery // triage once at start, then every triageEvery greens
-	checkGreens := triageEvery
 	for {
 		applyInbox(repo, log)
 		if maybeRegress(repo, planPath, &checkGreens, log) {
