@@ -245,6 +245,20 @@ func maybeCurate(repo string, seen *int64, log *logger) {
 	log.log("playbook updated (LESSONS.md, %d bytes)", len(data))
 }
 
+// readRegular reads path only if it is a regular file, checked on the opened handle (no symlink, no swap between check and read).
+func readRegular(path string) ([]byte, bool) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return nil, false
+	}
+	data, err := io.ReadAll(f)
+	return data, err == nil
+}
+
 const notesHeader = "# Notes (older entries: NOTES-archive.md)\n\n"
 
 const keepNotes = 8000 // bytes of recent NOTES.md kept after curation (~2k tokens, the last few increments)
@@ -254,14 +268,8 @@ const keepNotes = 8000 // bytes of recent NOTES.md kept after curation (~2k toke
 func archiveNotes(repo string, keep int) int {
 	notes, arch := repo+"/NOTES.md", repo+"/NOTES-archive.md"
 	// sessions have a shell: either file could be a planted symlink, and appending through one writes outside the repo
-	if fi, err := os.Lstat(notes); err != nil || !fi.Mode().IsRegular() {
-		return 0
-	}
-	if fi, err := os.Lstat(arch); err == nil && !fi.Mode().IsRegular() {
-		return 0
-	}
-	data, err := os.ReadFile(notes)
-	if err != nil || len(data) <= keep {
+	data, ok := readRegular(notes)
+	if !ok || len(data) <= keep {
 		return 0
 	}
 	cut := strings.Index(string(data[len(data)-keep:]), "\n## ")
@@ -273,13 +281,21 @@ func archiveNotes(repo string, keep int) int {
 	if err != nil {
 		return 0
 	}
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() { // a FIFO or device would block or write elsewhere
+		f.Close()
+		return 0
+	}
 	_, err = f.Write([]byte(strings.TrimPrefix(string(data[:cut]), notesHeader)))
 	if f.Close() != nil || err != nil {
 		return 0
 	}
-	tmp := notes + ".tmp"
-	if os.WriteFile(tmp, append([]byte(notesHeader), data[cut:]...), 0644) != nil || os.Rename(tmp, notes) != nil {
-		os.Remove(tmp)
+	tmp, err := os.CreateTemp(repo, "NOTES.md.*.tmp") // O_EXCL: never follows a planted link
+	if err != nil {
+		return 0
+	}
+	_, err = tmp.Write(append([]byte(notesHeader), data[cut:]...))
+	if tmp.Close() != nil || err != nil || os.Chmod(tmp.Name(), 0644) != nil || os.Rename(tmp.Name(), notes) != nil {
+		os.Remove(tmp.Name())
 		return 0
 	}
 	return cut
