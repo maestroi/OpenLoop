@@ -290,6 +290,7 @@ section table{width:100%;border-collapse:collapse}section td,section th{text-ali
 .cl{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer;margin:.15rem 0;font-size:13px}.cl.open,.pane .md li.open{display:block;-webkit-line-clamp:unset}.pane .md li{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}.pane .md{overflow:visible}
 .ro-increment{color:#8fb0ee}.ro-review{color:#f0a35e}.ro-qa{color:#c08cf0}.ro-triage,.ro-lead{color:#5fd4b0}.ro-split{color:#6ccfd4}.ro-tighten{color:#6ccfd4}.ro-refine{color:#f08cc0}.ro-analyze{color:#e6c35c}.ro-curate{color:#a6c48a}.ro-bootstrap,.ro-research{color:#d4b48a}.ro-ux,.ro-devops,.ro-bug-hunt{color:#e08a8a}.log b[class^=ro-]{font-weight:700}.mdl{color:#6b7285}
 .hbtn{width:auto;padding:.35rem .8rem;font-size:13px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:.45rem;border:1.5px solid #5b6275;vertical-align:baseline}.dot.live{background:#4fd36b;border-color:#4fd36b;box-shadow:0 0 6px #4fd36b}
 .g{color:#7fe08f}.r{color:#f08a8a}.y{color:#e6c35c}.b{color:#8fb0ee}.c{color:#6ccfd4}
 form{max-width:320px;margin:20vh auto;background:#151820;border:1px solid #232734;border-radius:12px;padding:1.5rem}form h1{margin-top:0}
 input{width:100%;padding:.6rem;margin:.5rem 0 1rem;border-radius:8px;border:1px solid #2b3148;background:#0e1014;color:#fff}
@@ -301,7 +302,7 @@ var loginPage = template.Must(template.New("l").Parse(`<!doctype html><meta char
 <form method=post action=/login><h1>◯ openloop</h1>{{if .}}<div class=err>Wrong token.</div>{{end}}<input type=password name=token placeholder="Access token" autofocus><button>Sign in</button></form>`))
 
 var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>{{.V.Name}} · openloop</title><style>` + css + `</style>
-<header><h1>◯ openloop</h1><nav>{{range $i, $n := .Names}}<a href="/?r={{$i}}&tab={{$.Tab}}" class="{{if eq $i $.Sel}}on{{end}}">{{$n}}</a>{{end}}</nav>{{if .HasCtl}}<a href=/projects>Projects</a>{{end}}{{if .Auth}}<a href=/logout>Sign out</a>{{end}}</header>
+<header><h1>◯ openloop</h1><nav>{{range $i, $n := .Names}}<a href="/?r={{$i}}&tab={{$.Tab}}" class="{{if eq $i $.Sel}}on{{end}}"><i class="dot{{if index $.Run $i}} live{{end}}" title="{{if index $.Run $i}}running{{else}}stopped{{end}}"></i>{{$n}}</a>{{end}}</nav>{{if .HasCtl}}<a href=/projects>Projects</a>{{end}}{{if .Auth}}<a href=/logout>Sign out</a>{{end}}</header>
 <main>{{with .V}}
 <div style="display:flex;align-items:center;gap:.8rem;margin-bottom:1rem"><h1 style="margin:0">{{.Name}}</h1><span class="pill {{if .PID}}ok{{else}}off{{end}}">{{if .PID}}running · pid {{.PID}}{{else}}not running{{end}}</span><span class=dim>{{.Branch}} · run since {{.Since}}</span>{{if $.Admin}}<span style="margin-left:auto;display:flex;gap:.4rem">{{if .PID}}<button class=hbtn onclick="if(confirm('Stop {{.Name}}? An unfinished attempt is discarded.'))act('{{.Name}}','stop')" style="background:#8a3b3b">■ Stop</button><button class=hbtn onclick="if(confirm('Restart {{.Name}}? An unfinished attempt is discarded.'))act('{{.Name}}','restart')">↻ Restart</button>{{else}}<button class=hbtn onclick="act('{{.Name}}','start')" style="background:#2f6a3a">▶ Start</button>{{end}}</span>{{end}}</div>
 <div class=tabs><a href="/?r={{$.Sel}}" class="{{if ne $.Tab "files"}}on{{end}}">Overview</a><a href="/?r={{$.Sel}}&tab=files" class="{{if eq $.Tab "files"}}on{{end}}">Files</a></div>
@@ -549,12 +550,14 @@ func newHandler(cfg webCfg) http.Handler {
 			sel = 0
 		}
 		names := make([]string, len(ps))
+		run := make([]bool, len(ps))
 		for i, p := range ps {
-			names[i] = p.Name
+			names[i], run[i] = p.Name, loopPID(p.Repo) > 0
 		}
 		data := struct {
 			V        repoView
 			Names    []string
+			Run      []bool
 			Sel      int
 			Auth     bool
 			HasCtl   bool
@@ -565,7 +568,7 @@ func newHandler(cfg webCfg) http.Handler {
 			Content  []logLine
 			Markdown template.HTML
 			Admin    bool
-		}{V: viewOf(ps[sel].Repo), Names: names, Sel: sel, Auth: cfg.Token != "" || cfg.AdminToken != "", HasCtl: cfg.Ctl != nil, Admin: cfg.Ctl != nil && role(r) == roleAdmin}
+		}{V: viewOf(ps[sel].Repo), Names: names, Run: run, Sel: sel, Auth: cfg.Token != "" || cfg.AdminToken != "", HasCtl: cfg.Ctl != nil, Admin: cfg.Ctl != nil && role(r) == roleAdmin}
 		data.V.Name = ps[sel].Name
 		if r.URL.Query().Get("tab") == "files" {
 			var f fileEntry
