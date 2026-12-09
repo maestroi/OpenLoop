@@ -201,7 +201,7 @@ func hintFilesOnly(files []string) bool { return onlyTouches(files, "HINTS.md", 
 
 const (
 	curateAfter    = 2000 // bytes NOTES.md must grow before the playbook is re-curated
-	maxLessonBytes = 6000 // the playbook is read by every session, so it stays small
+	maxLessonBytes = 12000 // read by every session (~3k tokens); the curator is told this limit so it compresses instead of overflowing
 )
 
 // maybeCurate distills NOTES.md into LESSONS.md (a short, repo-specific playbook every increment reads) once NOTES.md has grown.
@@ -216,7 +216,7 @@ func maybeCurate(repo string, seen *int64, log *logger) {
 	}
 	*seen = fi.Size()
 	h := gitHead(repo)
-	prompt := fmt.Sprintf("Maintain the playbook for the small model that works on %s. Read NOTES.md (failures, diagnoses, dead ends) and the existing LESSONS.md if present. Rewrite LESSONS.md as a short playbook of at most 40 lines: where things live (files, functions), commands that work, conventions, and mistakes or dead ends to avoid. Merge duplicates, delete lessons that later notes contradict or that no longer apply, keep every line concrete (file names, exact commands), and leave out per-increment history, which stays in NOTES.md. Do not touch any other file. Then stop.", repo)
+	prompt := fmt.Sprintf("Maintain the playbook for the small model that works on %s. Read NOTES.md (failures, diagnoses, dead ends) and the existing LESSONS.md if present. Rewrite LESSONS.md as a short playbook of at most 60 lines and strictly under %d bytes (check with wc -c; if over, compress or drop the least useful lines): where things live (files, functions), commands that work, conventions, and mistakes or dead ends to avoid. Merge duplicates, delete lessons that later notes contradict or that no longer apply, keep every line concrete (file names, exact commands), and leave out per-increment history, which stays in NOTES.md. Do not touch any other file. Then stop.", repo, maxLessonBytes)
 	if !runSession(repo, "curate", modelFor("curate", 0), prompt, log) {
 		gitReset(repo, h)
 		log.log("curate session failed; keeping the old playbook")
