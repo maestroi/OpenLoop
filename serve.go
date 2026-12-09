@@ -5,12 +5,14 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"html"
 	"html/template"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -75,7 +77,26 @@ func loopPID(repo string) int {
 	return 0
 }
 
-type logLine struct{ Class, Text string }
+type logLine struct {
+	Class, Text string
+	HTML        template.HTML
+}
+
+var logRoleRe = regexp.MustCompile(`^(\[[^\]]+\] )(increment|review|qa|triage|split|tighten|refine|analyze|curate|bug-hunt|bootstrap[^ :\[]*|ux|devops|research)( \[[^\]]*\])?`)
+
+// newLogLine colours the role word of a log line (and dims the model bracket after it) so it is clear which role is doing what.
+func newLogLine(class, text string) logLine {
+	esc := html.EscapeString(text)
+	if m := logRoleRe.FindStringSubmatch(esc); m != nil {
+		cls := "ro-" + m[2]
+		if strings.HasPrefix(m[2], "bootstrap") {
+			cls = "ro-bootstrap"
+		}
+		esc = m[1] + `<b class="` + cls + `">` + m[2] + `</b>` + `<span class=mdl>` + m[3] + `</span>` + esc[len(m[0]):]
+	}
+	return logLine{class, text, template.HTML(esc)} // ponytail: esc is html-escaped; only fixed tags are added
+}
+
 type fileEntry struct {
 	Key, Name string
 	Size      int64
@@ -119,7 +140,7 @@ func loadFile(repo, key string) (files []fileEntry, sel fileEntry, lines []logLi
 		case sel.Key == "log" || sel.Key == "notes":
 			c = lineClass(l)
 		}
-		lines = append(lines, logLine{c, l})
+		lines = append(lines, newLogLine(c, l))
 	}
 	return
 }
@@ -196,7 +217,7 @@ func viewOf(repo string) repoView {
 	lines := strings.Split(strings.TrimSpace(string(logB)), "\n")
 	v.Sessions = sessionStats(lines)
 	for _, l := range lines[max(0, len(lines)-200):] {
-		v.Log = append(v.Log, logLine{lineClass(l), l})
+		v.Log = append(v.Log, newLogLine(lineClass(l), l))
 	}
 	for _, l := range lines {
 		if i := strings.Index(l, "ladder: "); i >= 0 && strings.Contains(l, "OPENLOOP") {
@@ -264,6 +285,7 @@ section table{width:100%;border-collapse:collapse}section td,section th{text-ali
 .side{min-width:0}.stabs{display:flex;gap:.2rem;flex-wrap:wrap;margin-bottom:.5rem}.stabs button{width:auto;padding:.3rem .7rem;background:#151820;color:#9aa3b5;border:1px solid #232734;font-weight:500}.stabs button.on{background:#232a3b;color:#fff;border-color:#3b66d4}
 .panes{max-height:calc(100vh - 17rem);min-height:24rem;overflow:auto}.pane{display:none}.pane.on{display:block}.pane section{margin-top:0}
 .cl{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer;margin:.15rem 0;font-size:13px}.cl.open,.pane .md li.open{display:block;-webkit-line-clamp:unset}.pane .md li{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}.pane .md{overflow:visible}
+.ro-increment{color:#8fb0ee}.ro-review{color:#f0a35e}.ro-qa{color:#c08cf0}.ro-triage{color:#5fd4b0}.ro-split{color:#6ccfd4}.ro-tighten{color:#6ccfd4}.ro-refine{color:#f08cc0}.ro-analyze{color:#e6c35c}.ro-curate{color:#a6c48a}.ro-bootstrap,.ro-research{color:#d4b48a}.ro-ux,.ro-devops,.ro-bug-hunt{color:#e08a8a}.log b[class^=ro-]{font-weight:700}.mdl{color:#6b7285}
 .g{color:#7fe08f}.r{color:#f08a8a}.y{color:#e6c35c}.b{color:#8fb0ee}.c{color:#6ccfd4}
 form{max-width:320px;margin:20vh auto;background:#151820;border:1px solid #232734;border-radius:12px;padding:1.5rem}form h1{margin-top:0}
 input{width:100%;padding:.6rem;margin:.5rem 0 1rem;border-radius:8px;border:1px solid #2b3148;background:#0e1014;color:#fff}
@@ -280,7 +302,7 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 <div style="display:flex;align-items:center;gap:.8rem;margin-bottom:1rem"><h1 style="margin:0">{{.Name}}</h1><span class="pill {{if .PID}}ok{{else}}off{{end}}">{{if .PID}}running · pid {{.PID}}{{else}}not running{{end}}</span><span class=dim>{{.Branch}} · run since {{.Since}}</span></div>
 <div class=tabs><a href="/?r={{$.Sel}}" class="{{if ne $.Tab "files"}}on{{end}}">Overview</a><a href="/?r={{$.Sel}}&tab=files" class="{{if eq $.Tab "files"}}on{{end}}">Files</a></div>
 {{if eq $.Tab "files"}}<div class=fgrid><nav class=flist>{{range $.Files}}<a href="/?r={{$.Sel}}&tab=files&f={{.Key}}" class="{{if eq .Key $.FileKey}}on{{end}}">{{.Name}}<small>{{.Size}}</small></a>{{end}}</nav>
-<section><h2>{{$.FileName}}</h2>{{if $.Markdown}}<div class=md {{if eq $.FileKey "notes"}}data-bottom{{end}}>{{$.Markdown}}</div>{{else}}<div class="log files" {{if or (eq $.FileKey "log") (eq $.FileKey "notes")}}data-bottom{{end}}>{{range $.Content}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div>{{end}}</section></div>
+<section><h2>{{$.FileName}}</h2>{{if $.Markdown}}<div class=md {{if eq $.FileKey "notes"}}data-bottom{{end}}>{{$.Markdown}}</div>{{else}}<div class="log files" {{if or (eq $.FileKey "log") (eq $.FileKey "notes")}}data-bottom{{end}}>{{range $.Content}}<div class="{{.Class}}">{{.HTML}}</div>{{end}}</div>{{end}}</section></div>
 {{else}}<div class=cards><div class=card><b>{{.Green}}</b><span>green</span></div><div class=card><b>{{if .PerHour}}{{.PerHour}}{{else}}–{{end}}</b><span>green / hour</span></div><div class=card><b>{{.Failed}}</b><span>failed attempts</span></div><div class=card><b>{{.Splits}}</b><span>splits</span></div><div class=card><b>{{.Blocked}}</b><span>blocked (run)</span></div><div class=card><b>{{.Aborts}}</b><span>aborts</span></div><div class=card><b>{{.Compactions}}</b><span>compactions</span></div><div class=card><b>{{.Pct}}%</b><span>plan done</span></div></div>{{if .Timing}}<div class=dim style="margin:-.6rem 0 1rem;font-size:12px">{{.Timing}}</div>{{end}}
 <div class=strip>
 {{if or .Current .Live}}<div class=now style="padding:.5rem .8rem;margin-bottom:.8rem{{if .Live}};background:#13203a{{end}}">{{if .Current}}<div style="font-size:13px"><small>Working on</small> {{.Current}}</div>{{end}}{{if .Live}}<div class=dim style="font-size:12px;margin-top:.2rem"><span style="color:#7fe08f">● {{.Live.Role}}</span> · {{.Live.Model}} · {{.Live.Elapsed}} · {{.Live.Steps}} steps · {{.Live.Tools}} tools · ctx {{.Live.Ctx}}</div><details style="margin-top:.2rem"><summary class=dim style="font-size:12px;cursor:pointer">recent calls</summary><pre class=dim>{{range .Live.Calls}}{{.}}
@@ -303,7 +325,7 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 <div class=pane data-p=commits><section><h2>Recent commits</h2>{{range .Commits}}<div><span class=hash>{{.Hash}}</span> {{.Subject}} <span class=dim>· {{.When}}</span></div>{{end}}</section></div>
 <div class=pane data-p=project><section><h2>Project</h2><div class=dim>{{.Path}}</div>{{if .Endpoints}}<div style="margin:.3rem 0">{{range .Endpoints}}<span class="pill {{if .Up}}ok{{else}}off{{end}}">{{.Name}} {{if .Up}}up{{else}}down{{end}}</span> {{end}}</div>{{end}}<div class=dim>openloop {{.Rev}}</div>{{if $.Admin}}<div style="margin-top:.5rem"><button class="btn stop" style="width:auto" onclick="if(confirm('Restart discards the unfinished attempt. Continue?'))act('{{.Name}}','restart')">Restart loop</button></div>{{end}}{{if .Ladder}}<div class=dim>models: {{.Ladder}}</div>{{end}}<h2 style="margin-top:1rem">Goal</h2><pre class=goal>{{.Goal}}</pre></section></div>
 </div>
-</div><section><h2>Log</h2><div class=log>{{range .Log}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div></section></div>{{end}}{{end}}</main>
+</div><section><h2>Log</h2><div class=log>{{range .Log}}<div class="{{.Class}}">{{.HTML}}</div>{{end}}</div></section></div>{{end}}{{end}}</main>
 <script>setInterval(function(){var a=document.activeElement,t=document.getElementById('itx');if(location.search.indexOf('tab=files')<0&&!(a&&(a.tagName=='TEXTAREA'||a.tagName=='INPUT'))&&!(t&&t.value))location.reload()},15000)
 async function post(p,b){var r=await fetch(p,{method:'POST',headers:{'Content-Type':'application/json','X-OpenLoop':'1'},body:JSON.stringify(b||{})});try{return await r.json()}catch(e){return {}}}
 async function act(n,a){var j=await post('/api/projects/'+n+'/'+a);alert(j.error||j.message||'ok');location.reload()}
