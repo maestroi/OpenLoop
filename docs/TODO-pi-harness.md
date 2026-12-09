@@ -21,3 +21,22 @@ current CLI, output format and provider support before estimating.
 4. Compare the numbers the driver already logs. Switch only if Pi is clearly better.
 
 Do not swap mid-run: it would muddy the comparison.
+
+## Longer term: our own harness instead of wrapping one
+Wrapping opencode is somewhat wasteful (its prompt/tools cost context; we parse its output for stats). Owning the inner
+harness would let us get more out of small local models. Rough size: 1.5-3k lines of Go.
+
+Parts: OpenAI-compatible client (streaming, tool calls, usage), agent loop, tools (read, write, forgiving edit, bash with
+timeout + process-group kill, grep/glob, web fetch with the host allow-list), short small-model system prompt, simple
+output truncation first (compaction later), per-role tool/path limits.
+
+Gains: role limits enforced at the tool level (reviewer read-only, lead only steering files) instead of reset-after-the-fact;
+exact stats straight from the API; real stall detection from the token stream; deterministic context (DIRECTION/LESSONS
+injected by us); smaller prompts; one binary.
+
+Hard parts: malformed tool calls from local models (repair + retry, llama.cpp chat template / --jinja), the edit tool's
+forgiveness (whitespace, uniqueness), compaction for long sessions, ongoing maintenance of model quirks.
+
+Path: runner interface -> minimal own runner (client, loop, read/write/edit/bash) behind it -> run CHIP-8 with the same
+model -> add role limits and exact stats -> compare against opencode (and Pi) on the logged numbers.
+Baseline for the comparison: qwenchip-8 run 2 on opencode (see INTERVENTIONS.md in that project).
