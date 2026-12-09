@@ -169,7 +169,12 @@ func download(u, dest string) error {
 		}
 		return nil
 	}}
-	resp, err := c.Get(u)
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "openloop-reference-fetch") // some hosts (Wikipedia) answer 403 to an empty User-Agent
+	resp, err := c.Do(req)
 	if err != nil {
 		return err
 	}
