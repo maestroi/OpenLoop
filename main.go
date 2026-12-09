@@ -38,6 +38,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "firstdiff" {
 		runFirstDiff(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "png" {
+		runPNG(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "score" {
 		runScore(os.Args[2:])
 	}
