@@ -185,7 +185,7 @@ type repoView struct {
 
 func lineClass(l string) string {
 	switch {
-	case strings.Contains(l, "] green:"):
+	case strings.Contains(l, "] green:"), strings.Contains(l, "] tdd: red on old source as required"): // the gate passing quotes cargo's "failed"
 		return "g"
 	case strings.Contains(l, "ERROR") || strings.Contains(l, "ABORT") || strings.Contains(l, "] blocked:") || strings.Contains(l, "failed"):
 		return "r"
