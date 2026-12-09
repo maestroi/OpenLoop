@@ -85,6 +85,7 @@ func runFirstDiff(args []string) {
 	if !strings.HasPrefix(out, "identical") {
 		os.Exit(1)
 	}
+	os.Exit(0)
 }
 
 // ---- references ----
