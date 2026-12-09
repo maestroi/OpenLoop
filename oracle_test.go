@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/tls"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,5 +92,16 @@ func TestMaybeRegressFindsCulprit(t *testing.T) {
 	plan, _ := os.ReadFile(d + "/PLAN.md")
 	if !strings.HasPrefix(string(plan), "- [ ] regression [works]") || !strings.Contains(string(plan), `"breaks it"`) {
 		t.Fatal(string(plan))
+	}
+}
+
+func TestDownloadRefusesRedirectToDisallowedHost(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://169.254.169.254/x", http.StatusFound)
+	}))
+	defer srv.Close()
+	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	if err := download(srv.URL, filepath.Join(t.TempDir(), "f")); err == nil || !strings.Contains(err.Error(), "disallowed host") {
+		t.Fatalf("got %v", err)
 	}
 }

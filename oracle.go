@@ -98,7 +98,7 @@ const (
 func refDir(repo string) string { return filepath.Join(repo, ".git", "openloop-ref") } // inside the repo dir so models can read it; never committed
 
 func refHostOK(host string) bool {
-	hosts := "raw.githubusercontent.com,github.com,gbdev.io,www.nesdev.org,nesdev.org,problemkaputt.de,www.copetti.org,en.wikipedia.org"
+	hosts := "raw.githubusercontent.com,github.com,codeload.github.com,objects.githubusercontent.com,gbdev.io,www.nesdev.org,nesdev.org,problemkaputt.de,www.copetti.org,en.wikipedia.org"
 	if e := os.Getenv("OPENLOOP_REF_HOSTS"); e != "" {
 		hosts += "," + e
 	}
@@ -156,7 +156,15 @@ func fetchReferences(repo string, log *logger) {
 }
 
 func download(u, dest string) error {
-	c := &http.Client{Timeout: 10 * time.Minute}
+	c := &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return fmt.Errorf("too many redirects")
+		}
+		if req.URL.Scheme != "https" || !refHostOK(req.URL.Hostname()) { // every hop obeys the allow-list, so an allowed host cannot bounce us to an internal address
+			return fmt.Errorf("redirect to disallowed host %q", req.URL.Host)
+		}
+		return nil
+	}}
 	resp, err := c.Get(u)
 	if err != nil {
 		return err
