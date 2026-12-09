@@ -42,10 +42,15 @@ func TestFirstBad(t *testing.T) {
 
 func TestReadChecksAndQueue(t *testing.T) {
 	d := t.TempDir()
-	os.WriteFile(d+"/CHECKS.txt", []byte("# c\nfoo | echo hi\nbad line\n | x\nbar|exit 1\n"), 0644)
+	os.WriteFile(d+"/CHECKS.md", []byte("# Checks\nprose line\n- **foo**: `echo hi` shows hi\n- bad line\n- **baz** - `a | b`\n"), 0644)
 	cs := readChecks(d)
-	if len(cs) != 2 || cs[0].Name != "foo" || cs[0].Cmd != "echo hi" || cs[1].Cmd != "exit 1" {
+	if len(cs) != 2 || cs[0].Name != "foo" || cs[0].Cmd != "echo hi" || cs[1].Name != "baz" || cs[1].Cmd != "a | b" {
 		t.Fatalf("%+v", cs)
+	}
+	os.Remove(d + "/CHECKS.md")
+	os.WriteFile(d+"/CHECKS.txt", []byte("# c\nbar|exit 1\n"), 0644)
+	if cs = readChecks(d); len(cs) != 1 || cs[0].Name != "bar" || cs[0].Cmd != "exit 1" {
+		t.Fatalf("old format: %+v", cs)
 	}
 	p := d + "/PLAN.md"
 	os.WriteFile(p, []byte("- [x] done\n- [ ] first\n- [ ] second\n"), 0644)
@@ -74,7 +79,7 @@ func TestMaybeRegressFindsCulprit(t *testing.T) {
 		}
 	}
 	sh("init", "-q")
-	os.WriteFile(d+"/CHECKS.txt", []byte("works | grep -qx ok state.txt\n"), 0644)
+	os.WriteFile(d+"/CHECKS.md", []byte("- **works**: `grep -qx ok state.txt`\n"), 0644)
 	os.WriteFile(d+"/PLAN.md", []byte("- [ ] next\n"), 0644)
 	os.WriteFile(d+"/state.txt", []byte("ok\n"), 0644)
 	sh("add", "-A")
@@ -103,5 +108,18 @@ func TestDownloadRefusesRedirectToDisallowedHost(t *testing.T) {
 	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	if err := download(srv.URL, filepath.Join(t.TempDir(), "f")); err == nil || !strings.Contains(err.Error(), "disallowed host") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRefLineParsing(t *testing.T) {
+	l := "- https://raw.githubusercontent.com/o/r/master/a.zip `a.zip` known-good traces"
+	if u := refURLRe.FindString(l); u != "https://raw.githubusercontent.com/o/r/master/a.zip" {
+		t.Fatal(u)
+	}
+	if m := refNameRe.FindStringSubmatch(strings.Replace(l, refURLRe.FindString(l), "", 1)); m == nil || m[1] != "a.zip" {
+		t.Fatal(m)
+	}
+	if u := refURLRe.FindString("- [Pan Docs](https://gbdev.io/pandocs/) the spec"); u != "https://gbdev.io/pandocs/" {
+		t.Fatal(u)
 	}
 }

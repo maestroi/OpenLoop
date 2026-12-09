@@ -84,7 +84,7 @@ type fileEntry struct {
 // viewable lists the only files the Files tab can show (a fixed set; nothing the client sends picks a path).
 func viewable(repo string) []struct{ Key, Name string } {
 	return []struct{ Key, Name string }{{"goal", findGoal(repo)}, {"accept", "ACCEPTANCE.md"}, {"plan", "PLAN.md"}, {"notes", "NOTES.md"}, {"lessons", "LESSONS.md"},
-		{"hints", "HINTS.md"}, {"tools", "TOOLS.md"}, {"log", "openloop.log"}}
+		{"hints", "HINTS.md"}, {"tools", "TOOLS.md"}, {"checks", "CHECKS.md"}, {"refs", "REFERENCES.md"}, {"log", "openloop.log"}}
 }
 
 // loadFile returns the files that exist and the lines of the selected one (default: plan, else the first that exists),

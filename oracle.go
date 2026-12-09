@@ -2,8 +2,8 @@ package main
 
 // Generic "ground truth" helpers, independent of what the project builds (NES, Game Boy, CHIP-8, anything with a reference):
 //   - firstdiff: first differing line of two text files (a trace, a log) with context.
-//   - REFERENCES.txt: https URLs of specs/test data/known-good traces, downloaded by the driver (the models have no web access).
-//   - CHECKS.txt: `name | command` ground-truth checks; a check that passed once and fails later is bisected to the commit that
+//   - REFERENCES.md: https URLs of specs/test data/known-good traces, downloaded by the driver (the models have no web access).
+//   - CHECKS.md: `- **name**: `command`` ground-truth checks; a check that passed once and fails later is bisected to the commit that
 //     broke it and queued in PLAN.md as a regression increment.
 
 import (
@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"syscall"
@@ -110,28 +111,31 @@ func refHostOK(host string) bool {
 	return false
 }
 
-// fetchReferences downloads the URLs listed in REFERENCES.txt (`url [filename]`, https and allow-listed hosts only) into refDir
+// fetchReferences downloads the URLs listed in REFERENCES.md (bullets with a URL, optional `file name`; https and allow-listed hosts only) into refDir
 // and writes INDEX.md there. Already-downloaded files are kept. Failures are logged and skipped.
 func fetchReferences(repo string, log *logger) {
-	data, err := os.ReadFile(repo + "/REFERENCES.txt")
-	if err != nil {
+	data := readFirst(repo, "REFERENCES.md", "REFERENCES.txt")
+	if data == "" {
 		return
 	}
 	dir := refDir(repo)
 	os.MkdirAll(dir, 0755)
-	for _, l := range strings.Split(string(data), "\n") {
-		f := strings.Fields(l)
-		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+	for _, l := range strings.Split(data, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "#") {
 			continue
 		}
-		u, err := url.Parse(f[0])
+		raw := refURLRe.FindString(l)
+		if raw == "" {
+			continue
+		}
+		u, err := url.Parse(raw)
 		if err != nil || u.Scheme != "https" || !refHostOK(u.Hostname()) {
-			log.log("references: skipped %q (https and an allowed host only; add hosts with OPENLOOP_REF_HOSTS)", tail(f[0], 80))
+			log.log("references: skipped %q (https and an allowed host only; add hosts with OPENLOOP_REF_HOSTS)", tail(raw, 80))
 			continue
 		}
 		name := filepath.Base(u.Path)
-		if len(f) > 1 {
-			name = filepath.Base(f[1])
+		if m := refNameRe.FindStringSubmatch(strings.Replace(l, raw, "", 1)); m != nil { // optional `file name` after the URL
+			name = filepath.Base(m[1])
 		}
 		if name == "." || name == "/" || name == "" {
 			continue
@@ -253,19 +257,35 @@ func humanSize(n int64) string {
 
 type check struct{ Name, Cmd string }
 
-func readChecks(repo string) []check {
-	data, err := os.ReadFile(repo + "/CHECKS.txt")
-	if err != nil {
-		return nil
+var (
+	mdCheckRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s*[:|\\-]*\\s*`([^`]+)`")
+	bulletRe  = regexp.MustCompile(`^[-*]\s+`)
+	refURLRe  = regexp.MustCompile("https?://[^\\s)>\\]`]+")
+	refNameRe = regexp.MustCompile("`([^`]+)`")
+)
+
+// readFirst returns the content of the first existing file (CHECKS.md before the older CHECKS.txt).
+func readFirst(repo string, names ...string) string {
+	for _, n := range names {
+		if d, err := os.ReadFile(repo + "/" + n); err == nil {
+			return string(d)
+		}
 	}
+	return ""
+}
+
+// readChecks parses CHECKS.md: `- **name**: `command“ bullets (or the older `name | command` lines). Headings and prose are ignored.
+func readChecks(repo string) []check {
 	var out []check
-	for _, l := range strings.Split(string(data), "\n") {
-		l = strings.TrimSpace(l)
+	for _, l := range strings.Split(readFirst(repo, "CHECKS.md", "CHECKS.txt"), "\n") {
+		l = bulletRe.ReplaceAllString(strings.TrimSpace(l), "")
 		if l == "" || strings.HasPrefix(l, "#") {
 			continue
 		}
-		if name, cmd, ok := strings.Cut(l, "|"); ok && strings.TrimSpace(name) != "" && strings.TrimSpace(cmd) != "" {
-			out = append(out, check{strings.TrimSpace(name), strings.TrimSpace(cmd)})
+		if m := mdCheckRe.FindStringSubmatch(l); m != nil {
+			out = append(out, check{strings.TrimSpace(m[1]), strings.TrimSpace(m[2])})
+		} else if name, cmd, ok := strings.Cut(l, "|"); ok && strings.TrimSpace(name) != "" && strings.TrimSpace(cmd) != "" {
+			out = append(out, check{strings.Trim(strings.TrimSpace(name), "*`"), strings.Trim(strings.TrimSpace(cmd), "`")})
 		}
 	}
 	return out
@@ -368,7 +388,7 @@ func queueRegression(planPath, name, line string) bool {
 	return os.WriteFile(planPath, []byte(strings.Join(lines, "\n")), 0644) == nil
 }
 
-// maybeRegress runs CHECKS.txt every triageEvery greens (and once at start). A check that passed at some commit and fails
+// maybeRegress runs CHECKS.md every triageEvery greens (and once at start). A check that passed at some commit and fails
 // now is bisected to the commit that broke it and queued as a regression increment. It never reverts anything.
 func maybeRegress(repo, planPath string, greens *int, log *logger) {
 	if os.Getenv("OPENLOOP_CHECKS") == "off" || *greens < triageEvery {
