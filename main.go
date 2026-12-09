@@ -34,6 +34,9 @@ func main() {
 		fmt.Println(version)
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "firstdiff" {
+		runFirstDiff(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
 		runServe(os.Args[2:])
 	}
@@ -62,6 +65,7 @@ func main() {
 	if !preflight(repo, log) {
 		os.Exit(1)
 	}
+	fetchReferences(repo, log)
 	if l, _, _ := nextIncrement(planPath); l != "" {
 		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and NOTES.md (if present) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Conversely, if several unchecked increments only verify the same test or lock the same ratchet entry, keep just one of them (the last) and delete the others; never fold a verify step into a fix increment. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
 	}
@@ -77,8 +81,10 @@ func main() {
 	lastFail := ""
 	bad, idle, blockStreak := 0, 0, 0
 	greens := triageEvery // triage once at start, then every triageEvery greens
+	checkGreens := triageEvery
 	for {
 		applyInbox(repo, log)
+		maybeRegress(repo, planPath, &checkGreens, log)
 		maybeTriage(repo, &greens, log)
 		maybeCurate(repo, &notesSeen, log)
 		line, idx, err := nextIncrement(planPath)
@@ -130,7 +136,7 @@ func main() {
 		log.log("increment: %s", line)
 		curIncrement = line
 		headBefore := gitHead(repo)
-		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read LESSONS.md (the playbook, if present), TOOLS.md and HINTS.md (if present; follow its section for this increment) and run ./verify.sh. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. Claim nothing you did not run: for any behaviour you say works, paste the command and its real output into NOTES.md (the repo's evidence script if it has one). If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, tddNote()+lastFail)
+		prompt := fmt.Sprintf("Read PLAN.md in %s and the last 30 lines of NOTES.md (if present). Do the first unchecked increment: %s. Read LESSONS.md (the playbook, if present), TOOLS.md and HINTS.md (if present; follow its section for this increment) and run ./verify.sh. Reference material (specs, opcode tables, known-good traces) the loop downloaded is listed in .git/openloop-ref/INDEX.md (if present): read it when it helps, never copy or commit it. To find where your output first departs from a reference trace or log use `%s firstdiff OURS REFERENCE [context]` (prints the first differing line and the lines before it). If this increment adds a ground-truth check that runs today (test ROM, reference compare), append `name | command` (exit 0 = pass) to CHECKS.txt. Commit if green, mark it done in PLAN.md, append 1-3 lines to NOTES.md (what you learned, dead ends), then stop. Never edit verify.sh. Claim nothing you did not run: for any behaviour you say works, paste the command and its real output into NOTES.md (the repo's evidence script if it has one). If tests fail, stop and report. Make small targeted edits; never rewrite or re-output a whole file or a large block, and keep every response short. Keep your context small: read only the files and line ranges you need (grep first, never cat big files), and pipe test/build output through `tail -40` or a filter for the failing lines.%s", repo, line, selfExe(), tddNote()+lastFail)
 		role := roleOf(line)
 		if role != "" {
 			prompt = rolePrompt(role, repo, line, lastFail)
@@ -199,6 +205,7 @@ func main() {
 		log.log("green: %s", line)
 		lastFail, idle, blockStreak = "", 0, 0
 		greens++
+		checkGreens++
 		markDone(planPath, idx)
 		gitCommit(repo, "openloop: "+line) // no-op if the session already committed everything
 	}
@@ -650,4 +657,12 @@ func markDone(path string, idx int) {
 	}
 	lines[idx] = strings.Replace(lines[idx], "- [ ]", "- [x]", 1)
 	os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0644)
+}
+
+// selfExe is this binary's path, for prompts that tell a session to call `<exe> firstdiff`.
+func selfExe() string {
+	if p, err := os.Executable(); err == nil {
+		return p
+	}
+	return "openloop"
 }

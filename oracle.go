@@ -1,0 +1,402 @@
+package main
+
+// Generic "ground truth" helpers, independent of what the project builds (NES, Game Boy, CHIP-8, anything with a reference):
+//   - firstdiff: first differing line of two text files (a trace, a log) with context.
+//   - REFERENCES.txt: https URLs of specs/test data/known-good traces, downloaded by the driver (the models have no web access).
+//   - CHECKS.txt: `name | command` ground-truth checks; a check that passed once and fails later is bisected to the commit that
+//     broke it and queued in PLAN.md as a regression increment.
+
+import (
+	"archive/zip"
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// firstDiff compares two files line by line and reports the first difference with `ctx` identical lines before it.
+func firstDiff(pa, pb string, ctx int) (string, error) {
+	fa, err := os.Open(pa)
+	if err != nil {
+		return "", err
+	}
+	defer fa.Close()
+	fb, err := os.Open(pb)
+	if err != nil {
+		return "", err
+	}
+	defer fb.Close()
+	sa, sb := bufio.NewScanner(fa), bufio.NewScanner(fb)
+	sa.Buffer(make([]byte, 1<<20), 16<<20)
+	sb.Buffer(make([]byte, 1<<20), 16<<20)
+	var prev []string
+	for n := 1; ; n++ {
+		okA, okB := sa.Scan(), sb.Scan()
+		if !okA && !okB {
+			return fmt.Sprintf("identical (%d lines)", n-1), nil
+		}
+		la, lb := "<end of file>", "<end of file>"
+		if okA {
+			la = sa.Text()
+		}
+		if okB {
+			lb = sb.Text()
+		}
+		if la != lb {
+			var b strings.Builder
+			fmt.Fprintf(&b, "first difference at line %d\n  A: %s\n  B: %s\n", n, la, lb)
+			if len(prev) > 0 {
+				fmt.Fprintf(&b, "the %d identical lines before it:\n", len(prev))
+				for _, p := range prev {
+					b.WriteString("  " + p + "\n")
+				}
+			}
+			return b.String(), nil
+		}
+		if prev = append(prev, la); len(prev) > ctx {
+			prev = prev[1:]
+		}
+	}
+}
+
+func runFirstDiff(args []string) {
+	ctx := 5
+	if len(args) == 3 {
+		fmt.Sscan(args[2], &ctx)
+	} else if len(args) != 2 {
+		fmt.Fprintln(os.Stderr, "usage: openloop firstdiff A B [context-lines]")
+		os.Exit(2)
+	}
+	out, err := firstDiff(args[0], args[1], ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	fmt.Print(out)
+	if !strings.HasPrefix(out, "identical") {
+		os.Exit(1)
+	}
+}
+
+// ---- references ----
+
+const (
+	maxRefBytes = 200 << 20
+	maxRefTotal = 2 << 30
+)
+
+func refDir(repo string) string { return filepath.Join(repo, ".git", "openloop-ref") } // inside the repo dir so models can read it; never committed
+
+func refHostOK(host string) bool {
+	hosts := "raw.githubusercontent.com,github.com,gbdev.io,www.nesdev.org,nesdev.org,problemkaputt.de,www.copetti.org,en.wikipedia.org"
+	if e := os.Getenv("OPENLOOP_REF_HOSTS"); e != "" {
+		hosts += "," + e
+	}
+	for _, h := range strings.Split(hosts, ",") {
+		if strings.EqualFold(strings.TrimSpace(h), host) {
+			return true
+		}
+	}
+	return false
+}
+
+// fetchReferences downloads the URLs listed in REFERENCES.txt (`url [filename]`, https and allow-listed hosts only) into refDir
+// and writes INDEX.md there. Already-downloaded files are kept. Failures are logged and skipped.
+func fetchReferences(repo string, log *logger) {
+	data, err := os.ReadFile(repo + "/REFERENCES.txt")
+	if err != nil {
+		return
+	}
+	dir := refDir(repo)
+	os.MkdirAll(dir, 0755)
+	for _, l := range strings.Split(string(data), "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		u, err := url.Parse(f[0])
+		if err != nil || u.Scheme != "https" || !refHostOK(u.Hostname()) {
+			log.log("references: skipped %q (https and an allowed host only; add hosts with OPENLOOP_REF_HOSTS)", tail(f[0], 80))
+			continue
+		}
+		name := filepath.Base(u.Path)
+		if len(f) > 1 {
+			name = filepath.Base(f[1])
+		}
+		if name == "." || name == "/" || name == "" {
+			continue
+		}
+		dest := filepath.Join(dir, name)
+		if _, err := os.Stat(dest); err == nil {
+			continue
+		}
+		if err := download(u.String(), dest); err != nil {
+			log.log("references: %s: %v", name, err)
+			continue
+		}
+		log.log("references: fetched %s", name)
+		if strings.HasSuffix(strings.ToLower(name), ".zip") {
+			if err := unzipSafe(dest, dir); err != nil {
+				log.log("references: unzip %s: %v", name, err)
+			}
+			os.Remove(dest)
+		}
+	}
+	writeRefIndex(dir)
+}
+
+func download(u, dest string) error {
+	c := &http.Client{Timeout: 10 * time.Minute}
+	resp, err := c.Get(u)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	tmp := dest + ".part"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(f, io.LimitReader(resp.Body, maxRefBytes+1))
+	f.Close()
+	if err == nil && n > maxRefBytes {
+		err = fmt.Errorf("over %d MB", maxRefBytes>>20)
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, dest)
+}
+
+func unzipSafe(zipPath, dir string) error {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	var total int64
+	for _, e := range zr.File {
+		name := filepath.Clean(e.Name)
+		if e.FileInfo().IsDir() || strings.HasPrefix(name, "..") || filepath.IsAbs(name) {
+			continue
+		}
+		if total += int64(e.UncompressedSize64); total > maxRefTotal {
+			return fmt.Errorf("archive over %d GB", maxRefTotal>>30)
+		}
+		out := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(out), 0755)
+		rc, err := e.Open()
+		if err != nil {
+			return err
+		}
+		f, err := os.Create(out)
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		_, err = io.Copy(f, io.LimitReader(rc, maxRefTotal))
+		f.Close()
+		rc.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeRefIndex(dir string) {
+	var names []string
+	filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() && fi.Name() != "INDEX.md" {
+			r, _ := filepath.Rel(dir, p)
+			names = append(names, fmt.Sprintf("- %s (%s)", r, humanSize(fi.Size())))
+		}
+		return nil
+	})
+	sort.Strings(names)
+	os.WriteFile(filepath.Join(dir, "INDEX.md"), []byte("# Reference material (downloaded by the loop; read-only, never commit or copy)\n\n"+strings.Join(names, "\n")+"\n"), 0644)
+}
+
+func humanSize(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
+}
+
+// ---- checks and regression bisect ----
+
+type check struct{ Name, Cmd string }
+
+func readChecks(repo string) []check {
+	data, err := os.ReadFile(repo + "/CHECKS.txt")
+	if err != nil {
+		return nil
+	}
+	var out []check
+	for _, l := range strings.Split(string(data), "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		if name, cmd, ok := strings.Cut(l, "|"); ok && strings.TrimSpace(name) != "" && strings.TrimSpace(cmd) != "" {
+			out = append(out, check{strings.TrimSpace(name), strings.TrimSpace(cmd)})
+		}
+	}
+	return out
+}
+
+// checkTimeout is a var so tests can shorten it.
+var checkTimeout = 10 * time.Minute
+
+// runCheck runs cmd with sh in dir; true = exit 0. The whole process group is killed on timeout.
+func runCheck(dir, cmd string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	c := exec.CommandContext(ctx, "sh", "-c", cmd)
+	c.Dir = dir
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	return c.Run() == nil
+}
+
+// firstBad returns the first commit in commits (oldest first) at which pass is false, assuming the check passed before
+// commits[0] and fails at the last one (binary search; a non-monotonic history still yields a commit where it flips).
+func firstBad(commits []string, pass func(string) bool) string {
+	lo, hi := 0, len(commits)-1
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if pass(commits[mid]) {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return commits[lo]
+}
+
+func gitOut(repo string, args ...string) string {
+	out, _ := exec.Command("git", append([]string{"-C", repo}, args...)...).Output()
+	return strings.TrimSpace(string(out))
+}
+
+// passesAt checks the command out in a throwaway worktree at commit.
+func passesAt(repo, commit, cmd string) bool {
+	wt, err := os.MkdirTemp("", "openloop-bisect-")
+	if err != nil {
+		return true
+	}
+	defer os.RemoveAll(wt)
+	if exec.Command("git", "-C", repo, "worktree", "add", "--detach", "-f", wt, commit).Run() != nil {
+		return true
+	}
+	defer exec.Command("git", "-C", repo, "worktree", "remove", "--force", wt).Run()
+	return runCheck(wt, cmd)
+}
+
+func checkStatePath(repo string) string { return filepath.Join(repo, ".git", "openloop-checks") }
+
+func readCheckState(repo string) map[string]string {
+	m := map[string]string{}
+	data, _ := os.ReadFile(checkStatePath(repo))
+	for _, l := range strings.Split(string(data), "\n") {
+		if n, sha, ok := strings.Cut(l, "\t"); ok {
+			m[n] = sha
+		}
+	}
+	return m
+}
+
+func writeCheckState(repo string, m map[string]string) {
+	var b strings.Builder
+	for n, sha := range m {
+		b.WriteString(n + "\t" + sha + "\n")
+	}
+	os.WriteFile(checkStatePath(repo), []byte(b.String()), 0644)
+}
+
+// queueRegression inserts an increment above the first unchecked one unless an unchecked one for this check already exists.
+func queueRegression(planPath, name, line string) bool {
+	data, err := os.ReadFile(planPath)
+	if err != nil {
+		return false
+	}
+	lines := strings.Split(string(data), "\n")
+	marker := "regression [" + name + "]"
+	at := -1
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "- [ ]") {
+			if strings.Contains(t, marker) {
+				return false
+			}
+			if at < 0 {
+				at = i
+			}
+		}
+	}
+	if at < 0 {
+		lines = append(lines, line)
+	} else {
+		lines = append(lines[:at], append([]string{line}, lines[at:]...)...)
+	}
+	return os.WriteFile(planPath, []byte(strings.Join(lines, "\n")), 0644) == nil
+}
+
+// maybeRegress runs CHECKS.txt every triageEvery greens (and once at start). A check that passed at some commit and fails
+// now is bisected to the commit that broke it and queued as a regression increment. It never reverts anything.
+func maybeRegress(repo, planPath string, greens *int, log *logger) {
+	if os.Getenv("OPENLOOP_CHECKS") == "off" || *greens < triageEvery {
+		return
+	}
+	checks := readChecks(repo)
+	if len(checks) == 0 {
+		return
+	}
+	*greens = 0
+	head := gitHead(repo)
+	state := readCheckState(repo)
+	queued := false
+	for _, c := range checks {
+		if runCheck(repo, c.Cmd) {
+			state[c.Name] = head
+			continue
+		}
+		good, seen := state[c.Name]
+		if !seen || good == head {
+			log.log("check %q fails (never passed before; triage handles it)", c.Name)
+			continue
+		}
+		commits := strings.Fields(gitOut(repo, "rev-list", "--reverse", good+".."+head))
+		if len(commits) == 0 {
+			continue
+		}
+		culprit := firstBad(commits, func(sha string) bool { return passesAt(repo, sha, c.Cmd) })
+		subj := gitOut(repo, "log", "-1", "--format=%s", culprit)
+		log.log("REGRESSION: check %q passed at %s, fails since %s %q", c.Name, good[:min(7, len(good))], culprit[:min(7, len(culprit))], tail(subj, 80))
+		line := fmt.Sprintf("- [ ] regression [%s]: check `%s` passed at %s but fails since %s %q. Read `git show %s`, find why that change broke it and fix it without losing what that change added. (verify: `%s` exits 0)", c.Name, c.Cmd, good[:min(7, len(good))], culprit[:min(7, len(culprit))], tail(redact(subj), 80), culprit[:min(7, len(culprit))], c.Cmd)
+		if queueRegression(planPath, c.Name, line) {
+			queued = true
+		}
+	}
+	writeCheckState(repo, state)
+	if queued {
+		gitCommit(repo, "openloop: regression queued")
+	}
+}
