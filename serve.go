@@ -149,14 +149,15 @@ type endpoint struct {
 
 type repoView struct {
 	Name, Path, Branch, Goal, Ladder, LastSession, PerHour, Lessons, Timing string
-	PID, Pct, Inbox                                                 int
-	Live                                                            *liveView
-	Evidence                                                        []evidenceFile
-	Endpoints                                                       []endpoint
-	Rev                                                             string
-	Log                                                             []logLine
-	Commits                                                         []commit
-	Next, Stuck, Recent                                             []string
+	Sessions                                                                []roleStat
+	PID, Pct, Inbox                                                         int
+	Live                                                                    *liveView
+	Evidence                                                                []evidenceFile
+	Endpoints                                                               []endpoint
+	Rev                                                                     string
+	Log                                                                     []logLine
+	Commits                                                                 []commit
+	Next, Stuck, Recent                                                     []string
 	summary
 }
 
@@ -192,6 +193,7 @@ func viewOf(repo string) repoView {
 		v.Goal = strings.Join(g[:min(len(g), 30)], "\n")
 	}
 	lines := strings.Split(strings.TrimSpace(string(logB)), "\n")
+	v.Sessions = sessionStats(lines)
 	for _, l := range lines[max(0, len(lines)-200):] {
 		v.Log = append(v.Log, logLine{lineClass(l), l})
 	}
@@ -255,6 +257,7 @@ ul{margin:0;padding-left:1.1rem}li{margin:.15rem 0}li.bl{color:#f08a8a}.dim{colo
 .md{line-height:1.55;color:#c4c9d6;max-height:70vh;overflow:auto}.md h2,.md h3,.md h4,.md h5{margin:1rem 0 .3rem;color:#e6e9f2}.md p{margin:.3rem 0}.md ul,.md ol{margin:.3rem 0;padding-left:1.3rem}.md code{background:#0e1014;padding:.05rem .3rem;border-radius:4px;font:12px ui-monospace,monospace}.md .mdcode{background:#0e1014;padding:.5rem;border-radius:6px;margin:.4rem 0}.md a{color:#8ab4ff}.ck{color:#7fe08f}.tag{font-size:10px;padding:0 .3rem;border-radius:4px;border:1px solid #2b3148;color:#9aa3b8}.t-unsure{color:#ffcc66;border-color:#6a5a2f}.t-known{color:#7fe08f;border-color:#2f6a3a}
 pre{margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace}.goal{max-height:16rem;overflow:auto;color:#c4c9d6}
 .log{height:calc(100vh - 17rem);min-height:24rem;overflow:auto;background:#07080b;border-radius:8px;padding:.7rem}.log div{white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace}
+section table{width:100%;border-collapse:collapse}section td,section th{text-align:left;padding:.25rem .4rem;border-bottom:1px solid #232734}section th{color:#8b93a7;font-weight:500}
 .g{color:#7fe08f}.r{color:#f08a8a}.y{color:#e6c35c}.b{color:#8fb0ee}.c{color:#6ccfd4}
 form{max-width:320px;margin:20vh auto;background:#151820;border:1px solid #232734;border-radius:12px;padding:1.5rem}form h1{margin-top:0}
 input{width:100%;padding:.6rem;margin:.5rem 0 1rem;border-radius:8px;border:1px solid #2b3148;background:#0e1014;color:#fff}
@@ -273,9 +276,8 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 {{if eq $.Tab "files"}}<div class=fgrid><nav class=flist>{{range $.Files}}<a href="/?r={{$.Sel}}&tab=files&f={{.Key}}" class="{{if eq .Key $.FileKey}}on{{end}}">{{.Name}}<small>{{.Size}}</small></a>{{end}}</nav>
 <section><h2>{{$.FileName}}</h2>{{if $.Markdown}}<div class=md {{if eq $.FileKey "notes"}}data-bottom{{end}}>{{$.Markdown}}</div>{{else}}<div class="log files" {{if or (eq $.FileKey "log") (eq $.FileKey "notes")}}data-bottom{{end}}>{{range $.Content}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div>{{end}}</section></div>
 {{else}}<div class=cards><div class=card><b>{{.Green}}</b><span>green</span></div><div class=card><b>{{if .PerHour}}{{.PerHour}}{{else}}–{{end}}</b><span>green / hour</span></div><div class=card><b>{{.Failed}}</b><span>failed attempts</span></div><div class=card><b>{{.Splits}}</b><span>splits</span></div><div class=card><b>{{.Blocked}}</b><span>blocked (run)</span></div><div class=card><b>{{.Aborts}}</b><span>aborts</span></div><div class=card><b>{{.Compactions}}</b><span>compactions</span></div><div class=card><b>{{.Pct}}%</b><span>plan done</span></div></div>{{if .Timing}}<div class=dim style="margin:-.6rem 0 1rem;font-size:12px">{{.Timing}}</div>{{end}}
-{{if .Current}}<div class=now><small>Working on</small><div>{{.Current}}</div>{{if .LastSession}}<div class=dim style="margin-top:.4rem;font-size:12px">last session: {{.LastSession}}</div>{{end}}</div>{{end}}
-{{if .Live}}<div class=now style="background:#1a2a1a;border-color:#2f6a3a"><small style="color:#7fe08f">Live · {{.Live.Role}} · {{.Live.Model}}</small><div class=dim style="font-size:12px">{{.Live.Elapsed}} · {{.Live.Steps}} steps · {{.Live.Tools}} tools · context {{.Live.Ctx}}</div><pre class=dim style="margin-top:.4rem">{{range .Live.Calls}}{{.}}
-{{end}}</pre></div>{{end}}
+{{if or .Current .Live}}<div class=now style="padding:.5rem .8rem;margin-bottom:.8rem{{if .Live}};background:#13203a{{end}}">{{if .Current}}<div style="font-size:13px"><small>Working on</small> {{.Current}}</div>{{end}}{{if .Live}}<div class=dim style="font-size:12px;margin-top:.2rem"><span style="color:#7fe08f">● {{.Live.Role}}</span> · {{.Live.Model}} · {{.Live.Elapsed}} · {{.Live.Steps}} steps · {{.Live.Tools}} tools · ctx {{.Live.Ctx}}</div><details style="margin-top:.2rem"><summary class=dim style="font-size:12px;cursor:pointer">recent calls</summary><pre class=dim>{{range .Live.Calls}}{{.}}
+{{end}}</pre></details>{{else if .LastSession}}<div class=dim style="font-size:12px;margin-top:.2rem">last: {{.LastSession}}</div>{{end}}</div>{{end}}
 {{if .Evidence}}<section style="padding:.5rem .8rem"><div style="display:flex;gap:.9rem;align-items:center;flex-wrap:wrap"><span class=dim style="font-size:12px;text-transform:uppercase;letter-spacing:.06em">Evidence</span>{{range .Evidence}}{{if .Image}}<a href="/evidence?r={{$.Sel}}&f={{.Name}}" target=_blank title="{{.Name}} · {{.Age}} ago · click for full size"><img src="/evidence?r={{$.Sel}}&f={{.Name}}" style="image-rendering:pixelated;height:72px;background:#000;border:1px solid #232734;display:block"></a>{{else}}<pre class=dim style="font-size:12px">{{.Text}}</pre>{{end}}{{end}}</div></section>{{end}}
 <div class=grid><div>
 <section><h2>Project</h2><div class=dim>{{.Path}}</div>{{if .Endpoints}}<div style="margin:.3rem 0">{{range .Endpoints}}<span class="pill {{if .Up}}ok{{else}}off{{end}}">{{.Name}} {{if .Up}}up{{else}}down{{end}}</span> {{end}}</div>{{end}}<div class=dim>openloop {{.Rev}}</div>{{if $.Admin}}<div style="margin-top:.5rem"><button class="btn stop" style="width:auto" onclick="if(confirm('Restart discards the unfinished attempt. Continue?'))act('{{.Name}}','restart')">Restart loop</button></div>{{end}}{{if .Ladder}}<div class=dim>models: {{.Ladder}}</div>{{end}}<h2 style="margin-top:1rem">Goal</h2><pre class=goal>{{.Goal}}</pre></section>
@@ -286,6 +288,7 @@ var page = template.Must(template.New("p").Parse(`<!doctype html><meta charset=u
 <select id=ik style="width:100%;padding:.5rem;background:#0e1014;color:#fff;border:1px solid #2b3148;border-radius:8px"><option value=hint>Hint for an increment (id + text)</option><option value=add>Add increment at the top (text)</option><option value=skip>Skip (block) an increment (id)</option></select>
 <input id=iid placeholder="increment id, e.g. P14b.2"><textarea id=itx rows=3 style="width:100%;padding:.6rem;border-radius:8px;border:1px solid #2b3148;background:#0e1014;color:#fff" placeholder="hint text, or the new increment on one line"></textarea>
 <button onclick="steer('{{.Name}}')">Queue</button><div id=smsg class=dim style="margin-top:.4rem"></div></section>{{end}}
+{{if .Sessions}}<section><h2>Sessions · avg per role</h2><table style="font-size:12px"><tr><th>role</th><th>model</th><th>n</th><th>avg time</th><th>tok/s</th></tr>{{range .Sessions}}<tr><td>{{.Role}}</td><td class=dim>{{.Model}}</td><td>{{.N}}</td><td>{{.AvgTime}}</td><td>{{.AvgTok}}</td></tr>{{end}}</table></section>{{end}}
 {{if .Lessons}}<section><h2>Playbook (LESSONS.md)</h2><pre class=goal>{{.Lessons}}</pre></section>{{end}}
 <section><h2>Recent commits</h2>{{range .Commits}}<div><span class=hash>{{.Hash}}</span> {{.Subject}} <span class=dim>· {{.When}}</span></div>{{end}}</section>
 </div><section><h2>Log</h2><div class=log>{{range .Log}}<div class="{{.Class}}">{{.Text}}</div>{{end}}</div></section></div>{{end}}{{end}}</main>
