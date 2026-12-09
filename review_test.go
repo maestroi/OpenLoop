@@ -3,7 +3,9 @@ package main
 import (
 	"os"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestArchiveNotes(t *testing.T) {
@@ -63,5 +65,22 @@ func TestArchiveNotesRefusesSymlinkedNotes(t *testing.T) {
 	}
 	if _, err := os.Stat(dir + "/NOTES-archive.md"); err == nil {
 		t.Fatal("archive written from a symlinked NOTES.md")
+	}
+}
+
+func TestArchiveNotesFifoDoesNotHang(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(dir+"/NOTES.md", 0644); err != nil {
+		t.Skip("no mkfifo:", err)
+	}
+	done := make(chan int, 1)
+	go func() { done <- archiveNotes(dir, 700) }()
+	select {
+	case n := <-done:
+		if n != 0 {
+			t.Fatal("archived a FIFO")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("archiveNotes hung on a FIFO named NOTES.md")
 	}
 }

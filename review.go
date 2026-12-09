@@ -245,9 +245,11 @@ func maybeCurate(repo string, seen *int64, log *logger) {
 	log.log("playbook updated (LESSONS.md, %d bytes)", len(data))
 }
 
+const maxRegularRead = 16 << 20 // NOTES.md is kilobytes; anything near this is not a note file
+
 // readRegular reads path only if it is a regular file, checked on the opened handle (no symlink, no swap between check and read).
 func readRegular(path string) ([]byte, bool) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) // NONBLOCK: a planted FIFO must not hang the loop
 	if err != nil {
 		return nil, false
 	}
@@ -255,8 +257,8 @@ func readRegular(path string) ([]byte, bool) {
 	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
 		return nil, false
 	}
-	data, err := io.ReadAll(f)
-	return data, err == nil
+	data, err := io.ReadAll(io.LimitReader(f, maxRegularRead+1))
+	return data, err == nil && len(data) <= maxRegularRead
 }
 
 const notesHeader = "# Notes (older entries: NOTES-archive.md)\n\n"
@@ -277,7 +279,7 @@ func archiveNotes(repo string, keep int) int {
 		return 0 // no entry boundary in the tail: one huge entry, leave it
 	}
 	cut += len(data) - keep + 1
-	f, err := os.OpenFile(arch, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW, 0644)
+	f, err := os.OpenFile(arch, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0644)
 	if err != nil {
 		return 0
 	}
