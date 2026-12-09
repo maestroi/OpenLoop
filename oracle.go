@@ -430,3 +430,52 @@ func maybeRegress(repo, planPath string, greens *int, log *logger) bool {
 	}
 	return queued
 }
+
+// ---- .gitignore hygiene ----
+
+const ignoreHeader = "# openloop: build output, caches and debug dumps never belong in git"
+
+// ensureGitignore makes sure build output, caches and debug dumps are ignored, and untracks any that were already committed.
+// The loop commits with `git add -A`, so without this a first `cargo build` ends up in history (771 files, 434 MB in one project).
+func ensureGitignore(repo string, log *logger) {
+	path := repo + "/.gitignore"
+	cur, _ := os.ReadFile(path)
+	have := map[string]bool{}
+	for _, l := range strings.Split(string(cur), "\n") {
+		have[strings.TrimSpace(l)] = true
+	}
+	want := []string{"node_modules/", "__pycache__/", "*.pyc", "*.o", "*.so", "*.dylib", "*.dll", "*.exe", "*.rlib", "*.rmeta", "*.profraw", "*.dmp", "core", ".DS_Store"}
+	if _, err := os.Stat(repo + "/Cargo.toml"); err == nil {
+		want = append([]string{"/target"}, want...)
+	}
+	var add []string
+	for _, w := range want {
+		if !have[w] && !have[strings.TrimPrefix(w, "/")] {
+			add = append(add, w)
+		}
+	}
+	if len(add) > 0 {
+		out := string(cur)
+		if out != "" && !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+		if !have[ignoreHeader] {
+			out += ignoreHeader + "\n"
+		}
+		if os.WriteFile(path, []byte(out+strings.Join(add, "\n")+"\n"), 0644) != nil {
+			return
+		}
+		exec.Command("git", "-C", repo, "add", "--", ".gitignore").Run()
+	}
+	tracked, _ := exec.Command("git", "-C", repo, "ls-files", "-ci", "--exclude-standard", "-z").Output()
+	files := strings.Split(strings.TrimRight(string(tracked), "\x00"), "\x00")
+	if len(files) > 0 && files[0] != "" {
+		for i := 0; i < len(files); i += 500 {
+			exec.Command("git", append([]string{"-C", repo, "rm", "--cached", "-q", "--ignore-unmatch", "--"}, files[i:min(i+500, len(files))]...)...).Run()
+		}
+		log.log("gitignore: untracked %d committed build/debug files (history keeps them)", len(files))
+	}
+	if len(add) > 0 || (len(files) > 0 && files[0] != "") {
+		exec.Command("git", "-C", repo, "commit", "-q", "-m", "openloop: ignore build output and debug files").Run()
+	}
+}

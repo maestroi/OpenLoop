@@ -123,3 +123,33 @@ func TestRefLineParsing(t *testing.T) {
 		t.Fatal(u)
 	}
 }
+
+func TestEnsureGitignoreUntracksBuildOutput(t *testing.T) {
+	d := t.TempDir()
+	g := func(args ...string) {
+		if out, err := exec.Command("git", append([]string{"-C", d}, args...)...).CombinedOutput(); err != nil {
+			t.Fatal(string(out))
+		}
+	}
+	g("init", "-q")
+	os.MkdirAll(d+"/target/release", 0755)
+	os.WriteFile(d+"/Cargo.toml", []byte("[package]\n"), 0644)
+	os.WriteFile(d+"/target/release/app", []byte("bin"), 0644)
+	os.WriteFile(d+"/main.rs", []byte("fn main(){}"), 0644)
+	g("add", "-A")
+	g("commit", "-qm", "init")
+	ensureGitignore(d, newLogger(t.TempDir()+"/log"))
+	if gi, _ := os.ReadFile(d + "/.gitignore"); !strings.Contains(string(gi), "/target") {
+		t.Fatal(string(gi))
+	}
+	if out, _ := exec.Command("git", "-C", d, "ls-files").Output(); strings.Contains(string(out), "target/") || !strings.Contains(string(out), "main.rs") || !strings.Contains(string(out), ".gitignore") {
+		t.Fatal(string(out))
+	}
+	if gitDirty(d) {
+		t.Fatal("left the tree dirty")
+	}
+	ensureGitignore(d, newLogger(t.TempDir()+"/log")) // idempotent
+	if out, _ := exec.Command("git", "-C", d, "log", "--oneline").Output(); strings.Count(string(out), "\n") != 2 {
+		t.Fatal(string(out))
+	}
+}
