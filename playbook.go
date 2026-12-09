@@ -44,4 +44,4 @@ func childEnv(environ []string) []string {
 	return out
 }
 
-var secretEnvRe = regexp.MustCompile(`(?i)token|secret|passw|api_?key|credential|private|webhook|OPENLOOP_NOTIFY`)
+var secretEnvRe = regexp.MustCompile(`(?i)token|secret|passw|key$|key_id|_pat$|^pat$|auth|cookie|credential|private|webhook|OPENLOOP_NOTIFY|^SSH_`)
