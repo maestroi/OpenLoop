@@ -95,6 +95,13 @@ func main() {
 				continue
 			}
 			bad = 0
+			greens = triageEvery // a DONE claim is only trusted if the ground-truth checks still pass
+			maybeTriage(repo, &greens, log)
+			if l, _, _ := nextIncrement(planPath); l != "" {
+				os.Remove(repo + "/DONE")
+				gitCommit(repo, "openloop: DONE not trusted, triage found failing checks")
+				continue
+			}
 			if goalMet(repo, log) {
 				return
 			}
