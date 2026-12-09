@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -527,6 +528,13 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 	var opts []func(*stats)
 	if name == "analyze" || name == "review" || name == "qa" { // read-only roles: no edits is their normal state
 		opts = append(opts, func(s *stats) { s.noEditLimit = 1 << 30 })
+	}
+	if name == "increment" { // green increments peak far below this; past it a small model drifts (run 2: pass median 28k, fail 84k)
+		cap := 100_000
+		if n, err := strconv.Atoi(os.Getenv("OPENLOOP_CTX_CAP")); err == nil {
+			cap = n // 0 = no cap
+		}
+		opts = append(opts, func(s *stats) { s.ctxCap = cap })
 	}
 	began := time.Now().Unix()
 	var lastEvt atomic.Int64

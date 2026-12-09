@@ -22,6 +22,7 @@ type stats struct {
 	think, retries                      int          // reasoning tokens; consecutive transport retries
 	lastCall                            string       // tool+input of the previous call
 	repeats, sinceEdit, noEditLimit     int          // identical calls in a row; tool calls since the last edit; abort threshold for the latter
+	ctxCap                              int          // abort once the context passes this many tokens (0 = no cap)
 	calls                               []string     // the last few tool calls, for the live view
 	onEvent                             func(*stats) // called after each tool call and step (live view)
 }
@@ -151,6 +152,11 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			}
 			st.lastCtx = ctx
 			st.peakCtx = max(st.peakCtx, ctx)
+			if st.ctxCap > 0 && ctx > st.ctxCap && stop != nil && !strings.HasPrefix(st.lastErr, "aborted after") {
+				st.lastErr = fmt.Sprintf("aborted after the context passed %s (cap %s): the increment is too big for one session", k(ctx), k(st.ctxCap))
+				log.log("ABORT: %s", st.lastErr)
+				stop()
+			}
 			st.outTok += t.Output
 			st.think += t.Reasoning
 			st.retries = 0

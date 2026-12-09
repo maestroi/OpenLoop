@@ -87,6 +87,18 @@ func TestReadEventsStats(t *testing.T) {
 	}
 }
 
+func TestReadEventsCtxCap(t *testing.T) {
+	ev := `{"type":"step_finish","part":{"tokens":{"input":90000}}}
+{"type":"step_finish","part":{"tokens":{"input":101000}}}
+{"type":"step_finish","part":{"tokens":{"input":120000}}}
+`
+	stops := 0
+	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")), func() { stops++ }, func(s *stats) { s.ctxCap = 100_000 })
+	if stops != 1 || !selfAbort(st.lastErr) || !strings.Contains(st.lastErr, "101.0k") {
+		t.Fatalf("stops %d, lastErr %q", stops, st.lastErr)
+	}
+}
+
 func TestBranchAndPush(t *testing.T) {
 	dir, remote := t.TempDir(), t.TempDir()
 	git := func(d string, args ...string) string {
