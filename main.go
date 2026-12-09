@@ -76,8 +76,10 @@ func main() {
 	}
 	lastFail := ""
 	bad, idle, blockStreak := 0, 0, 0
+	greens := triageEvery // triage once at start, then every triageEvery greens
 	for {
 		applyInbox(repo, log)
+		maybeTriage(repo, &greens, log)
 		maybeCurate(repo, &notesSeen, log)
 		line, idx, err := nextIncrement(planPath)
 		if err != nil {
@@ -189,6 +191,7 @@ func main() {
 		}
 		log.log("green: %s", line)
 		lastFail, idle, blockStreak = "", 0, 0
+		greens++
 		markDone(planPath, idx)
 		gitCommit(repo, "openloop: "+line) // no-op if the session already committed everything
 	}
@@ -430,14 +433,14 @@ const stallLimit = 6 * time.Minute
 
 // capped roles never get the top-rung x3 time: research and the QA roles are short by design.
 func capped(name string) bool {
-	return name == "qa" || name == "review" || name == "split" || strings.HasPrefix(name, "bootstrap ACCEPTANCE")
+	return name == "qa" || name == "review" || name == "split" || name == "triage" || strings.HasPrefix(name, "bootstrap ACCEPTANCE")
 }
 
 func timeoutFor(name string) time.Duration {
 	switch name {
 	case "bootstrap ACCEPTANCE.md":
 		return 8 * time.Minute
-	case "split":
+	case "split", "triage":
 		return 8 * time.Minute // editing PLAN.md, not debugging: a longer one is a spiral
 	case "increment", "tighten":
 		return incrementTimeout

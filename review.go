@@ -308,3 +308,27 @@ func readVerdict(path string) string {
 	b, _ := io.ReadAll(io.LimitReader(f, 4096))
 	return redact(strings.TrimSpace(string(b)))
 }
+
+const triageEvery = 8 // greens between ground-truth triage runs
+
+// maybeTriage turns failing ground-truth checks (test ROMs, reference-image compares, the evidence script) into narrow PLAN.md
+// increments, so wrong output drives the plan instead of unit-test greens alone. It only edits PLAN.md/HINTS.md; the model still does the debugging.
+func maybeTriage(repo string, greens *int, log *logger) {
+	if os.Getenv("OPENLOOP_TRIAGE") == "off" || *greens < triageEvery {
+		return
+	}
+	*greens = 0
+	h := gitHead(repo)
+	prompt := fmt.Sprintf("You are TRIAGING %s, not debugging. Read GOAL.md, ACCEPTANCE.md (if present), PLAN.md and the last 40 lines of NOTES.md. Run the project's ground-truth checks ONCE each: the evidence script, and every check ROM / reference compare named in ACCEPTANCE.md or PLAN.md that can run today (one command per ROM, output capped with head/tail; never repeat a command). Do not read emulator source beyond one grep per question and do NOT edit any source or test file. Then edit PLAN.md only: (1) if the real ROM cannot yet run end to end (components built but not wired together, a stubbed CLI/runner, a skipped evidence step), insert ONE `- [ ]` increment at the top of the unchecked items that wires it up, naming the exact file and the command that must then run; (2) for each check that fails, add ONE `- [ ]` increment (skip it if an equivalent unchecked or blocked line already exists) naming the ROM or sub-test, the observed wrong output in a few words, and the command that must pass; order them by dependency (CPU instruction tests before timing before PPU pictures). Leave `- [x]` and `- [!]` lines alone. If every check passes, change nothing. Then stop.", repo)
+	if !runSession(repo, "triage", modelFor("triage", 0), prompt, log) {
+		gitReset(repo, h)
+		log.log("triage session failed")
+		return
+	}
+	if !onlyTouches(changedFiles(repo, h), "PLAN.md", "HINTS.md") {
+		gitReset(repo, h)
+		log.log("triage changed files other than PLAN.md/HINTS.md; discarded")
+		return
+	}
+	gitCommit(repo, "openloop: triage")
+}
