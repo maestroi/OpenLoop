@@ -40,3 +40,16 @@ func TestArchiveNotes(t *testing.T) {
 		t.Fatal("a small NOTES.md must be left alone")
 	}
 }
+
+func TestArchiveNotesRefusesSymlinks(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()+"/target"
+	os.WriteFile(outside, []byte("keep\n"), 0644)
+	os.WriteFile(dir+"/NOTES.md", []byte(strings.Repeat("## e\n"+strings.Repeat("x", 300)+"\n", 5)), 0644)
+	os.Symlink(outside, dir+"/NOTES-archive.md")
+	if archiveNotes(dir, 700) != 0 {
+		t.Fatal("archived through a symlink")
+	}
+	if b, _ := os.ReadFile(outside); string(b) != "keep\n" {
+		t.Fatalf("file outside the repo changed: %q", b)
+	}
+}

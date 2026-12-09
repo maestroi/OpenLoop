@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 )
 
 type action int
@@ -251,7 +252,15 @@ const keepNotes = 8000 // bytes of recent NOTES.md kept after curation (~2k toke
 // archiveNotes moves all but the last ~keep bytes of NOTES.md to the end of NOTES-archive.md, cutting at an entry ("## ")
 // so no entry is split. Every role reads NOTES.md; without this it grows forever. Returns the bytes moved.
 func archiveNotes(repo string, keep int) int {
-	data, err := os.ReadFile(repo + "/NOTES.md")
+	notes, arch := repo+"/NOTES.md", repo+"/NOTES-archive.md"
+	// sessions have a shell: either file could be a planted symlink, and appending through one writes outside the repo
+	if fi, err := os.Lstat(notes); err != nil || !fi.Mode().IsRegular() {
+		return 0
+	}
+	if fi, err := os.Lstat(arch); err == nil && !fi.Mode().IsRegular() {
+		return 0
+	}
+	data, err := os.ReadFile(notes)
 	if err != nil || len(data) <= keep {
 		return 0
 	}
@@ -260,7 +269,7 @@ func archiveNotes(repo string, keep int) int {
 		return 0 // no entry boundary in the tail: one huge entry, leave it
 	}
 	cut += len(data) - keep + 1
-	f, err := os.OpenFile(repo+"/NOTES-archive.md", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	f, err := os.OpenFile(arch, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW, 0644)
 	if err != nil {
 		return 0
 	}
@@ -268,7 +277,9 @@ func archiveNotes(repo string, keep int) int {
 	if f.Close() != nil || err != nil {
 		return 0
 	}
-	if os.WriteFile(repo+"/NOTES.md", append([]byte(notesHeader), data[cut:]...), 0644) != nil {
+	tmp := notes + ".tmp"
+	if os.WriteFile(tmp, append([]byte(notesHeader), data[cut:]...), 0644) != nil || os.Rename(tmp, notes) != nil {
+		os.Remove(tmp)
 		return 0
 	}
 	return cut
