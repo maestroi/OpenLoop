@@ -702,3 +702,17 @@ func TestPauseOutageNeverGivesUp(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionLineCarriesID(t *testing.T) {
+	st := &stats{start: time.Now(), sessionID: "ses_abc123"}
+	got := sessionSummary("increment", "m/x", "1m", st)
+	if !strings.HasSuffix(got, "| session ses_abc123") || !strings.HasPrefix(got, "increment [x] 1m | ") {
+		t.Fatal(got)
+	}
+	if m := sessionIDRe.FindStringSubmatch(got); m == nil || m[1] != "ses_abc123" {
+		t.Fatal(m)
+	}
+	if got = sessionSummary("increment", "m/x", "1m", &stats{start: time.Now()}); strings.Contains(got, "session") {
+		t.Fatal(got)
+	}
+}

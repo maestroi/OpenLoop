@@ -274,10 +274,10 @@ func humanSize(n int64) string {
 
 // ---- checks and regression bisect ----
 
-type check struct{ Name, Cmd string }
+type check struct{ Name, Cmd, Milestone string }
 
 var (
-	mdCheckRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s*[:|\\-]*\\s*`([^`]+)`")
+	mdCheckRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s*(?:\\((M\\d+)\\))?\\s*[:|\\-]*\\s*`([^`]+)`")
 	bulletRe  = regexp.MustCompile(`^[-*]\s+`)
 	refURLRe  = regexp.MustCompile("https?://[^\\s)>\\]`]+")
 	refNameRe = regexp.MustCompile("`([^`]+)`")
@@ -302,9 +302,9 @@ func readChecks(repo string) []check {
 			continue
 		}
 		if m := mdCheckRe.FindStringSubmatch(l); m != nil {
-			out = append(out, check{strings.TrimSpace(m[1]), strings.TrimSpace(m[2])})
+			out = append(out, check{strings.TrimSpace(m[1]), strings.TrimSpace(m[3]), m[2]})
 		} else if name, cmd, ok := strings.Cut(l, "|"); ok && strings.TrimSpace(name) != "" && strings.TrimSpace(cmd) != "" {
-			out = append(out, check{strings.Trim(strings.TrimSpace(name), "*`"), strings.Trim(strings.TrimSpace(cmd), "`")})
+			out = append(out, check{strings.Trim(strings.TrimSpace(name), "*`"), strings.Trim(strings.TrimSpace(cmd), "`"), ""})
 		}
 	}
 	return out
