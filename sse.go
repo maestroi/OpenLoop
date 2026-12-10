@@ -126,18 +126,25 @@ func serveEvents(w http.ResponseWriter, r *http.Request, repo string) {
 					partial, off = "", 0
 					fallthrough
 				case fi.Size() > off:
-					start := off
+					start, skipped := off, false
 					if fi.Size()-start > logReadMax {
-						start, partial = fi.Size()-logReadMax, ""
+						start, partial, skipped = fi.Size()-logReadMax, "", true
 					}
 					chunk := readFrom(logPath, start, fi.Size())
+					if skipped { // we landed mid-line: a cut-off key= prefix would hide the secret from redact(), so drop that fragment
+						if i := strings.IndexByte(chunk, '\n'); i >= 0 {
+							chunk = chunk[i+1:]
+						} else {
+							chunk = ""
+						}
+					}
 					off = fi.Size()
 					text := partial + chunk
 					parts := strings.Split(text, "\n")
 					partial = parts[len(parts)-1] // an unfinished line waits for its newline
 					for _, l := range parts[:len(parts)-1] {
 						if l != "" {
-							lines = append(lines, redact(l))
+							lines = append(lines, redactBare(l))
 						}
 					}
 				}

@@ -48,9 +48,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// logReadMax bounds how much of the log one request or stream tick reads (a var so tests can shrink it).
+var logReadMax int64 = 4 << 20
+
 const (
 	maxLogLines = 5000
-	logReadMax  = 4 << 20
+
 	maxFileRead = 400 << 10
 )
 
@@ -144,7 +147,7 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 		}
 		lines = lines[max(0, len(lines)-n):]
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprint(w, redact(strings.Join(lines, "\n")+"\n"))
+		fmt.Fprint(w, redactBare(strings.Join(lines, "\n")+"\n"))
 	})
 	mux.HandleFunc("GET /api/projects/{name}/files/{key}", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := proj(w, r)
@@ -158,7 +161,7 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 					break
 				}
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-				fmt.Fprint(w, redact(readTail(path, maxFileRead)))
+				fmt.Fprint(w, redactBare(readTail(path, maxFileRead)))
 				return
 			}
 		}

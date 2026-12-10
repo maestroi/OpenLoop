@@ -72,3 +72,51 @@ func TestSSEStreamsLogAndNow(t *testing.T) {
 		t.Fatalf("goroutines: %d > %d", n, base)
 	}
 }
+
+// A burst larger than logReadMax makes the stream skip ahead; the line it lands in the middle of must be dropped,
+// or a secret's key= prefix is cut off and redact() cannot see it.
+func TestSSEDropsLineCutByTheSkip(t *testing.T) {
+	oldPoll, oldMax := ssePoll, logReadMax
+	ssePoll, logReadMax = 20*time.Millisecond, 100
+	defer func() { ssePoll, logReadMax = oldPoll, oldMax }()
+	d := apiRepo(t)
+	srv := httptest.NewServer(serveHandler([]string{d}, "tok"))
+	defer srv.Close()
+	req, _ := http.NewRequest("GET", srv.URL+"/api/projects/x/events", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	time.Sleep(100 * time.Millisecond)
+	secretLine := "[2026-12-10T11:00:00] password=hunter2secretvalue-tail\n"
+	cut := len(secretLine) - len("hunter2secretvalue-tail\n") // the skip lands right after "password="
+	rest := 100 - (len(secretLine) - cut)
+	last := "[2026-12-10T11:00:01] " + strings.Repeat("z", rest-len("[2026-12-10T11:00:01] ")-1) + "\n"
+	f, _ := os.OpenFile(d+"/openloop.log", os.O_APPEND|os.O_WRONLY, 0644)
+	f.WriteString(strings.Repeat("filler line that is long enough to push the start back\n", 5) + secretLine + last)
+	f.Close()
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	done := time.After(2 * time.Second)
+	lines := make(chan string)
+	go func() {
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+	for {
+		select {
+		case l := <-lines:
+			if strings.Contains(l, "hunter2secretvalue") {
+				t.Fatalf("secret leaked through the cut line: %s", l)
+			}
+			if strings.HasPrefix(l, "data: ") && strings.Contains(l, "zzzz") {
+				return
+			}
+		case <-done:
+			t.Fatal("never saw the last line")
+		}
+	}
+}

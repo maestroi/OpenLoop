@@ -78,8 +78,11 @@ func capText(s string, n int) string {
 	if len(s) > n {
 		s = strings.ToValidUTF8(s[:n], "") + "\n[…cut]"
 	}
-	return bareSecretRe.ReplaceAllString(redact(s), "[redacted]")
+	return redactBare(s)
 }
+
+// redactBare is redact() plus bareSecretRe: for text shown to a browser.
+func redactBare(s string) string { return bareSecretRe.ReplaceAllString(redact(s), "[redacted]") }
 
 // exportSession returns one session's transcript. The id must be well formed and belong to repo's session list.
 // Not run with --sanitize: that blanks every text, input and output field; redact() does the scrubbing here.
