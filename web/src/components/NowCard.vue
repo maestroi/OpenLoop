@@ -11,19 +11,18 @@ onBeforeUnmount(() => clearInterval(timer))
 
 <template>
   <section class="card now">
-    <h2>Now</h2>
+    <h2>Now <span v-if="now" class="right"><span class="live">●</span> {{ now.role }} · {{ elapsed(now.started, tick) }}</span></h2>
     <p v-if="!now" class="idle">{{ state === 'running' ? 'between sessions' : (state || 'stopped') }}</p>
     <template v-else>
-      <p class="role"><b>{{ now.role }}</b> <span class="dim">{{ now.model }}</span></p>
-      <p class="inc">{{ now.increment }}</p>
-      <p class="dim">{{ elapsed(now.started, tick) }} · {{ now.steps }} steps · {{ now.tools }} tools</p>
+      <p class="inc clamp2" :title="now.increment">{{ now.increment }}</p>
+      <p class="dim">{{ now.model }} · {{ now.steps }} steps · {{ now.tools }} tools</p>
       <div v-if="now.ctxCap > 0" class="ctx">
         <div class="bar"><i :style="{ width: Math.min(100, (100 * now.ctx) / now.ctxCap) + '%' }" :class="{ hot: now.ctx > now.ctxCap * 0.8 }"></i></div>
         <small>context {{ kTok(now.ctx) }} / {{ kTok(now.ctxCap) }}</small>
       </div>
       <p v-else class="dim">context {{ kTok(now.ctx) }}</p>
       <p v-if="now.buildsOn" class="builds">builds on the previous attempt's handoff</p>
-      <ul class="calls"><li v-for="(c, i) in now.calls" :key="i">{{ c }}</li></ul>
+      <ul class="calls"><li v-for="(c, i) in [...now.calls].reverse()" :key="i" :class="{ latest: i === 0 }"><b>{{ c.split(' ')[0] }}</b> {{ c.slice(c.indexOf(' ') + 1) }}</li></ul>
     </template>
   </section>
 </template>

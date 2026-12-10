@@ -13,6 +13,7 @@ const pct = (n: number) => (total.value ? (100 * n) / total.value : 0)
       <h1>{{ o.name }}</h1>
       <span class="pill" :class="o.state">{{ o.state }}</span>
       <span class="ladder">{{ o.ladder }}</span>
+      <span v-if="o.endpointUp !== undefined" class="pill" :class="o.endpointUp ? 'running' : 'bad'" title="the model endpoint of the first ladder entry, probed every 30s">{{ o.endpointUp ? '● model online' : '● model offline' }}</span>
       <slot />
     </div>
     <div class="progress">
@@ -26,6 +27,7 @@ const pct = (n: number) => (total.value ? (100 * n) / total.value : 0)
     </div>
     <div class="stats">
       <div><b>{{ o.uptime || '–' }}</b><small>uptime</small></div>
+      <div><b>{{ o.age || '–' }}</b><small>since first start</small></div>
       <div><b>{{ o.stats.greens }}</b><small>greens this run</small></div>
       <div><b>{{ o.stats.capAborts }}</b><small>cap aborts</small></div>
       <div><b>{{ o.stats.medianCtx || '–' }}</b><small>median ctx (green)</small></div>

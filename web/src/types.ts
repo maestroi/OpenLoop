@@ -14,7 +14,7 @@ export interface ProofRow {
 export interface Overview {
   name: string
   state: 'running' | 'stopped' | 'done' | 'waiting' | 'awaiting-key' | 'failed'
-  ladder: string; rev: string; uptime: string
+  ladder: string; rev: string; uptime: string; age?: string; endpointUp?: boolean
   done: number; open: number; blocked: number
   milestones: Milestone[] | null
   stats: { greens: number; capAborts: number; medianCtx: string }

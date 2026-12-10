@@ -145,3 +145,13 @@ func TestOverviewRedactsBareTokens(t *testing.T) {
 		t.Fatal("plan text")
 	}
 }
+
+func TestFmtCall(t *testing.T) {
+	got := fmtCall("bash", []byte(`{"command":"sed -n '762,795p' /repo/PLAN.md","workdir":"/repo"}`))
+	if got != "bash sed -n '762,795p' PLAN.md" {
+		t.Fatal(got)
+	}
+	if got := fmtCall("read", []byte(`{"filePath":"/home/x/projects/q/chip8-core/src/lib.rs"}`)); got != "read …/chip8-core/src/lib.rs" {
+		t.Fatal(got)
+	}
+}

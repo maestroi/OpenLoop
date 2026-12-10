@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import type { Overview } from '../types'
+import SteerForm from './SteerForm.vue'
 defineProps<{ o: Overview }>()
+const open = ref(false)
 </script>
 
 <template>
@@ -19,6 +22,7 @@ defineProps<{ o: Overview }>()
       </li>
       <li v-if="!o.tickets.length" class="dim">no tickets</li>
     </ul>
-    <router-link class="btn" :to="`/p/${encodeURIComponent(o.name)}/plan`">new ticket</router-link>
+    <button class="btn" @click="open = !open">{{ open ? 'close' : 'new ticket' }}</button>
+    <SteerForm v-if="open" :name="o.name" initial-kind="bug" />
   </section>
 </template>

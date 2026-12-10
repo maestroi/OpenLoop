@@ -3,9 +3,9 @@ import { computed, ref } from 'vue'
 import { post, projectPath } from '../api'
 import { useWhoami } from '../whoami'
 
-const props = defineProps<{ name: string }>()
+const props = defineProps<{ name: string; initialKind?: string }>()
 const { isAdmin } = useWhoami()
-const kind = ref('add')
+const kind = ref(props.initialKind ?? 'add')
 const urgency = ref('normal')
 const incId = ref('')
 const text = ref('')

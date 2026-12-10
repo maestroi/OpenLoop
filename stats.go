@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -125,7 +126,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			st.stepStart = e.Timestamp
 		case "tool_use":
 			st.tools++
-			st.calls = append(st.calls, tail(redact(e.Part.Tool+" "+string(e.Part.State.Input)), 90)) // shown on the dashboard: no secrets
+			st.calls = append(st.calls, fmtCall(e.Part.Tool, e.Part.State.Input)) // shown on the dashboard: no secrets
 			if len(st.calls) > 8 {
 				st.calls = st.calls[1:]
 			}
@@ -238,4 +239,34 @@ func sessionStats(lines []string) []roleStat {
 		return out[i].Role+out[i].Model < out[j].Role+out[j].Model
 	})
 	return out
+}
+
+// fmtCall turns a tool call into one readable line for the dashboard: "bash cargo test -p core", "read src/lib.rs"
+// (the main argument only, the repo path stripped), redacted and cut at 90 characters.
+func fmtCall(tool string, input []byte) string {
+	var in map[string]any
+	arg := string(input)
+	if json.Unmarshal(input, &in) == nil {
+		arg = ""
+		for _, k := range []string{"command", "filePath", "path", "pattern", "url", "query", "description"} {
+			if v, ok := in[k].(string); ok && v != "" {
+				arg = v
+				if p := strings.Split(v, "/"); (k == "filePath" || k == "path") && len(p) > 4 && strings.HasPrefix(v, "/") {
+					arg = "…/" + strings.Join(p[len(p)-3:], "/") // a long absolute path: its last three parts say enough
+				}
+				break
+			}
+		}
+		if wd, _ := in["workdir"].(string); wd != "" {
+			arg = strings.ReplaceAll(arg, strings.TrimRight(wd, "/")+"/", "")
+		}
+	}
+	if wd, err := os.Getwd(); err == nil {
+		arg = strings.ReplaceAll(arg, wd+"/", "")
+	}
+	s := redact(strings.Join(strings.Fields(tool+" "+arg), " "))
+	if r := []rune(s); len(r) > 90 {
+		s = string(r[:89]) + "…"
+	}
+	return s
 }

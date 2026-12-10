@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -373,6 +374,8 @@ type overview struct {
 	Ladder     string          `json:"ladder"`
 	Rev        string          `json:"rev"`
 	Uptime     string          `json:"uptime"`
+	Age        string          `json:"age,omitempty"`        // since the project's first start (the first banner in the log)
+	EndpointUp *bool           `json:"endpointUp,omitempty"` // the first ladder model's endpoint answers; nil = unknown
 	Done       int             `json:"done"`
 	Open       int             `json:"open"`
 	Blocked    int             `json:"blocked"`
@@ -432,6 +435,19 @@ func overviewOf(p project) overview {
 		last = lines[len(lines)-1]
 	}
 	o.State = loopState(repo, last)
+	if head := readHead(repo+"/openloop.log", 64<<10); head != "" {
+		if m := startedRe.FindStringSubmatch(head); m != nil {
+			if t, err := time.ParseInLocation("2006-01-02 15:04", m[1], time.Local); err == nil {
+				o.Age = fmtDur(time.Since(t))
+			}
+		}
+	}
+	if first, _, _ := strings.Cut(o.Ladder, ","); first != "" {
+		if u := modelURL(strings.TrimSpace(first)); u != "" {
+			up := endpointUp(u)
+			o.EndpointUp = &up
+		}
+	}
 	if o.Tickets == nil { // the UI iterates these; null would need a check at every use
 		o.Tickets = []ticket{}
 	}
@@ -555,4 +571,42 @@ func medianGreenCtx(lines []string) string {
 	}
 	sort.Ints(ctx)
 	return k(ctx[len(ctx)/2])
+}
+
+func readHead(path string, n int) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b := make([]byte, n)
+	k, _ := io.ReadFull(f, b)
+	return string(b[:k])
+}
+
+// endpointUp is modelUp cached for 30s: the overview is rebuilt every few seconds per viewer, and a dead endpoint
+// costs a full probe timeout.
+var (
+	epMu    sync.Mutex
+	epCache = map[string]struct {
+		up bool
+		at time.Time
+	}{}
+)
+
+func endpointUp(u string) bool {
+	epMu.Lock()
+	c, ok := epCache[u]
+	epMu.Unlock()
+	if ok && time.Since(c.at) < 30*time.Second {
+		return c.up
+	}
+	up := modelUp(u)
+	epMu.Lock()
+	epCache[u] = struct {
+		up bool
+		at time.Time
+	}{up, time.Now()}
+	epMu.Unlock()
+	return up
 }

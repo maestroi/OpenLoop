@@ -17,3 +17,10 @@ export function lineClass(l: string): string {
   if (l.includes('] split [') || l.includes('] lead:') || l.includes('] handoff [')) return 'c'
   return ''
 }
+
+// ago: "12s ago", "4m ago", "3h ago", "2d ago" for a log timestamp ("2026-12-10T12:46:58", local time)
+export function ago(ts: string, nowMs: number): string {
+  const s = Math.max(0, Math.floor((nowMs - new Date(ts).getTime()) / 1000))
+  if (Number.isNaN(s)) return ''
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`
+}

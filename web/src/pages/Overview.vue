@@ -23,7 +23,7 @@ const { state, connected, error } = useProject(name.value)
     <p v-if="!state && !error" class="dim">loading…</p>
     <template v-if="state">
       <p v-if="!connected" class="warn">live updates disconnected, reconnecting…</p>
-      <HeaderStrip :o="state"><ProjectControls :name="name" restart-only /></HeaderStrip>
+      <HeaderStrip :o="state"><ProjectControls :name="name" :state="state.state" /></HeaderStrip>
       <div class="cols">
         <NowCard :now="state.now" :state="state.state" />
         <PlanCard :o="state" />

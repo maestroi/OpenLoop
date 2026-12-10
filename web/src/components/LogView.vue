@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { copyText } from '../clipboard'
 import { projectPath } from '../api'
 import { lineClass } from '../format'
 
 const props = defineProps<{ name: string; lines: string[]; follow?: boolean }>()
 const box = ref<HTMLElement | null>(null)
+// newest line on top, so following the log needs no scrolling
+const newestFirst = computed(() => [...props.lines].reverse())
 const copied = ref('')
 
 // Lines are rendered as text nodes only; log content never becomes HTML.
 watch(() => [props.lines.length, props.follow], async () => {
   await nextTick()
-  if (props.follow && box.value) box.value.scrollTop = box.value.scrollHeight
+  if (props.follow && box.value) box.value.scrollTop = 0
 })
 
 async function copy(text: string, what: string) {
@@ -32,6 +34,6 @@ const copyLast = () => copy(props.lines.slice(-200).join('\n'), 'last 200 lines'
       <span v-if="copied" class="dim">copied {{ copied }}</span>
       <slot />
     </div>
-    <div ref="box" class="log tall"><div v-for="(l, i) in lines" :key="i" class="ln" :class="lineClass(l)">{{ l }}</div></div>
+    <div ref="box" class="log tall"><div v-for="(l, i) in newestFirst" :key="i" class="ln" :class="lineClass(l)">{{ l }}</div></div>
   </div>
 </template>
