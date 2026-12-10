@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -715,5 +716,17 @@ func TestSessionLineCarriesID(t *testing.T) {
 	}
 	if got = sessionSummary("increment", "m/x", "1m", &stats{start: time.Now()}); strings.Contains(got, "session") {
 		t.Fatal(got)
+	}
+}
+
+func TestKillGroupEndsChildrenHoldingThePipe(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", "sleep 30 & sleep 30") // like git -> sh -> ssh: a child keeps stdout open
+	killGroup(cmd)
+	start := time.Now()
+	cmd.CombinedOutput()
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("Wait blocked %s after the timeout", d)
 	}
 }

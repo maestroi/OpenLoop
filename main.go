@@ -359,6 +359,7 @@ func verify(repo string) (string, error) {
 func killGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 10 * time.Second // a child that left the group (setsid) must not keep Wait blocked on its pipe
 }
 
 func tail(s string, n int) string {
@@ -733,7 +734,9 @@ func gitPush(repo string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, "git", "-C", repo, "push", "-u", remote, branch).CombinedOutput(); err != nil && !pushWarned {
+	cmd := exec.CommandContext(ctx, "git", "-C", repo, "push", "-u", remote, branch)
+	killGroup(cmd) // the ssh child (GIT_SSH_COMMAND runs via sh) outlived a git-only kill and held the pipe: a loop hung 1h50m
+	if out, err := cmd.CombinedOutput(); err != nil && !pushWarned {
 		pushWarned = true
 		fmt.Fprintf(os.Stderr, "WARN push to %s failed (further failures silent): %s\n", remote, firstLines(string(out), 2))
 	}
