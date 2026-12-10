@@ -512,6 +512,14 @@ func newHandler(cfg webCfg) http.Handler {
 		}{rows, cfg.Ctl != nil && role(r) == roleAdmin, cfg.Token != "" || cfg.AdminToken != "", modelCatalog()})
 	})
 	registerAPI(mux, cfg, need)
+	spa := spaHandler() // the new dashboard; "/" and "/projects" move to it when the template pages are removed
+	for _, prefix := range []string{"/p/", "/assets/"} {
+		mux.HandleFunc(prefix, func(w http.ResponseWriter, r *http.Request) {
+			if need(w, r) {
+				spa.ServeHTTP(w, r)
+			}
+		})
+	}
 	mux.HandleFunc("/api/models", func(w http.ResponseWriter, r *http.Request) {
 		if need(w, r) {
 			modelsHandler(w, r)

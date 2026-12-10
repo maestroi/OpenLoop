@@ -29,6 +29,9 @@ ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" true 2>/dev/null || { echo "can
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 git archive HEAD | tar -x -C "$tmp"
 echo "$rev" >"$tmp/.deployed-rev"
+# build the UI here (pinned Node image, tests included) and drop it into the tree the VM will compile; no Node or Docker on the VM
+rm -rf "$tmp/web/dist"
+docker build --target web --output "type=local,dest=$tmp/web/dist" "$tmp" || { echo "frontend build failed; nothing deployed" >&2; exit 1; }
 ssh -o BatchMode=yes "$host" "mkdir -p '$dir'"
 # the built binary (and a git checkout, if the dir was cloned) live in the same dir on the VM; --delete must not remove them
 rsync -a --delete -e "ssh -o BatchMode=yes" --exclude /openloop --exclude /.git "$tmp"/ "$host:$dir/"

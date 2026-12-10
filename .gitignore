@@ -1,5 +1,8 @@
 openloop
 openloop.log
-dist/
+/dist/
+web/node_modules/
+web/dist/*
+!web/dist/index.html
 .deploy-host
 .superpowers/

@@ -58,6 +58,10 @@ A read-only dashboard with an Overview tab (refreshes every 15 s) and a Files ta
 
 It only shows the repos named on the command line. Without a token it only answers loopback `Host` headers and refuses to bind a non-local address. Put it behind your reverse proxy with TLS if it leaves the LAN (the cookie is marked Secure when it sees HTTPS). There are no start/stop controls on purpose.
 
+## Building the dashboard UI
+
+The dashboard is a Vue app in `web/`, embedded in the binary from `web/dist`. A committed placeholder `web/dist/index.html` keeps plain `go build` and `go test` working without Node. The real build runs in Docker (pinned base images, no Node on the VM): `docker build --target web .` runs the frontend tests and build, `docker build .` produces the binary with the UI inside. `deploy/deploy.sh` runs the frontend stage on your machine and ships the result with the source; release CI does the same with `npm ci && npm run build`.
+
 ## Running as services on a VM (several projects, controlled from the web UI)
 
 ```

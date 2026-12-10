@@ -1,0 +1,7 @@
+.git
+.superpowers
+web/node_modules
+web/dist
+openloop
+openloop.log
+.deploy-host
