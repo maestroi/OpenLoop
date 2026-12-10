@@ -24,6 +24,7 @@ type stats struct {
 	repeats, sinceEdit, noEditLimit     int          // identical calls in a row; tool calls since the last edit; abort threshold for the latter
 	ctxCap                              int          // abort once the context passes this many tokens (0 = no cap)
 	calls                               []string     // the last few tool calls, for the live view
+	sessionID, text                     string       // opencode session id; the agent's visible reply text
 	onEvent                             func(*stats) // called after each tool call and step (live view)
 }
 
@@ -46,10 +47,12 @@ func k(n int) string {
 
 type event struct {
 	Type      string                         `json:"type"`
+	SessionID string                         `json:"sessionID"`
 	Timestamp int64                          `json:"timestamp"`
 	Error     struct{ Type, Message string } `json:"error"`
 	Part      struct {
 		Tool  string `json:"tool"`
+		Text  string `json:"text"` // a text part's delta
 		State struct {
 			Status string
 			Input  json.RawMessage
@@ -112,7 +115,12 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 		if json.Unmarshal(sc.Bytes(), &e) != nil {
 			continue
 		}
+		if e.SessionID != "" {
+			st.sessionID = e.SessionID
+		}
 		switch e.Type {
+		case "text":
+			st.text += e.Part.Text
 		case "step_start":
 			st.stepStart = e.Timestamp
 		case "tool_use":

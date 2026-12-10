@@ -99,6 +99,20 @@ func TestReadEventsCtxCap(t *testing.T) {
 	}
 }
 
+// the handoff needs the session id and the reply text (opencode streams text as deltas); a tool call in a handoff stops it.
+func TestReadEventsHandoff(t *testing.T) {
+	ev := `{"type":"step_start","sessionID":"ses_1"}
+{"type":"text","sessionID":"ses_1","part":{"text":"disp waits "}}
+{"type":"text","sessionID":"ses_1","part":{"text":"for vblank"}}
+{"type":"tool_use","sessionID":"ses_1","part":{"tool":"read","state":{"status":"completed","input":{}}}}
+`
+	stops := 0
+	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")), func() { stops++ }, func(s *stats) { s.noEditLimit = 1 })
+	if st.sessionID != "ses_1" || st.text != "disp waits for vblank" || stops != 1 {
+		t.Fatalf("id %q text %q stops %d", st.sessionID, st.text, stops)
+	}
+}
+
 func TestBranchAndPush(t *testing.T) {
 	dir, remote := t.TempDir(), t.TempDir()
 	git := func(d string, args ...string) string {

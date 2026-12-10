@@ -159,7 +159,7 @@ func main() {
 			prompt = rolePrompt(role, repo, line, lastFail)
 		}
 		start := time.Now()
-		reason, tooBig := "", false
+		reason, tooBig, findings := "", false, ""
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
 			if (time.Since(start) < quickFail && !selfAbort(lastSessionErr)) || strings.HasPrefix(lastSessionErr, "provider.") { // opencode/model down: not this increment's fault
 				gitReset(repo, headBefore)
@@ -169,6 +169,9 @@ func main() {
 				continue
 			}
 			reason, tooBig = "session failed or timed out (increment likely too big): "+lastSessionErr, true
+			if selfAbort(lastSessionErr) && !strings.HasPrefix(lastSessionErr, "aborted after no model output") { // a hung server would hang the handoff too
+				findings = handoff(repo, modelFor("increment", attempts[line]), log) // before the reset: anything it writes is reverted
+			}
 		} else if contains(changedFiles(repo, headBefore), "verify.sh") {
 			reason = "session modified verify.sh, which is not allowed"
 		} else if why := roleGuard(role, changedFiles(repo, headBefore)); why != "" {
@@ -188,6 +191,10 @@ func main() {
 			log.log("attempt %d failed: %s", attempts[line], firstLines(reason, 4))
 			gitReset(repo, headBefore)
 			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
+			if findings != "" {
+				appendNote(repo, fmt.Sprintf("- [handoff] what attempt %d found before it was stopped: %s", attempts[line], findings))
+				reason += "\nWhat that session found before it was stopped (start from this, do not redo it):\n" + findings
+			}
 			lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
 			if contradictionRe.MatchString(reason) {
 				greens = triageEvery // the project files disagree: the lead rules on it before the next attempt
@@ -470,7 +477,7 @@ const stallLimit = 6 * time.Minute
 
 // capped roles never get the top-rung x3 time: research and the QA roles are short by design.
 func capped(name string) bool {
-	return name == "qa" || name == "review" || name == "split" || name == "lead" || strings.HasPrefix(name, "bootstrap ACCEPTANCE")
+	return name == "qa" || name == "review" || name == "split" || name == "handoff" || name == "lead" || strings.HasPrefix(name, "bootstrap ACCEPTANCE")
 }
 
 func timeoutFor(name string) time.Duration {
@@ -485,6 +492,8 @@ func timeoutFor(name string) time.Duration {
 		return incrementTimeout
 	case "review", "qa":
 		return 10 * time.Minute
+	case "handoff":
+		return 5 * time.Minute
 	case "curate":
 		return 10 * time.Minute
 	case "analyze":
@@ -502,9 +511,30 @@ func selfAbort(err string) bool {
 // ponytail: package var since the loop is single-threaded; return a struct if that changes.
 var lastSessionErr string
 
+// lastSessionID and lastSessionText: the most recent session's opencode id and visible reply.
+var lastSessionID, lastSessionText string
+
+const handoffPrompt = `OpenLoop stopped this session (it ran out of room); your changes will be reverted. Do not call any tools. Reply in at most 10 short lines, for the next session, which starts this increment from scratch: what you established (exact values, addresses, file:line, commands and the real output you saw), what you ruled out, and the single next step. Only facts you observed; mark guesses as guesses.`
+
+// handoff resumes the increment session the loop just killed and asks it, without tools, what it found,
+// so the next attempt (or the split) starts from that instead of repeating the same investigation.
+func handoff(repo, model string, log *logger) string {
+	id, err := lastSessionID, lastSessionErr
+	defer func() { lastSessionErr = err }() // the caller still needs the abort reason
+	if id == "" || os.Getenv("OPENLOOP_HANDOFF") == "off" {
+		return ""
+	}
+	runSession(repo, "handoff", model, handoffPrompt, log, "--session", id) // a tool call stops it, but the text so far still counts
+	h := strings.TrimSpace(lastSessionText)
+	if len(h) > 1500 {
+		h = strings.ToValidUTF8(h[:1500], "")
+	}
+	return h
+}
+
 // runSession runs opencode with JSON events and logs one summary line:
 // steps, tools, peak context, compactions, output tok/s. Agent text is not echoed.
-func runSession(repo, name, model, prompt string, log *logger) bool {
+func runSession(repo, name, model, prompt string, log *logger, extra ...string) bool {
 	if !waitForModel(model, log) {
 		lastSessionErr = "provider.unreachable: model endpoint down"
 		log.log("%s skipped: model endpoint still down", name)
@@ -518,7 +548,7 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
 	agArgs, agEnv := agentArgs()
-	args := append(append(append([]string{"run"}, modelArgs(model)...), agArgs...), "--format", "json", "--auto", prompt)
+	args := append(append(append(append([]string{"run"}, modelArgs(model)...), agArgs...), extra...), "--format", "json", "--auto", prompt)
 	cmd := exec.CommandContext(ctx, "opencode", args...)
 	cmd.Dir = repo
 	cmd.Env = append(childEnv(os.Environ()), agEnv...)
@@ -533,6 +563,9 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 	var opts []func(*stats)
 	if name == "analyze" || name == "review" || name == "qa" { // read-only roles: no edits is their normal state
 		opts = append(opts, func(s *stats) { s.noEditLimit = 1 << 30 })
+	}
+	if name == "handoff" { // answer from memory: the first tool call ends it
+		opts = append(opts, func(s *stats) { s.noEditLimit = 1 })
 	}
 	if name == "increment" { // green increments peak far below this; past it a small model drifts (run 2: pass median 28k, fail 84k)
 		cap := 100_000
@@ -567,7 +600,7 @@ func runSession(repo, name, model, prompt string, log *logger) bool {
 	})
 	st := readEvents(out, log, cancel, opts...)
 	os.Remove(gitSub(repo, "openloop-live.json"))
-	lastSessionErr = st.lastErr
+	lastSessionErr, lastSessionID, lastSessionText = st.lastErr, st.sessionID, st.text
 	if stalled.Load() {
 		lastSessionErr = "aborted after no model output for " + stallLimit.String()
 		log.log("ABORT: %s", lastSessionErr)
