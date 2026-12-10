@@ -39,3 +39,38 @@ func TestSPAFallback(t *testing.T) {
 		t.Fatalf("no auth: %d %s", w.Code, w.Header().Get("Location"))
 	}
 }
+
+func TestOldDashboardGone(t *testing.T) {
+	h := serveHandler([]string{apiRepo(t)}, "")
+	for _, p := range []string{"/", "/projects", "/p/x/overview"} {
+		req := httptest.NewRequest("GET", p, nil)
+		req.Host = "localhost:8080"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		body := w.Body.String()
+		if w.Code != 200 || !strings.Contains(body, "<html") || strings.Contains(body, "repoView") || strings.Contains(body, "<header>") || strings.Contains(body, "setInterval") {
+			t.Fatalf("%s: %d %.200s", p, w.Code, body)
+		}
+	}
+}
+
+func TestProjectListCarriesControlFieldsForAdminsOnly(t *testing.T) {
+	c, _ := newTestCtl(t)
+	if _, err := c.create("alpha", brief, "git@github.com:o/r.git", "p1/m#medium"); err != nil {
+		t.Fatal(err)
+	}
+	h := newHandler(webCfg{Projects: func() []project { return loadProjects(c.projDir()) }, Token: "viewer-token", AdminToken: "admin-token-0123456789", Ctl: c})
+	get := func(bearer string) string {
+		req := httptest.NewRequest("GET", "/api/projects", nil)
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Body.String()
+	}
+	if b := get("admin-token-0123456789"); !strings.Contains(b, `"ladder":"p1/m#medium"`) || !strings.Contains(b, `"pubKey":"`) || !strings.Contains(b, `"provider":"p1"`) {
+		t.Fatal(b)
+	}
+	if b := get("viewer-token"); strings.Contains(b, "pubKey") || strings.Contains(b, "ladder") || !strings.Contains(b, `"name":"alpha"`) {
+		t.Fatal(b)
+	}
+}

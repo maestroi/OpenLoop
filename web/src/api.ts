@@ -32,3 +32,8 @@ export async function post<T = unknown>(path: string, body?: unknown): Promise<T
   })
   return (await check(r)).json()
 }
+
+// postRaw sends a file as the raw request body (the assets endpoint).
+export async function postRaw<T = unknown>(path: string, body: Blob): Promise<T> {
+  return (await check(await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'X-OpenLoop': '1' }, body }))).json()
+}

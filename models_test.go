@@ -94,7 +94,7 @@ func TestAssetsUpload(t *testing.T) {
 	}
 }
 
-func TestProjectsPageGuideModelsAndUploadAPI(t *testing.T) {
+func TestProjectListModelsAndUploadAPI(t *testing.T) {
 	writeCatalog(t)
 	c, _ := newTestCtl(t)
 	if _, err := c.create("remoteone", brief, "git@github.com:maestroi/QwenBoy.git", "prov/small"); err != nil {
@@ -115,15 +115,14 @@ func TestProjectsPageGuideModelsAndUploadAPI(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	page := do("GET", "/projects", "admintoken-0123456789", nil, nil).Body.String()
-	for _, want := range []string{"https://github.com/maestroi/QwenBoy/settings/keys/new", "Allow write access", "ssh-ed25519", `"prov/big#xhigh"`, "Models, ROMs and other files", "Add the evidence rule"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("projects page lacks %q", want)
+	list := do("GET", "/api/projects", "admintoken-0123456789", nil, nil).Body.String()
+	for _, want := range []string{"https://github.com/maestroi/QwenBoy/settings/keys/new", "ssh-ed25519", `"ladder":"prov/small"`} {
+		if !strings.Contains(list, want) {
+			t.Errorf("admin project list lacks %q", want)
 		}
 	}
-	viewer := do("GET", "/projects", "viewtoken", nil, nil).Body.String()
-	if strings.Contains(viewer, "ssh-ed25519") && strings.Contains(viewer, "Allow write access") && strings.Contains(viewer, "New project") {
-		t.Error("viewer must not get the admin forms")
+	if viewer := do("GET", "/api/projects", "viewtoken", nil, nil).Body.String(); strings.Contains(viewer, "ssh-ed25519") || strings.Contains(viewer, "keys/new") || !strings.Contains(viewer, "remoteone") {
+		t.Errorf("viewer list must name the projects but not carry the deploy key: %s", viewer)
 	}
 	if w := do("GET", "/api/models", "viewtoken", nil, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "prov/small") || strings.Contains(w.Body.String(), "SECRETKEY") {
 		t.Fatalf("/api/models: %d %s", w.Code, w.Body.String())

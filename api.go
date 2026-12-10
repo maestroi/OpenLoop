@@ -91,6 +91,20 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			Open    int    `json:"open"`
 			Blocked int    `json:"blocked"`
 			Now     string `json:"now"`
+			// what the project controls need; admins only (a public key and the model ladder are not for viewers)
+			Provider string   `json:"provider,omitempty"`
+			Ladder   string   `json:"ladder,omitempty"`
+			Remote   string   `json:"remote,omitempty"`
+			KeysURL  string   `json:"keysUrl,omitempty"`
+			PubKey   string   `json:"pubKey,omitempty"`
+			Assets   []string `json:"assets,omitempty"`
+		}
+		var managed map[string]projView
+		if cfg.Ctl != nil && role(r) == roleAdmin {
+			managed = map[string]projView{}
+			for _, pv := range cfg.Ctl.list() {
+				managed[pv.Name] = pv
+			}
 		}
 		rows := []row{}
 		for _, p := range uniqueNames(cfg.Projects()) {
@@ -98,9 +112,12 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			if s := ctlState(p.Name); s != "" {
 				o.State = s
 			}
-			rw := row{p.Name, o.State, o.Done, o.Open, o.Blocked, ""}
+			rw := row{Name: p.Name, State: o.State, Done: o.Done, Open: o.Open, Blocked: o.Blocked}
 			if o.Now != nil {
 				rw.Now = o.Now.Role + ": " + o.Now.Increment
+			}
+			if pv, ok := managed[p.Name]; ok {
+				rw.Provider, rw.Ladder, rw.Remote, rw.KeysURL, rw.PubKey, rw.Assets = pv.Provider, pv.Ladder, pv.Remote, pv.KeysURL, pv.PubKey, pv.Assets
 			}
 			rows = append(rows, rw)
 		}

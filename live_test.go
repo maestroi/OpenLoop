@@ -192,25 +192,30 @@ func TestDashboardShowsEvidenceLiveAndServesImages(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	page := get("/").Body.String()
-	if !strings.Contains(page, "12 distinct colours") || !strings.Contains(page, "/evidence?r=0&f=frame.ppm") || strings.Contains(page, "evil.sh") {
-		t.Fatalf("evidence not shown properly:\n%s", page)
+	name := filepath.Base(repo)
+	proof := get("/api/projects/" + name + "/proof").Body.String()
+	if !strings.Contains(proof, `"frame.ppm"`) || !strings.Contains(proof, `"evidence.txt"`) || strings.Contains(proof, "evil.sh") {
+		t.Fatalf("evidence not listed properly: %s", proof)
 	}
-	if w := get("/evidence?r=0&f=frame.ppm"); w.Code != 200 || w.Header().Get("Content-Type") != "image/png" || !strings.HasPrefix(w.Body.String(), "\x89PNG") {
+	img := "/evidence?p=" + name + "&f="
+	if w := get(img + "frame.ppm"); w.Code != 200 || w.Header().Get("Content-Type") != "image/png" || !strings.HasPrefix(w.Body.String(), "\x89PNG") {
 		t.Fatalf("png: %d %s", w.Code, w.Header().Get("Content-Type"))
 	}
 	os.WriteFile(filepath.Join(repo, "secret.txt"), []byte("TOPSECRET"), 0644)
 	os.Symlink(filepath.Join(repo, "secret.txt"), filepath.Join(ev, "link.txt"))
-	if w := get("/evidence?r=0&f=link.txt"); w.Code == 200 || strings.Contains(w.Body.String(), "TOPSECRET") {
+	if w := get(img + "link.txt"); w.Code == 200 || strings.Contains(w.Body.String(), "TOPSECRET") {
 		t.Fatalf("symlink followed: %d", w.Code)
 	}
-	if strings.Contains(get("/").Body.String(), "TOPSECRET") {
-		t.Fatal("symlink content shown on the dashboard")
+	if strings.Contains(get("/api/projects/"+name).Body.String(), "TOPSECRET") || strings.Contains(get("/api/projects/"+name+"/proof").Body.String(), "TOPSECRET") {
+		t.Fatal("symlink content shown by the API")
 	}
-	for _, p := range []string{"/evidence?r=0&f=evil.sh", "/evidence?r=0&f=../PLAN.md", "/evidence?r=9&f=frame.ppm", "/evidence?r=0&f=missing.png"} {
-		if w := get(p); w.Code == 200 {
-			t.Errorf("%s must not be served", p)
+	for _, f := range []string{"evil.sh", "../PLAN.md", "missing.png"} {
+		if w := get(img + f); w.Code == 200 {
+			t.Errorf("%s must not be served", f)
 		}
+	}
+	if w := get("/evidence?p=nope&f=frame.ppm"); w.Code == 200 {
+		t.Error("unknown project must not serve")
 	}
 }
 

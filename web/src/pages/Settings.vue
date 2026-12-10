@@ -5,6 +5,7 @@ import { getJSON, post, projectPath } from '../api'
 import { useWhoami } from '../whoami'
 import TopBar from '../components/TopBar.vue'
 import ProjectControls from '../components/ProjectControls.vue'
+import RungSelect from '../components/RungSelect.vue'
 
 interface Settings { path: string; rev: string; ladder: string; managed: boolean; endpoints: { name: string; up: boolean }[] }
 const route = useRoute()
@@ -42,7 +43,7 @@ async function save() {
       <template v-if="isAdmin() && s.managed">
         <h2>Model ladder</h2>
         <p class="dim">attempt 1 uses the first rung, attempt 2 the second, … (applies at the next start)</p>
-        <select v-for="(_, i) in rungs" :key="i" v-model="rungs[i]"><option value="">–</option><option v-for="m in models" :key="m">{{ m }}</option></select>
+        <RungSelect v-model="rungs" :models="models" />
         <button class="btn" @click="save">save ladder</button>
         <span v-if="msg" class="dim"> {{ msg }}</span>
         <h2>Loop</h2>

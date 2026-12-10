@@ -488,13 +488,14 @@ func TestServeTokenAndEscaping(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "openloop.log"), []byte("[2026-12-07T11:00:00] branch: x\n<script>alert(1)</script>\n"), 0644)
 	srv := httptest.NewServer(serveHandler([]string{dir}, "tok"))
 	defer srv.Close()
-	if r, _ := http.Get(srv.URL); r.StatusCode != 401 {
+	api := srv.URL + "/api/projects/" + filepath.Base(dir)
+	if r, _ := http.Get(api); r.StatusCode != 401 {
 		t.Fatalf("no token: %d", r.StatusCode)
 	}
-	r, _ := http.Get(srv.URL + "?token=tok")
+	r, _ := http.Get(api + "?token=tok")
 	body, _ := io.ReadAll(r.Body)
-	if r.StatusCode != 200 || strings.Contains(string(body), "<script>alert") || !strings.Contains(string(body), "&lt;script&gt;") {
-		t.Fatalf("status %d, body not escaped: %s", r.StatusCode, body)
+	if r.StatusCode != 200 || strings.Contains(string(body), "<script>") || !strings.Contains(string(body), `alert(1)`) {
+		t.Fatalf("status %d, body not JSON-escaped: %s", r.StatusCode, body)
 	}
 }
 
@@ -588,7 +589,7 @@ func TestMaybeCurateSkipsUntilNotesGrow(t *testing.T) {
 	}
 }
 
-func TestFilesTabWhitelist(t *testing.T) {
+func TestFilesEndpointWhitelist(t *testing.T) {
 	dir := t.TempDir()
 	exec.Command("git", "-C", dir, "init", "-q").Run()
 	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [x] done one\n- [ ] next <b>one</b>\n"), 0644)
@@ -596,26 +597,26 @@ func TestFilesTabWhitelist(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("TOPSECRET"), 0644)
 	srv := httptest.NewServer(serveHandler([]string{dir}, ""))
 	defer srv.Close()
-	get := func(q string) string {
-		req, _ := http.NewRequest("GET", srv.URL+q, nil)
+	get := func(key string) (int, string) {
+		req, _ := http.NewRequest("GET", srv.URL+"/api/projects/"+filepath.Base(dir)+"/files/"+key, nil)
 		req.Host = "127.0.0.1"
 		r, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		b, _ := io.ReadAll(r.Body)
-		return string(b)
+		return r.StatusCode, string(b)
 	}
-	for _, q := range []string{"/?tab=files&f=secret.txt", "/?tab=files&f=../secret.txt", "/?tab=files&f=%2e%2e%2fsecret.txt"} {
-		if body := get(q); strings.Contains(body, "TOPSECRET") || !strings.Contains(body, "done one") {
-			t.Fatalf("%s: must fall back to the plan and never read arbitrary files", q)
+	for _, key := range []string{"secret.txt", "..%2fsecret.txt", "%2e%2e%2fsecret.txt", "secret"} {
+		if code, body := get(key); code == 200 || strings.Contains(body, "TOPSECRET") {
+			t.Fatalf("%s: arbitrary files must never be served (%d)", key, code)
 		}
 	}
-	if body := get("/?tab=files&f=notes"); !strings.Contains(body, "a note") || strings.Contains(body, "<b>one</b>") {
+	if code, body := get("notes"); code != 200 || !strings.Contains(body, "a note") {
 		t.Fatal("notes view wrong")
 	}
-	if body := get("/?tab=files&f=plan"); !strings.Contains(body, "&lt;b&gt;one&lt;/b&gt;") {
-		t.Fatal("file content must be escaped")
+	if code, body := get("plan"); code != 200 || !strings.Contains(body, "<b>one</b>") { // raw text, served as text/plain; the UI never renders it as HTML
+		t.Fatal("plan must be served raw")
 	}
 }
 
