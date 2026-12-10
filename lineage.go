@@ -204,12 +204,10 @@ func consult(repo, root string, log *logger) bool {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, envOr("OPENLOOP_CONSULT_CMD", "cursor-agent"), "-p", "--output-format", "text", "--model", model, "--force", "--trust", "--sandbox", "enabled", "--workspace", repo, prompt)
 	cmd.Dir = repo
-	// childEnv strips every secret-looking variable (loop tokens, other keys); the consultant gets back only its own key.
+	// childEnv strips every secret-looking variable, CURSOR_API_KEY included: the consultant authenticates with its stored
+	// `cursor-agent login`, so no key sits in the environment its shells inherit (and could print into HINTS.md).
 	// --force runs its shell commands unattended, so Cursor's sandbox confines them; the revert below covers the repo.
 	cmd.Env = childEnv(os.Environ())
-	if k := os.Getenv("CURSOR_API_KEY"); k != "" {
-		cmd.Env = append(cmd.Env, "CURSOR_API_KEY="+k)
-	}
 	killGroup(cmd)
 	os.MkdirAll(filepath.Dir(consultsPath(repo)), 0700)
 	if !appendRegular(consultsPath(repo), []byte(time.Now().Format("2006-01-02")+" "+root+"\n")) { // counted even if the call fails: it may have cost money
