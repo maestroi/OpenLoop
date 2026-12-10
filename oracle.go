@@ -315,13 +315,23 @@ var checkTimeout = 10 * time.Minute
 
 // runCheck runs cmd with sh in dir; true = exit 0. The whole process group is killed on timeout.
 func runCheck(dir, cmd string) bool {
+	ok, _ := runCheckOut(dir, cmd)
+	return ok
+}
+
+// runCheckOut is runCheck that also returns the last 2 KB of the combined output.
+func runCheckOut(dir, cmd string) (bool, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, "sh", "-c", cmd)
 	c.Dir = dir
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-	return c.Run() == nil
+	out, err := c.CombinedOutput()
+	if len(out) > 2048 {
+		out = out[len(out)-2048:]
+	}
+	return err == nil, string(out)
 }
 
 // firstBad returns the first commit in commits (oldest first) at which pass is false, assuming the check passed before
@@ -422,7 +432,9 @@ func maybeRegress(repo, planPath string, greens *int, log *logger) bool {
 	state := readCheckState(repo)
 	queued := false
 	for _, c := range checks {
-		if runCheck(repo, c.Cmd) {
+		ok, out := runCheckOut(repo, c.Cmd)
+		appendCheckRun(repo, checkRun{Check: c.Name, Commit: head, Time: time.Now().Unix(), Pass: ok, Metric: parseMetric(out), Tail: redact(out)})
+		if ok {
 			state[c.Name] = head
 			continue
 		}
