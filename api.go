@@ -1,9 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"strconv"
+	"strings"
 )
 
 // uniqueNames makes project names unique for addressing by name: a repeat of "foo" becomes "foo-2", then "foo-3".
@@ -37,4 +41,132 @@ func redirectOldIndex(w http.ResponseWriter, r *http.Request, ps []project) bool
 	}
 	http.Redirect(w, r, "/p/"+url.PathEscape(ps[i].Name)+"/overview", http.StatusFound)
 	return true
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+const (
+	maxLogLines = 5000
+	logReadMax  = 4 << 20
+	maxFileRead = 400 << 10
+)
+
+// registerAPI mounts the JSON read API (GET, viewer role) used by the dashboard.
+func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, *http.Request) bool) {
+	// proj gates the request and resolves {name}; it writes the refusal itself.
+	proj := func(w http.ResponseWriter, r *http.Request) (project, bool) {
+		if !need(w, r) {
+			return project{}, false
+		}
+		p, ok := projectByName(uniqueNames(cfg.Projects()), r.PathValue("name"))
+		if !ok {
+			http.NotFound(w, r)
+		}
+		return p, ok
+	}
+	ctlState := func(name string) string {
+		if cfg.Ctl != nil {
+			for _, pv := range cfg.Ctl.list() {
+				if pv.Name == name && (pv.State == "awaiting-key" || pv.State == "failed") {
+					return pv.State
+				}
+			}
+		}
+		return ""
+	}
+	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
+		if !need(w, r) {
+			return
+		}
+		type row struct {
+			Name    string `json:"name"`
+			State   string `json:"state"`
+			Done    int    `json:"done"`
+			Open    int    `json:"open"`
+			Blocked int    `json:"blocked"`
+			Now     string `json:"now"`
+		}
+		rows := []row{}
+		for _, p := range uniqueNames(cfg.Projects()) {
+			o := overviewOf(p)
+			if s := ctlState(p.Name); s != "" {
+				o.State = s
+			}
+			rw := row{p.Name, o.State, o.Done, o.Open, o.Blocked, ""}
+			if o.Now != nil {
+				rw.Now = o.Now.Role + ": " + o.Now.Increment
+			}
+			rows = append(rows, rw)
+		}
+		writeJSON(w, rows)
+	})
+	mux.HandleFunc("GET /api/projects/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := proj(w, r); ok {
+			o := overviewOf(p)
+			if s := ctlState(p.Name); s != "" {
+				o.State = s
+			}
+			writeJSON(w, o)
+		}
+	})
+	mux.HandleFunc("GET /api/projects/{name}/plan", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := proj(w, r); ok {
+			planB, _ := os.ReadFile(p.Repo + "/PLAN.md")
+			tk, _ := os.ReadFile(p.Repo + "/TICKETS.md")
+			writeJSON(w, struct {
+				Items   []planItem `json:"items"`
+				Tickets []ticket   `json:"tickets"`
+			}{append([]planItem{}, parsePlan(string(planB))...), append([]ticket{}, parseTickets(string(tk))...)})
+		}
+	})
+	mux.HandleFunc("GET /api/projects/{name}/proof", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := proj(w, r); ok {
+			writeJSON(w, append([]proofRow{}, proofRows(p.Repo)...))
+		}
+	})
+	mux.HandleFunc("GET /api/projects/{name}/log", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := proj(w, r)
+		if !ok {
+			return
+		}
+		n := 200
+		if v, err := strconv.Atoi(r.URL.Query().Get("lines")); err == nil && v > 0 {
+			n = min(v, maxLogLines)
+		}
+		var lines []string
+		for _, l := range strings.Split(strings.TrimRight(readTail(p.Repo+"/openloop.log", logReadMax), "\n"), "\n") {
+			if l != "" && (r.URL.Query().Get("errors") == "" || lineClass(l) == "r") {
+				lines = append(lines, l)
+			}
+		}
+		lines = lines[max(0, len(lines)-n):]
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprint(w, redact(strings.Join(lines, "\n")+"\n"))
+	})
+	mux.HandleFunc("GET /api/projects/{name}/files/{key}", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := proj(w, r)
+		if !ok {
+			return
+		}
+		for _, f := range viewable(p.Repo) { // only the fixed allow-list; the client never picks a path
+			if f.Key == r.PathValue("key") {
+				path := p.Repo + "/" + f.Name
+				if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+					break
+				}
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				fmt.Fprint(w, redact(readTail(path, maxFileRead)))
+				return
+			}
+		}
+		http.NotFound(w, r)
+	})
+	mux.HandleFunc("GET /api/projects/{name}/stats", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := proj(w, r); ok {
+			writeJSON(w, append([]roleStat{}, sessionStats(strings.Split(readTail(p.Repo+"/openloop.log", logReadMax), "\n"))...))
+		}
+	})
 }

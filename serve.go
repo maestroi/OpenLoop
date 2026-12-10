@@ -511,6 +511,7 @@ func newHandler(cfg webCfg) http.Handler {
 			Models      []string
 		}{rows, cfg.Ctl != nil && role(r) == roleAdmin, cfg.Token != "" || cfg.AdminToken != "", modelCatalog()})
 	})
+	registerAPI(mux, cfg, need)
 	mux.HandleFunc("/api/models", func(w http.ResponseWriter, r *http.Request) {
 		if need(w, r) {
 			modelsHandler(w, r)
@@ -521,7 +522,11 @@ func newHandler(cfg webCfg) http.Handler {
 			return
 		}
 		ps := projects()
-		i := -1
+		if p, ok := projectByName(ps, r.URL.Query().Get("p")); ok {
+			serveEvidence(w, p.Repo, r.URL.Query().Get("f"))
+			return
+		}
+		i := -1 // ponytail: old index form, still used by the template dashboard until the cutover removes it
 		fmt.Sscan(r.URL.Query().Get("r"), &i)
 		if i < 0 || i >= len(ps) {
 			http.NotFound(w, r)
