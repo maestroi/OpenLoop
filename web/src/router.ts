@@ -4,6 +4,8 @@ const NotFound = { template: '<main class="stub"><p>Not found. <a href="/project
 
 export const router = createRouter({
   history: createWebHistory(),
+  // "New project" links to /projects#new: scroll to the form
+  scrollBehavior: (to) => (to.hash ? { el: to.hash, behavior: 'smooth' } : { top: 0 }),
   routes: [
     { path: '/', redirect: '/projects' },
     { path: '/projects', component: () => import('./pages/Projects.vue') },

@@ -192,13 +192,24 @@ type roleStat struct {
 	AvgCtx  string `json:"avgCtx"`
 	N       int    `json:"n"`
 	AvgTok  int    `json:"avgTok"`
+	// added for the overview: per-session averages of steps, tool calls and output tokens; total wall time and tool errors
+	AvgSteps  int    `json:"avgSteps"`
+	AvgTools  int    `json:"avgTools"`
+	AvgOut    string `json:"avgOut"`
+	ToolErrs  int    `json:"toolErrs"`
+	TotalTime string `json:"totalTime"`
 }
+
+var (
+	stepsToolsRe = regexp.MustCompile(`(\d+) steps, (\d+) tools \((\d+) err\)`)
+	outTokRe     = regexp.MustCompile(`\| out ([\d.]+)(k?) `)
+)
 
 // sessionStats averages session duration and generation speed per role and model, from the log lines readEvents' summary produces.
 func sessionStats(lines []string) []roleStat {
 	type acc struct {
-		n, tok, ctx int
-		dur         time.Duration
+		n, tok, ctx, steps, tools, errs, out int
+		dur                                time.Duration
 	}
 	m := map[[2]string]*acc{}
 	for _, l := range lines {
@@ -227,10 +238,24 @@ func sessionStats(lines []string) []roleStat {
 			}
 			a.ctx += int(f)
 		}
+		if c := stepsToolsRe.FindStringSubmatch(l); c != nil {
+			st, _ := strconv.Atoi(c[1])
+			to, _ := strconv.Atoi(c[2])
+			er, _ := strconv.Atoi(c[3])
+			a.steps, a.tools, a.errs = a.steps+st, a.tools+to, a.errs+er
+		}
+		if c := outTokRe.FindStringSubmatch(l); c != nil {
+			f, _ := strconv.ParseFloat(c[1], 64)
+			if c[2] == "k" {
+				f *= 1000
+			}
+			a.out += int(f)
+		}
 	}
 	var out []roleStat
 	for key, a := range m {
-		out = append(out, roleStat{key[0], key[1], (a.dur / time.Duration(a.n)).Round(time.Second).String(), k(a.ctx / a.n), a.n, a.tok / a.n})
+		out = append(out, roleStat{Role: key[0], Model: key[1], AvgTime: (a.dur / time.Duration(a.n)).Round(time.Second).String(), AvgCtx: k(a.ctx / a.n),
+			N: a.n, AvgTok: a.tok / a.n, AvgSteps: a.steps / a.n, AvgTools: a.tools / a.n, AvgOut: k(a.out / a.n), ToolErrs: a.errs, TotalTime: fmtDur(a.dur)})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].N != out[j].N {

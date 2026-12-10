@@ -8,7 +8,8 @@ const open = ref(false)
 
 <template>
   <section class="card plan">
-    <h2>Plan</h2>
+    <h2>Plan <button class="btn small right" @click="open = !open">{{ open ? 'close' : '+ new ticket' }}</button></h2>
+    <SteerForm v-if="open" :name="o.name" initial-kind="bug" />
     <p class="dim">{{ o.done }} done · {{ o.open }} open · {{ o.blocked }} blocked</p>
     <ol class="next">
       <li v-for="(it, i) in o.next" :key="i" class="clamp2" :title="it.text"><b v-if="it.id">{{ it.id }}</b> {{ it.text }}</li>
@@ -22,7 +23,5 @@ const open = ref(false)
       </li>
       <li v-if="!o.tickets.length" class="dim">no tickets</li>
     </ul>
-    <button class="btn" @click="open = !open">{{ open ? 'close' : 'new ticket' }}</button>
-    <SteerForm v-if="open" :name="o.name" initial-kind="bug" />
   </section>
 </template>

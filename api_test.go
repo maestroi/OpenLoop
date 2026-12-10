@@ -103,8 +103,13 @@ func TestReadAPI(t *testing.T) {
 
 func TestStatsRowsUseLowercaseJSON(t *testing.T) {
 	b, _ := json.Marshal(roleStat{Role: "increment", Model: "m", AvgTime: "1m", AvgCtx: "30k", N: 2, AvgTok: 40})
-	if string(b) != `{"role":"increment","model":"m","avgTime":"1m","avgCtx":"30k","n":2,"avgTok":40}` {
+	if string(b) != `{"role":"increment","model":"m","avgTime":"1m","avgCtx":"30k","n":2,"avgTok":40,"avgSteps":0,"avgTools":0,"avgOut":"","toolErrs":0,"totalTime":""}` {
 		t.Fatal(string(b))
+	}
+	l := "[2026-12-10T11:10:46] increment [q] 6m57s | 35 steps, 39 tools (2 err) | ctx peak 72.7k | compactions 0 | out 25.5k (think 0) @ 87 tok/s gen, 61 wall"
+	got := sessionStats([]string{l, l})
+	if len(got) != 1 || got[0].AvgSteps != 35 || got[0].AvgTools != 39 || got[0].ToolErrs != 4 || got[0].AvgOut != "25.5k" || got[0].TotalTime != "13m" {
+		t.Fatalf("%+v", got)
 	}
 }
 

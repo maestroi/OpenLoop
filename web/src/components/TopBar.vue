@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getJSON } from '../api'
+import GlobalBar from './GlobalBar.vue'
 
 defineProps<{ name: string }>()
 const pages = ['overview', 'proof', 'logs', 'plan', 'files', 'settings']
@@ -17,8 +18,8 @@ function go(n: string) {
 </script>
 
 <template>
-  <header class="topbar">
-    <router-link to="/projects" class="brand">◯ OpenLoop</router-link>
+  <GlobalBar />
+  <header class="topbar project">
     <select v-if="projects.length > 1" class="projsel" :value="name" @change="go(($event.target as HTMLSelectElement).value)">
       <option v-for="p in projects" :key="p.name" :value="p.name">{{ p.state === 'running' ? '● ' : '○ ' }}{{ p.name }}</option>
     </select>

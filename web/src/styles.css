@@ -198,3 +198,27 @@ h2 .right { float: right; text-transform: none; letter-spacing: 0; color: var(--
 .proofrow .head .name { white-space: normal; overflow-wrap: anywhere; font-size: 15px; }
 .proofrow .foot { display: flex; align-items: center; gap: .5rem; font-size: 12px; margin-top: auto; }
 .log.tall { height: calc(100vh - 9rem); }
+
+/* overview fits one 1080p screen: header + averages side by side, shorter cards, timeline/log take the rest */
+.overview .top { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; margin-bottom: 1rem; }
+.overview .top > * { margin: 0; }
+.overview .cols > .card { height: 17rem; }
+.overview .halves > .card { height: max(14rem, calc(100vh - 42rem)); display: flex; flex-direction: column; }
+.overview .halves .log, .overview .halves .timeline ul { flex: 1; min-height: 0; height: auto; max-height: none; overflow: auto; }
+.overview .timeline { height: auto; }
+.sessstats table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sessstats th { text-align: left; color: var(--dim); font-weight: 400; font-size: 11px; padding: .1rem .3rem; }
+.sessstats td { padding: .1rem .3rem; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.sessstats td.err { color: var(--bad); }
+.sessstats.compact { padding: .6rem .8rem; }
+.sessstats.compact td { padding: 0 .3rem; line-height: 1.45; }
+@media (max-width: 1000px) { .overview .top { grid-template-columns: 1fr; } }
+
+/* two menu rows: global (projects, new project, sign out) and the project's own pages */
+.topbar.global { padding: .45rem 1.5rem; background: #11141b; }
+.topbar.global nav a { text-transform: none; }
+.topbar.project { padding: .4rem 1.5rem; }
+.btn.small { font-size: 11px; padding: .1rem .5rem; text-transform: none; letter-spacing: 0; }
+.plan h2 .right { float: right; }
+.plan .steer { margin-top: 0; margin-bottom: .6rem; }
+.topbar .signout { margin-left: auto; color: #9aa3b5; text-decoration: none; padding: .25rem .7rem; border-radius: 6px; } .topbar .signout:hover { background: #232a3b; color: #fff; }
