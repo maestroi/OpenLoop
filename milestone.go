@@ -68,7 +68,7 @@ const (
 // when the session claimed the milestone.
 func sessionOutcome(kept, headBefore, check, claim string, checkErr error) outcome {
 	switch {
-	case claim != "" && checkErr == nil: // includes an item that was already met and needed no change
+	case check != "" && claim != "" && checkErr == nil: // the loop ran the check and it passed (also an item already met, no change needed)
 		return closeItem
 	case kept == headBefore:
 		return failItem

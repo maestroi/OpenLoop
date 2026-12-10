@@ -138,6 +138,7 @@ func TestSessionOutcome(t *testing.T) {
 		{"base", "sh e.sh", "met", ok, closeItem},   // nothing to change, claimed, and the loop's run passes: already met
 		{"base", "sh e.sh", "", ok, failItem},       // nothing kept, no claim
 		{"base", "sh e.sh", "met", bad, failItem},   // nothing kept, claim false
+		{"base", "", "met", ok, failItem},           // no check to run: a bare claim with nothing kept is not enough
 		{"c1", "", "", ok, closeItem},               // fix item, green
 		{"c1", "sh e.sh", "met", ok, closeItem},     // claimed and the loop's run passes
 		{"c1", "sh e.sh", "met", bad, continueItem}, // claimed, but the loop's run fails
