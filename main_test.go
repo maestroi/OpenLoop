@@ -357,7 +357,7 @@ func TestDecide(t *testing.T) {
 }
 
 func TestCanSplit(t *testing.T) {
-	for line, want := range map[string]bool{"6. fix": true, "5c.2. fix": true, "7b.3b. x": true, "7b.3b.2b. x": false, "7b.3b.2b.2b.2b. x": false, "no id here": true} {
+	for line, want := range map[string]bool{"6. fix": true, "5c.2. fix": true, "7b.3b. x": true, "7b.3b.2b. x": true, "7b.3b.2b.1. x": false, "7b.3b.2b.2b.2b. x": false, "2.12c-iii x": true, "2.12c-iii-d x": false, "2.12c-iii-d-5d-i-1a-2b-c-4a x": false, "no id here": true} {
 		if canSplit(line) != want {
 			t.Errorf("canSplit(%q) != %v", line, want)
 		}

@@ -188,6 +188,7 @@ func main() {
 			reason = "QA rejected the change: " + why
 		}
 		bad = 0
+		stall := lineageTick(repo, line) // >0: this root has had stallEvery more attempts without closing
 		if reason != "" {
 			attempts[line]++
 			log.log("attempt %d failed: %s", attempts[line], firstLines(reason, 4))
@@ -207,7 +208,7 @@ func main() {
 			case doSplit:
 				// too big for any rung (or every rung failed): split once; pieces start back at the first rung
 				split[line] = true
-				if !oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read the last 60 lines of NOTES.md for why (never the whole file). FIRST decide whether it failed because a prerequisite is missing (code not wired up, a feature an earlier increment only stubbed, a tool that does not exist yet): if so, do NOT split it, insert 1-3 `- [ ]` prerequisite increments directly ABOVE it (name the exact file/function) and leave the line itself unchanged. You are PLANNING: at most 10 tool calls, no debugging, never repeat a command. Otherwise replace that line with 2-4 much smaller `- [ ]` increments. Each must touch one function or file, need at most ~30 tool calls, and not require reading large files (the session ran out of context). Put investigation in its own first increment only if NOTES.md does not already record the diagnosis; never repeat an investigation that is already in NOTES.md. The fix increments must be strictly narrower than the failed one (name the exact function and the one edit), and do not add a trailing verify-only increment. Never plan an increment that ends with a failing test (a 'red' step): verify.sh must pass after every increment, so a new test and the fix that makes it pass belong in one increment. Edit PLAN.md only, then stop.", line, repo)) {
+				if !oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read the last 60 lines of NOTES.md for why (never the whole file). FIRST decide whether it failed because a prerequisite is missing (code not wired up, a feature an earlier increment only stubbed, a tool that does not exist yet): if so, do NOT split it, insert 1-3 `- [ ]` prerequisite increments directly ABOVE it (name the exact file/function) and leave the line itself unchanged. You are PLANNING: at most 10 tool calls, no debugging, never repeat a command. Otherwise replace that line with 2-4 much smaller `- [ ]` increments. Each must touch one function or file, need at most ~30 tool calls, and not require reading large files (the session ran out of context). Put investigation in its own first increment only if NOTES.md does not already record the diagnosis; never repeat an investigation that is already in NOTES.md. The fix increments must be strictly narrower than the failed one (name the exact function and the one edit), and do not add a trailing verify-only increment. Never plan an increment that ends with a failing test (a 'red' step): verify.sh must pass after every increment, so a new test and the fix that makes it pass belong in one increment. Never plan an increment that only edits NOTES.md or PLAN.md (recording a result belongs to the increment that produced it). Edit PLAN.md only, then stop.", line, repo)) {
 					// a split that itself failed would just reload the same failing line: park it so the loop moves on
 					log.log("blocked (split failed): %s", line)
 					markBlocked(planPath, idx)
@@ -232,14 +233,19 @@ func main() {
 					return
 				}
 			}
-			continue
+		} else {
+			log.log("green: %s", line)
+			lastFail, idle, blockStreak = "", 0, 0
+			greens++
+			checkGreens++
+			markDone(planPath, idx)
+			gitCommit(repo, "openloop: "+line) // no-op if the session already committed everything
 		}
-		log.log("green: %s", line)
-		lastFail, idle, blockStreak = "", 0, 0
-		greens++
-		checkGreens++
-		markDone(planPath, idx)
-		gitCommit(repo, "openloop: "+line) // no-op if the session already committed everything
+		if stall > 0 {
+			escalate(repo, planPath, lineageRoot(line), stall, log)
+			lastFail = ""
+			greens = triageEvery // the lead re-plans around the rewritten or parked lineage
+		}
 	}
 }
 
