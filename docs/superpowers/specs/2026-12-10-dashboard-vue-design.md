@@ -1,6 +1,6 @@
 # OpenLoop dashboard: Vue + live updates (design)
 
-Date: 2026-12-10. Status: draft for approval.
+Date: 2026-12-10. Status: approved by the user 2026-12-10.
 
 ## Intent
 
@@ -43,7 +43,9 @@ inspect proof, and read or copy raw logs and files to share with Claude or other
 - New-project flow redesign (structured wizard) — next project; the existing create wizard keeps working as is.
 - Archive / rename projects — project after that.
 - Benchmarks / run comparison pages — later.
-- Running the UI or projects in containers, orchestration, editing the opencode config from the UI — later.
+- Running the UI or projects in containers, orchestration, editing the opencode config from the UI — later. The user prefers
+  Docker containers (repeatable, no version drift, easy to share) and wants that as the next direction; this project
+  prepares for it with the multi-stage Dockerfile but keeps the web service running as today.
 - Mobile layout beyond "does not break" (the user is on a large screen).
 
 ## Anti-goals
@@ -144,9 +146,11 @@ Milestones for the header come from a milestone ↔ check link that this project
 
 ### Build and deploy
 
-- `deploy/deploy.sh`: after `git archive HEAD` into the temp dir, if `web/` exists run
-  `docker run --rm -v "$tmp/web":/w -w /w node:22-alpine sh -c 'npm ci && npm run build'` (pinned image digest), then
-  rsync as today. Fails the deploy if the build fails. No change on the VM.
+- A repo-root multi-stage `Dockerfile` (pinned base images by digest): stage 1 `node` builds `web/dist`; stage 2
+  `golang` builds the `openloop` binary with the UI embedded. `deploy/deploy.sh` runs the frontend stage on the laptop
+  (`docker build --target web --output …`) into the temp dir after `git archive HEAD`, then rsyncs as today; the deploy
+  fails if the build fails. No change on the VM. Same image, same versions on every machine; the final stage is the
+  starting point for running OpenLoop itself in a container later.
 - `web/package-lock.json` committed; `web/node_modules` and real build output gitignored (except the placeholder).
 - CI: the test job stays Go-only (placeholder). The release job builds the frontend (setup-node, `npm ci && npm run
   build`) before `go build`, so released binaries carry the real UI.
