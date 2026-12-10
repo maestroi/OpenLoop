@@ -7,7 +7,7 @@ import TopBar from '../components/TopBar.vue'
 import Markdown from '../components/Markdown.vue'
 
 // the server's allow-list (serve.go viewable); the client never names a path
-const FILES: [string, string][] = [['goal', 'GOAL.md'], ['accept', 'ACCEPTANCE.md'], ['plan', 'PLAN.md'], ['notes', 'NOTES.md'], ['lessons', 'LESSONS.md'],
+const FILES: [string, string][] = [['goal', 'GOAL.md'], ['accept', 'ACCEPTANCE.md'], ['arch', 'ARCHITECTURE.md'], ['plan', 'PLAN.md'], ['plan-archive', 'PLAN-archive.md'], ['notes', 'NOTES.md'], ['lessons', 'LESSONS.md'],
   ['direction', 'DIRECTION.md'], ['hints', 'HINTS.md'], ['tools', 'TOOLS.md'], ['checks', 'CHECKS.md'], ['refs', 'REFERENCES.md'], ['tickets', 'TICKETS.md'], ['log', 'openloop.log']]
 const route = useRoute()
 const name = computed(() => String(route.params.name))

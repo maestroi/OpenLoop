@@ -50,10 +50,9 @@ func proofStamp(repo string) int64 {
 }
 
 func planOf(repo string) planEvent {
-	planB, _ := os.ReadFile(repo + "/PLAN.md")
 	tk, _ := os.ReadFile(repo + "/TICKETS.md")
 	pe := planEvent{Next: []planItem{}, Tickets: append([]ticket{}, parseTickets(string(tk))...)}
-	for _, it := range parsePlan(string(planB)) {
+	for _, it := range planWithArchive(repo) {
 		switch it.State {
 		case "done":
 			pe.Done++

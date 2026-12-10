@@ -134,12 +134,11 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 	})
 	mux.HandleFunc("GET /api/projects/{name}/plan", func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := proj(w, r); ok {
-			planB, _ := os.ReadFile(p.Repo + "/PLAN.md")
 			tk, _ := os.ReadFile(p.Repo + "/TICKETS.md")
 			writeJSON(w, struct {
 				Items   []planItem `json:"items"`
 				Tickets []ticket   `json:"tickets"`
-			}{append([]planItem{}, parsePlan(string(planB))...), append([]ticket{}, parseTickets(string(tk))...)})
+			}{append([]planItem{}, planWithArchive(p.Repo)...), append([]ticket{}, parseTickets(string(tk))...)})
 		}
 	})
 	mux.HandleFunc("GET /api/projects/{name}/proof", func(w http.ResponseWriter, r *http.Request) {

@@ -17,6 +17,8 @@ const tickets = ref<Ticket[]>([])
 const error = ref('')
 const todo = computed(() => items.value.filter((i) => i.state !== 'done'))
 const done = computed(() => items.value.filter((i) => i.state === 'done'))
+const recent = computed(() => done.value.filter((i) => !i.archived).reverse()) // still in PLAN.md, newest first
+const archived = computed(() => done.value.filter((i) => i.archived).reverse())
 // open work grouped under its PLAN.md "## " heading, in file order; per-section done counts for the progress line
 const sections = computed(() => {
   const m = new Map<string, { name: string; todo: PlanItem[]; done: number; total: number }>()
@@ -52,8 +54,11 @@ connectEvents(name.value, { onopen: load, onevent: (t) => { if (t === 'plan') lo
           <li v-for="(it, i) in s.todo" :key="i" :class="it.state" :style="{ marginLeft: it.depth * 1.2 + 'rem' }"><span class="pid">{{ it.id }}</span><span class="ptext"><Inline :text="it.text" /> <span v-if="it.state !== 'open'" class="tag">{{ it.state }}</span></span></li>
         </ul>
       </div>
-      <details v-if="done.length"><summary>{{ done.length }} finished</summary>
-        <ul class="items done"><li v-for="(it, i) in done" :key="i"><span class="pid">{{ it.id }}</span><span class="ptext"><Inline :text="it.text" /></span></li></ul>
+      <details v-if="recent.length" open><summary>{{ recent.length }} recently finished</summary>
+        <ul class="items done"><li v-for="(it, i) in recent" :key="i"><span class="pid">{{ it.id }}</span><span class="ptext"><Inline :text="it.text" /></span></li></ul>
+      </details>
+      <details v-if="archived.length"><summary>Archive · {{ archived.length }} finished (PLAN-archive.md)</summary>
+        <ul class="items done"><li v-for="(it, i) in archived" :key="i"><span class="pid">{{ it.id }}</span><span class="ptext"><Inline :text="it.text" /> <span v-if="it.section" class="dim">· {{ it.section }}</span></span></li></ul>
       </details>
     </section>
     <div>

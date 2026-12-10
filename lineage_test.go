@@ -41,3 +41,26 @@ func TestLineage(t *testing.T) {
 		t.Fatalf("plan:\n%s", got)
 	}
 }
+
+func TestArchivePlan(t *testing.T) {
+	repo := t.TempDir()
+	os.WriteFile(repo+"/PLAN.md", []byte("# Plan\n\nintro\n\n## Phase 0\n\n- [x] 0.1 a\n  wrapped a\n- [x] 0.2 b\n- [!] 0.3 c\n\n## Phase 1\n\n- [x] 1.1 d\n  wrapped d\n- [ ] 1.2 e\n  wrapped e\n- [x] 1.3 f\n"), 0644)
+	if n := archivePlan(repo, 2); n != 2 {
+		t.Fatalf("moved %d", n)
+	}
+	plan, _ := os.ReadFile(repo + "/PLAN.md")
+	if string(plan) != "# Plan\n\nintro\n\n## Phase 0\n\n- [!] 0.3 c\n\n## Phase 1\n\n- [x] 1.1 d\n  wrapped d\n- [ ] 1.2 e\n  wrapped e\n- [x] 1.3 f\n" {
+		t.Fatalf("plan:\n%s", plan)
+	}
+	if n := archivePlan(repo, 1); n != 1 {
+		t.Fatalf("second run moved %d", n)
+	}
+	arch, _ := os.ReadFile(repo + "/PLAN-archive.md")
+	if string(arch) != "# Plan archive (finished increments moved out of PLAN.md)\n\n## Phase 0\n\n- [x] 0.1 a\n  wrapped a\n- [x] 0.2 b\n\n## Phase 1\n\n- [x] 1.1 d\n  wrapped d\n" {
+		t.Fatalf("archive:\n%s", arch)
+	}
+	all := planWithArchive(repo)
+	if len(all) != 6 || !all[0].Archived || all[0].Section != "Phase 0" || all[3].Archived {
+		t.Fatalf("%+v", all)
+	}
+}

@@ -76,7 +76,7 @@ func loopPID(repo string) int {
 
 // viewable lists the only files the Files tab can show (a fixed set; nothing the client sends picks a path).
 func viewable(repo string) []struct{ Key, Name string } {
-	return []struct{ Key, Name string }{{"goal", findGoal(repo)}, {"accept", "ACCEPTANCE.md"}, {"plan", "PLAN.md"}, {"notes", "NOTES.md"}, {"lessons", "LESSONS.md"},
+	return []struct{ Key, Name string }{{"goal", findGoal(repo)}, {"accept", "ACCEPTANCE.md"}, {"arch", "ARCHITECTURE.md"}, {"plan", "PLAN.md"}, {"plan-archive", "PLAN-archive.md"}, {"notes", "NOTES.md"}, {"lessons", "LESSONS.md"},
 		{"direction", "DIRECTION.md"}, {"hints", "HINTS.md"}, {"tools", "TOOLS.md"}, {"checks", "CHECKS.md"}, {"refs", "REFERENCES.md"}, {"tickets", "TICKETS.md"}, {"log", "openloop.log"}}
 }
 

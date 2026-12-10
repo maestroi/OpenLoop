@@ -35,7 +35,7 @@ func tddCmd(repo string) string {
 func tddSplit(files []string) (src, tests []string) {
 	for _, f := range files {
 		switch {
-		case f == "" || !srcRe.MatchString(f) && !testRe.MatchString(f):
+		case f == "" || !srcRe.MatchString(f) && !testRe.MatchString(f) || strings.HasPrefix(f, "scripts/"): // helper scripts and check harnesses are tooling, not the product
 		case testRe.MatchString(f):
 			tests = append(tests, f)
 		default:

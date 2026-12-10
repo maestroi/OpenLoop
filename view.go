@@ -16,11 +16,23 @@ import (
 // ---- plan ----
 
 type planItem struct {
-	ID      string `json:"id"`
-	Text    string `json:"text"`
-	State   string `json:"state"` // open | done | blocked | planned
-	Depth   int    `json:"depth"`
-	Section string `json:"section,omitempty"` // the "## " heading the item sits under
+	ID       string `json:"id"`
+	Text     string `json:"text"`
+	State    string `json:"state"` // open | done | blocked | planned
+	Depth    int    `json:"depth"`
+	Section  string `json:"section,omitempty"`  // the "## " heading the item sits under
+	Archived bool   `json:"archived,omitempty"` // moved to PLAN-archive.md
+}
+
+// planWithArchive: archived (finished) items first, then PLAN.md, so counts and the plan page cover the whole history.
+func planWithArchive(repo string) []planItem {
+	arch, _ := os.ReadFile(repo + "/PLAN-archive.md")
+	plan, _ := os.ReadFile(repo + "/PLAN.md")
+	items := parsePlan(string(arch))
+	for i := range items {
+		items[i].Archived = true
+	}
+	return append(items, parsePlan(string(plan))...)
 }
 
 var (
@@ -400,10 +412,11 @@ func overviewOf(p project) overview {
 	repo := p.Repo
 	logTail := readTail(repo+"/openloop.log", overviewLogBytes)
 	planB, _ := os.ReadFile(repo + "/PLAN.md")
+	archB, _ := os.ReadFile(repo + "/PLAN-archive.md")
 	ticketsB, _ := os.ReadFile(repo + "/TICKETS.md")
 	accB, _ := os.ReadFile(repo + "/ACCEPTANCE.md")
 	lines := strings.Split(strings.TrimRight(logTail, "\n"), "\n")
-	sum := summarize(logTail, string(planB))
+	sum := summarize(logTail, string(archB)+"\n"+string(planB))
 	o := overview{Name: p.Name, Rev: version, Done: sum.Done, Open: sum.Open, Blocked: sum.Skipped,
 		Stats:   overviewStats{Greens: sum.Green, CapAborts: sum.Aborts, MedianCtx: medianGreenCtx(lines)},
 		Tickets: parseTickets(string(ticketsB)), Timeline: parseTimeline(logTail, 20)}
