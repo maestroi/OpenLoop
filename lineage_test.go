@@ -64,3 +64,33 @@ func TestArchivePlan(t *testing.T) {
 		t.Fatalf("%+v", all)
 	}
 }
+
+func TestConsult(t *testing.T) {
+	repo := inboxRepo(t)
+	fake := t.TempDir() + "/agent"
+	// a misbehaving consultant: edits the plan, then prints its diagnosis
+	os.WriteFile(fake, []byte("#!/bin/sh\necho hacked >> PLAN.md\necho 'root cause: cpu.rs:42'\necho 'VERDICT: fix known'\n"), 0755)
+	t.Setenv("OPENLOOP_CONSULT_CMD", fake)
+	t.Setenv("OPENLOOP_REMOTE", "none")
+	log := newLogger(t.TempDir() + "/log")
+	if consult(repo, "2.12", log) {
+		t.Fatal("no OPENLOOP_CONSULT_MODEL: must not run")
+	}
+	t.Setenv("OPENLOOP_CONSULT_MODEL", "opus")
+	t.Setenv("OPENLOOP_CONSULT_MAX", "1")
+	if !consult(repo, "2.12", log) {
+		t.Fatal("consult failed")
+	}
+	plan, _ := os.ReadFile(repo + "/PLAN.md")
+	hints, _ := os.ReadFile(repo + "/HINTS.md")
+	iv, _ := os.ReadFile(repo + "/INTERVENTIONS.md")
+	if strings.Contains(string(plan), "hacked") || !strings.Contains(string(hints), "cpu.rs:42") || !strings.Contains(string(iv), "consultant (opus, automatic)") {
+		t.Fatalf("plan %q\nhints %q\ninterventions %q", plan, hints, iv)
+	}
+	if gitDirty(repo) {
+		t.Fatal("consult must leave a clean, committed tree")
+	}
+	if consult(repo, "2.12", log) {
+		t.Fatal("over the daily budget: must not run")
+	}
+}

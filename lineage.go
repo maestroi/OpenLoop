@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // A lineage is every increment under one plan root (2.12, 2.12c-iii-d-5d-i-1a-2b-c-4a, re-split by split and the lead).
@@ -90,11 +94,16 @@ func parkLineage(planPath, root string) int {
 	return n
 }
 
-// escalate: level 1 = rethink (the investigator debugs the lineage itself and rewrites its open items); if that fails, or on
-// any later stall, park the lineage so the loop moves to other milestones (refine reopens it when nothing else is left).
+// replanLineages: stalled lineages that now have a diagnosis in HINTS.md; the next lead run rewrites them from it.
+var replanLineages []string
+
+// escalate, cheapest first: level 1 = local rethink (diagnosis only); if it does not find the fix, or on the next stall, the
+// consultant (an outside model, read-only, every call logged in INTERVENTIONS.md); after that, or without one, park the
+// lineage so the loop moves to other milestones (refine reopens it when nothing else is left). The lead plans from a diagnosis.
 func escalate(repo, planPath, root string, level int, log *logger) {
 	log.log("stalled lineage %s: %d attempts without closing it (escalation %d)", root, stallEvery, level)
-	if level == 1 && rethink(repo, root, log) {
+	if (level == 1 && rethink(repo, root, log)) || (level <= 2 && consult(repo, root, log)) {
+		replanLineages = append(replanLineages, root)
 		return
 	}
 	n := parkLineage(planPath, root)
@@ -102,19 +111,35 @@ func escalate(repo, planPath, root string, level int, log *logger) {
 	appendNote(repo, fmt.Sprintf("- [openloop] parked lineage %s after %d more attempts without closing it: other milestones first; refine reopens it with a different approach when nothing else is left", root, stallEvery))
 }
 
-// rethink gives a stalled lineage one long investigator session. It may experiment (debug prints, scratch tests), but only
-// its HINTS.md, NOTES.md and PLAN.md edits are kept. True if it rewrote the lineage in PLAN.md.
+// replanNote tells the lead which lineages to rewrite from their HINTS.md diagnosis (and clears the list).
+func replanNote() string {
+	if len(replanLineages) == 0 {
+		return ""
+	}
+	ids := strings.Join(replanLineages, ", ")
+	replanLineages = nil
+	return "\n\nStalled lineages with a fresh diagnosis: " + ids + ". For each, read its section in HINTS.md (the latest one wins), then replace ALL of that lineage's unchecked `- [ ]` lines in PLAN.md with at most 3 new increments with ids <lineage>-r1, -r2, ... in order: the first applies the diagnosed fix, each changes code or a test and leaves verify.sh green (a test and its fix together), none only edits NOTES.md or PLAN.md or only investigates. If the diagnosis is only an experiment, plan exactly one increment that runs it. Place them by the MVP ordering above; if the lineage is conformance polish that does not block the MVP, put them below the MVP work."
+}
+
+const verdictKnown = "VERDICT: fix known"
+
+// diagnosePrompt is shared by the local rethink and the consultant: diagnose, do not plan, do not fix.
+func diagnosePrompt(repo, root, who, out string) string {
+	return fmt.Sprintf("You are the %[5]s for %[1]s. Lineage %[2]s (every PLAN.md increment whose id starts with %[2]s) has taken %[3]d+ attempts without being closed by a small local model. Read GOAL.md, ACCEPTANCE.md, ARCHITECTURE.md and DIRECTION.md (if present), the lineage's items in PLAN.md and PLAN-archive.md (grep, they are long), what NOTES.md and NOTES-archive.md say about it (grep) and HINTS.md. Then find the actual problem: run the failing check once, read the code involved, compare against the reference (`%[4]s firstdiff OURS REFERENCE` prints the first differing line), add debug prints or scratch tests as needed. Keep tool output small (grep, tail -40). Do NOT fix it and do not plan: every file change you make is reverted; only your diagnosis is kept. Never read or print files outside this repository, and never print keys, tokens or environment values. %[6]s with: (1) the root cause with file:line; (2) the exact edit as a before/after snippet or a diff of at most 40 lines; (3) the command that verifies it and its expected output; (4) dead ends to avoid. End with one line `%[7]s` if you are confident of the edit, otherwise `VERDICT: unknown` followed by the single best next experiment and what each outcome would mean.", repo, root, stallEvery, selfExe(), who, out, verdictKnown)
+}
+
+// rethink gives a stalled lineage one long local investigator session. It may experiment, but only its HINTS.md and NOTES.md
+// edits are kept. True if it is confident it found the fix.
 func rethink(repo, root string, log *logger) bool {
 	h := gitHead(repo)
-	prompt := fmt.Sprintf("You are the senior investigator for %[1]s. Lineage %[2]s (every PLAN.md increment whose id starts with %[2]s) has taken %[3]d attempts without being closed: the small model keeps slicing it into smaller steps and loses the thread. Read GOAL.md, ACCEPTANCE.md and DIRECTION.md (if present), the lineage's items in PLAN.md (done and open; grep, the file is long), what NOTES.md says about it (grep; older history in NOTES-archive.md) and HINTS.md. Then find the actual problem yourself: run the failing check once, read the code involved, compare against the reference (`%[4]s firstdiff OURS REFERENCE` prints the first differing line), add debug prints or scratch tests as needed. Take your time, but keep tool output small (grep, tail -40). Your source and test edits are reverted afterwards; only HINTS.md, NOTES.md and PLAN.md are kept. Write into HINTS.md a section headed `%[2]s` with: (1) the root cause with file:line; (2) the exact edit as a before/after snippet or a diff of at most 40 lines; (3) the command that verifies it and its expected output; (4) dead ends from NOTES.md to avoid. Write findings there as soon as you have them and refine them. Finally rewrite the lineage in PLAN.md: replace ALL its unchecked `- [ ]` lines with at most 3 new `- [ ]` increments with ids %[2]s-r1, %[2]s-r2, ... in order, the first one applying the edit from HINTS.md. Each must change code or a test and leave verify.sh green (a test and the fix that makes it pass go together); no increment that only edits NOTES.md or PLAN.md or only investigates. If you could not pin down the cause, leave exactly one increment that runs the best experiment you wrote into HINTS.md. Leave `- [x]` and `- [!]` lines alone. Then stop.", repo, root, stallEvery, selfExe())
+	prompt := diagnosePrompt(repo, root, "senior investigator", "Write your findings into HINTS.md as soon as you have them, as a section headed `"+root+"`,") + " Then stop."
 	if !runSession(repo, "analyze", modelFor("analyze", 0), prompt, log) {
 		gitReset(repo, h)
 		log.log("rethink %s: session failed", root)
 		return false
 	}
-	planBefore := gitOut(repo, "show", h+":PLAN.md")
 	saved := map[string][]byte{}
-	for _, f := range []string{"HINTS.md", "NOTES.md", "PLAN.md"} {
+	for _, f := range []string{"HINTS.md", "NOTES.md"} {
 		if b, err := os.ReadFile(filepath.Join(repo, f)); err == nil {
 			saved[f] = b
 		}
@@ -123,12 +148,79 @@ func rethink(repo, root string, log *logger) bool {
 	for f, b := range saved {
 		os.WriteFile(filepath.Join(repo, f), b, 0644)
 	}
-	if strings.TrimSpace(string(saved["PLAN.md"])) == strings.TrimSpace(planBefore) {
-		gitCommit(repo, "openloop: rethink notes for "+root)
-		log.log("rethink %s: plan unchanged", root)
+	gitCommit(repo, "openloop: rethink "+root)
+	added := strings.TrimPrefix(string(saved["HINTS.md"]), gitOut(repo, "show", h+":HINTS.md"))
+	known := strings.Contains(added, verdictKnown)
+	log.log("rethink %s: %s", root, map[bool]string{true: "fix known (HINTS.md); the lead re-plans the lineage", false: "no confident fix"}[known])
+	return known
+}
+
+// ---- consultant: an outside model as the last resort ----
+
+const consultTimeout = 30 * time.Minute
+
+func consultModel() string { return os.Getenv("OPENLOOP_CONSULT_MODEL") } // unset = no consultant
+
+func consultMax() int {
+	if n, err := strconv.Atoi(os.Getenv("OPENLOOP_CONSULT_MAX")); err == nil {
+		return n
+	}
+	return 2
+}
+
+func consultsPath(repo string) string { return filepath.Join(repo, ".git", "openloop-consults") }
+
+// consultsToday counts calls made today (one date per line in the state file).
+func consultsToday(repo string) int {
+	data, _ := os.ReadFile(consultsPath(repo))
+	return strings.Count(string(data), time.Now().Format("2006-01-02"))
+}
+
+// consult asks the outside model (cursor-agent, OPENLOOP_CONSULT_MODEL) for a diagnosis. It never writes code: whatever it
+// changes in the repo is reverted, and the loop itself files its printed answer into HINTS.md and the call into INTERVENTIONS.md.
+func consult(repo, root string, log *logger) bool {
+	model := consultModel()
+	if model == "" {
 		return false
 	}
-	gitCommit(repo, "openloop: rethink "+root)
-	log.log("rethink %s: lineage rewritten (see HINTS.md)", root)
+	if n := consultsToday(repo); n >= consultMax() {
+		log.log("consult %s: daily budget used (%d of %d); not calling", root, n, consultMax())
+		return false
+	}
+	h := gitHead(repo)
+	prompt := diagnosePrompt(repo, root, "outside consultant (a stronger model, called rarely)", "Do not write any file. Reply with your diagnosis as plain markdown,") + " Keep the reply under 80 lines."
+	ctx, cancel := context.WithTimeout(context.Background(), consultTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, envOr("OPENLOOP_CONSULT_CMD", "cursor-agent"), "-p", "--output-format", "text", "--model", model, "--force", "--trust", "--workspace", repo, prompt)
+	cmd.Dir = repo
+	cmd.Env = childEnv(os.Environ())
+	killGroup(cmd)
+	f, _ := os.OpenFile(consultsPath(repo), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644) // count the call even if it fails: it may have cost money
+	fmt.Fprintln(f, time.Now().Format("2006-01-02"), root)
+	f.Close()
+	start := time.Now()
+	out, err := cmd.Output()
+	gitReset(repo, h) // read-only by contract; enforced here
+	answer := strings.TrimSpace(redact(tail(string(out), 12000)))
+	log.log("consult [%s] %s | lineage %s", model, fmtDur(time.Since(start)), root)
+	if err != nil || answer == "" {
+		log.log("consult %s: no answer (%v)", root, err)
+		return false
+	}
+	day := time.Now().Format("2006-01-02")
+	appendRegular(repo+"/HINTS.md", []byte(fmt.Sprintf("\n## %s (consultant %s, %s)\n\n", root, model, day)+answer+"\n"))
+	if _, err := os.Lstat(repo + "/INTERVENTIONS.md"); err != nil {
+		appendRegular(repo+"/INTERVENTIONS.md", []byte("# Interventions\n\nEverything done to this project from outside the loop, so the result can be judged honestly.\n\n| Date | Who | What | Why |\n|---|---|---|---|\n"))
+	}
+	appendRegular(repo+"/INTERVENTIONS.md", []byte(fmt.Sprintf("| %s | consultant (%s, automatic) | diagnosis of lineage %s into HINTS.md; no code | %d+ attempts without closing it, local rethink found no confident fix |\n", day, model, root, stallEvery)))
+	gitCommit(repo, "openloop: consultant diagnosis for "+root)
+	log.log("consult %s: diagnosis in HINTS.md (%s)", root, map[bool]string{true: "fix known", false: "experiment only"}[strings.Contains(answer, verdictKnown)])
 	return true
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
 }

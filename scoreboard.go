@@ -14,7 +14,7 @@ type score struct {
 	First, Last                               time.Time
 	Greens, Failed, Blocked, Leads, Splits    int
 	Regressions, CurateFails, WebCancels, Err int
-	TDDRed                                    int
+	TDDRed, Consults                          int
 	CtxPeak                                   int
 	Interventions                             []string // one line per lead ruling, split, block, regression
 	Roles                                     []roleStat
@@ -51,6 +51,9 @@ func scoreOf(lines []string) score {
 		case strings.Contains(l, "] split ["):
 			s.Splits++
 			s.Interventions = append(s.Interventions, "split  "+brief)
+		case strings.Contains(l, "] consult ["): // an outside model helped: the number to keep low
+			s.Consults++
+			s.Interventions = append(s.Interventions, "CONSULT "+brief)
 		case strings.Contains(l, "REGRESSION:"):
 			s.Regressions++
 			s.Interventions = append(s.Interventions, "regress "+brief)
@@ -95,7 +98,7 @@ func (s score) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "run       %s -> %s (%.1f h)\n", s.First.Format("2006-01-02 15:04"), s.Last.Format("15:04"), hours)
 	fmt.Fprintf(&b, "greens    %d (%s/h)   attempts per green %s   failed attempts %d\n", s.Greens, per(s.Greens), apg, s.Failed)
-	fmt.Fprintf(&b, "steering  lead %d, splits %d, blocks %d, regressions %d\n", s.Leads, s.Splits, s.Blocked, s.Regressions)
+	fmt.Fprintf(&b, "steering  lead %d, splits %d, blocks %d, regressions %d, outside consults %d\n", s.Leads, s.Splits, s.Blocked, s.Regressions, s.Consults)
 	fmt.Fprintf(&b, "quality   tdd gate passed %d, tool errors %d, ctx peak %s\n", s.TDDRed, s.Err, k(s.CtxPeak))
 	fmt.Fprintf(&b, "trouble   curator discards %d, web-search cancels %d\n", s.CurateFails, s.WebCancels)
 	for _, r := range s.Roles {

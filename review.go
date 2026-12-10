@@ -469,6 +469,7 @@ func maybeTriage(repo string, greens *int, log *logger) {
 	if openTickets(repo) > 0 {
 		prompt += ticketRules
 	}
+	prompt += replanNote()
 	if p := parkedRoots(repo); len(p) > 0 {
 		prompt += "\n\nThe loop parked these plan lineages after too many attempts without closing them: " + strings.Join(p, ", ") + ". While other unchecked work remains, add no increments for them and do not reorder their blocked lines above other work."
 	}
