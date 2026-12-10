@@ -120,3 +120,17 @@ func TestMilestoneClaimed(t *testing.T) {
 }
 
 var _ = errors.New // used by TestSessionOutcome (Task 3)
+
+func TestNoMicroSizingInPrompts(t *testing.T) {
+	for _, f := range []string{"main.go", "review.go", "lineage.go", "oracle.go", "roles.go"} {
+		b, _ := os.ReadFile(f)
+		for _, bad := range []string{"one file or one failing test", "about 10 minutes", "~10 minutes"} {
+			if strings.Contains(string(b), bad) {
+				t.Errorf("%s still contains %q", f, bad)
+			}
+		}
+	}
+	if !strings.Contains(milestoneRule, "(check:") || !strings.Contains(milestoneSessionNote, "MILESTONE-MET") {
+		t.Fatal("rule constants missing their key parts")
+	}
+}

@@ -42,3 +42,9 @@ func keepGreen(repo, headBefore, line string, maxBack int) string {
 
 // milestoneClaimed is the session's MILESTONE-MET text (removed once read), or "".
 func milestoneClaimed(repo string) string { return readVerdict(repo + "/MILESTONE-MET") }
+
+// milestoneRule sizes plan items everywhere a prompt plans work (bootstrap, refine, split, lead).
+const milestoneRule = "Each `- [ ]` item is one milestone a user can see or run (from ACCEPTANCE.md, e.g. `M5 Br8kout plays in the TUI (check: <command>)`), naming in `(check: ...)` the command that proves it; a session works on it until that check passes and it may take several sessions, so never slice a milestone into internal steps. Small `- [ ] fix: ...` items are only for one failing or weak check after a milestone closed."
+
+// milestoneSessionNote is appended to the increment prompt.
+const milestoneSessionNote = "\n\nWork toward this item until its check passes; do as much as you can in this session. After every step that leaves ./verify.sh green, commit it. When the check passes, write a file MILESTONE-MET with the command and its real output (2-6 lines); the loop runs the check itself before it believes you. If you run low on room, stop at a green commit and say in 3-5 lines what is done and what is next."
