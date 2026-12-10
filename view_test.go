@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -104,6 +105,9 @@ func TestOverviewStaleLiveIsStopped(t *testing.T) {
 	o := overviewOf(project{"x", d})
 	if o.State != "stopped" || o.Now != nil {
 		t.Fatalf("%s %+v", o.State, o.Now)
+	}
+	if b, _ := json.Marshal(o); !strings.Contains(string(b), `"tickets":[]`) || !strings.Contains(string(b), `"timeline":[]`) || !strings.Contains(string(b), `"logTail":[]`) || !strings.Contains(string(b), `"milestones":null`) {
+		t.Fatalf("lists must be [] (milestones null = no chips): %s", b)
 	}
 	if o.Done != 1 || o.Open != 2 || o.Blocked != 1 || len(o.Next) != 2 || o.Next[0].ID != "2" {
 		t.Fatalf("%+v", o)

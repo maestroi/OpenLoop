@@ -412,6 +412,18 @@ func overviewOf(p project) overview {
 		last = lines[len(lines)-1]
 	}
 	o.State = loopState(repo, last)
+	if o.Tickets == nil { // the UI iterates these; null would need a check at every use
+		o.Tickets = []ticket{}
+	}
+	if o.Timeline == nil {
+		o.Timeline = []timelineEvent{}
+	}
+	if o.LogTail == nil {
+		o.LogTail = []string{}
+	}
+	if o.Next == nil {
+		o.Next = []planItem{}
+	}
 	if o.State == "running" || o.State == "waiting" {
 		if !started.IsZero() {
 			o.Uptime = fmtDur(time.Since(started))

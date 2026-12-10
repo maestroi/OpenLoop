@@ -1,0 +1,34 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Overview } from '../types'
+
+const props = defineProps<{ o: Overview }>()
+const total = computed(() => props.o.done + props.o.open + props.o.blocked)
+const pct = (n: number) => (total.value ? (100 * n) / total.value : 0)
+</script>
+
+<template>
+  <section class="strip">
+    <div class="strip-head">
+      <h1>{{ o.name }}</h1>
+      <span class="pill" :class="o.state">{{ o.state }}</span>
+      <span class="ladder">{{ o.ladder }}</span>
+      <slot />
+    </div>
+    <div class="progress">
+      <div class="bar">
+        <i class="done" :style="{ width: pct(o.done) + '%' }"></i><i class="blocked" :style="{ width: pct(o.blocked) + '%' }"></i>
+      </div>
+      <span class="counts">{{ o.done }} done · {{ o.open }} open · {{ o.blocked }} blocked</span>
+    </div>
+    <div v-if="o.milestones && o.milestones.length" class="chips">
+      <span v-for="m in o.milestones" :key="m.id" class="chip" :class="m.state" :title="m.title">{{ m.id }}</span>
+    </div>
+    <div class="stats">
+      <div><b>{{ o.uptime || '–' }}</b><small>uptime</small></div>
+      <div><b>{{ o.stats.greens }}</b><small>greens this run</small></div>
+      <div><b>{{ o.stats.capAborts }}</b><small>cap aborts</small></div>
+      <div><b>{{ o.stats.medianCtx || '–' }}</b><small>median ctx (green)</small></div>
+    </div>
+  </section>
+</template>

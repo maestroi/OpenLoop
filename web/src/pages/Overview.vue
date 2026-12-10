@@ -1,0 +1,37 @@
+<script setup lang="ts">
+import { useRoute } from 'vue-router'
+import { computed } from 'vue'
+import { useProject } from '../store'
+import TopBar from '../components/TopBar.vue'
+import HeaderStrip from '../components/HeaderStrip.vue'
+import NowCard from '../components/NowCard.vue'
+import PlanCard from '../components/PlanCard.vue'
+import ProofCard from '../components/ProofCard.vue'
+import Timeline from '../components/Timeline.vue'
+import LogTail from '../components/LogTail.vue'
+
+const route = useRoute()
+const name = computed(() => String(route.params.name))
+const { state, connected, error } = useProject(name.value)
+</script>
+
+<template>
+  <TopBar :name="name" />
+  <main class="overview">
+    <p v-if="error" class="err">{{ error }}</p>
+    <p v-if="!state && !error" class="dim">loading…</p>
+    <template v-if="state">
+      <p v-if="!connected" class="warn">live updates disconnected, reconnecting…</p>
+      <HeaderStrip :o="state" />
+      <div class="cols">
+        <NowCard :now="state.now" :state="state.state" />
+        <PlanCard :o="state" />
+        <ProofCard :name="name" :proof="state.proof" />
+      </div>
+      <div class="halves">
+        <Timeline :name="name" :events="state.timeline" />
+        <LogTail :lines="state.logTail" />
+      </div>
+    </template>
+  </main>
+</template>
