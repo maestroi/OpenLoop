@@ -113,3 +113,23 @@ func TestOverviewStaleLiveIsStopped(t *testing.T) {
 		t.Fatalf("%+v", o)
 	}
 }
+
+func TestOverviewRedactsBareTokens(t *testing.T) {
+	tok := "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+	d := t.TempDir()
+	os.MkdirAll(d+"/.git", 0755)
+	os.WriteFile(d+"/PLAN.md", []byte("- [ ] 1 use "+tok+" here\n"), 0644)
+	os.WriteFile(d+"/TICKETS.md", []byte("- [ ] T1 · bug · normal · 2026-12-10 12:00\n  see "+tok+"\n"), 0644)
+	os.WriteFile(d+"/openloop.log", []byte("[2026-12-10T10:00:00] green: 1 "+tok+"\n[2026-12-10T10:00:01] other "+tok+"\n"), 0644)
+	writeLive(d, liveState{Role: "increment", Increment: "do " + tok, Started: time.Now().Unix(), Updated: time.Now().Unix(), Calls: []string{"cat " + tok}})
+	old := loopPIDOf
+	loopPIDOf = func(string) int { return 1 }
+	defer func() { loopPIDOf = old }()
+	b, _ := json.Marshal(overviewOf(project{"x", d}))
+	if strings.Contains(string(b), tok) {
+		t.Fatalf("bare token in the overview: %s", b)
+	}
+	if p, _ := json.Marshal(parsePlan("- [ ] 1 use " + tok)); strings.Contains(string(p), tok) {
+		t.Fatal("plan text")
+	}
+}

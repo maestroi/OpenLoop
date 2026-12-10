@@ -33,7 +33,7 @@ func parsePlan(plan string) []planItem {
 		if m == nil {
 			continue
 		}
-		it := planItem{Text: strings.TrimSpace(m[3]), Depth: len(strings.ReplaceAll(m[1], "\t", "  ")) / 2}
+		it := planItem{Text: redactBare(strings.TrimSpace(m[3])), Depth: len(strings.ReplaceAll(m[1], "\t", "  ")) / 2}
 		switch m[2] {
 		case "x", "X":
 			it.State = "done"
@@ -84,7 +84,7 @@ func parseTickets(s string) []ticket {
 			out = append(out, t)
 		} else if len(out) > 0 && strings.HasPrefix(l, "  ") && strings.TrimSpace(l) != "" { // body line of the last ticket
 			t := &out[len(out)-1]
-			body := strings.TrimSpace(l)
+			body := redactBare(strings.TrimSpace(l))
 			if strings.HasPrefix(t.Text, "-> ") { // keep the body before the plan ids
 				t.Text = body + "\n" + t.Text
 			} else if t.Text == "" {
@@ -165,7 +165,7 @@ func parseTimeline(logTail string, n int) []timelineEvent {
 		}
 		ts, msg := l[1:20], l[22:]
 		add := func(kind, text, sess string) {
-			ev = append(ev, timelineEvent{Time: ts, Kind: kind, Text: redact(tail(text, 200)), Session: sess})
+			ev = append(ev, timelineEvent{Time: ts, Kind: kind, Text: redactBare(tail(text, 200)), Session: sess})
 		}
 		if m := sessLineRe.FindStringSubmatch(l); m != nil {
 			sess := ""
@@ -395,7 +395,7 @@ func overviewOf(p project) overview {
 	o.Proof = pickProof(proofRows(repo), o.Milestones, runs)
 	for i := len(lines) - 1; i >= 0 && len(o.LogTail) < 50; i-- {
 		if lines[i] != "" {
-			o.LogTail = append([]string{redact(lines[i])}, o.LogTail...)
+			o.LogTail = append([]string{redactBare(lines[i])}, o.LogTail...)
 		}
 	}
 	var started time.Time
@@ -458,7 +458,7 @@ func nowOf(repo string, timeline []timelineEvent) *nowView {
 	if !ok {
 		return nil
 	}
-	return &nowView{Role: ls.Role, Model: ls.Model, Increment: redact(ls.Increment), Started: ls.Started, Steps: ls.Steps, Tools: ls.Tools, Ctx: ls.Ctx, CtxCap: ctxCapNow(), Calls: redactAll(ls.Calls), BuildsOn: buildsOn(timeline)}
+	return &nowView{Role: ls.Role, Model: ls.Model, Increment: redactBare(ls.Increment), Started: ls.Started, Steps: ls.Steps, Tools: ls.Tools, Ctx: ls.Ctx, CtxCap: ctxCapNow(), Calls: redactAll(ls.Calls), BuildsOn: buildsOn(timeline)}
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
@@ -466,7 +466,7 @@ func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 func redactAll(ss []string) []string {
 	out := make([]string, len(ss))
 	for i, s := range ss {
-		out[i] = redact(s)
+		out[i] = redactBare(s)
 	}
 	return out
 }
