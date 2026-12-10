@@ -63,10 +63,19 @@ func TestKeepGreenDropsRedTip(t *testing.T) {
 	}
 }
 
+func TestKeepGreenDropsDirtyTreeAfterCommits(t *testing.T) {
+	dir, commit := gitRepo(t)
+	base := commit(true)
+	g1 := commit(true)
+	os.WriteFile(filepath.Join(dir, "junk.bin"), []byte("build output"), 0644)
+	if kept := keepGreen(dir, base, "M1 x", 5); kept != g1 || gitDirty(dir) {
+		t.Fatalf("a session that committed keeps its commits; its uncommitted tail is dropped (kept %s, g1 %s, dirty %v)", kept, g1, gitDirty(dir))
+	}
+}
+
 func TestKeepGreenCommitsGreenWorkingTree(t *testing.T) {
 	dir, commit := gitRepo(t)
 	base := commit(true)
-	commit(true)
 	os.WriteFile(filepath.Join(dir, "new.txt"), []byte("work"), 0644)
 	kept := keepGreen(dir, base, "M1 x\nmore", 5)
 	if kept != gitHead(dir) || !strings.HasPrefix(subject(dir), "openloop: wip M1 x") || gitDirty(dir) {
@@ -126,7 +135,9 @@ func TestSessionOutcome(t *testing.T) {
 		err                error
 		want               outcome
 	}{
-		{"base", "sh e.sh", "met", ok, failItem},    // nothing kept
+		{"base", "sh e.sh", "met", ok, closeItem},   // nothing to change, claimed, and the loop's run passes: already met
+		{"base", "sh e.sh", "", ok, failItem},       // nothing kept, no claim
+		{"base", "sh e.sh", "met", bad, failItem},   // nothing kept, claim false
 		{"c1", "", "", ok, closeItem},               // fix item, green
 		{"c1", "sh e.sh", "met", ok, closeItem},     // claimed and the loop's run passes
 		{"c1", "sh e.sh", "met", bad, continueItem}, // claimed, but the loop's run fails
@@ -157,5 +168,59 @@ func TestNoMicroSizingInPrompts(t *testing.T) {
 	}
 	if !strings.Contains(milestoneRule, "(check:") || !strings.Contains(milestoneSessionNote, "MILESTONE-MET") {
 		t.Fatal("rule constants missing their key parts")
+	}
+}
+
+// A check that leaves a background child holding the output pipe must still end at the timeout.
+func TestRunCheckBackgroundChildCannotHang(t *testing.T) {
+	old := checkTimeout
+	checkTimeout = 2 * time.Second
+	defer func() { checkTimeout = old }()
+	start := time.Now()
+	runCheckOut(t.TempDir(), "sleep 40 & echo hi")
+	if d := time.Since(start); d > 20*time.Second {
+		t.Fatalf("check with a background child took %s", d)
+	}
+}
+
+func TestItemIndex(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "PLAN.md")
+	os.WriteFile(p, []byte("# P\n- [x] M1 a (check: x)\n- [ ] new line above\n- [ ] M2 b (check: sh s.sh)\n"), 0644)
+	if i := itemIndex(p, "M2 b (check: sh s.sh)"); i != 3 {
+		t.Fatalf("got %d, want 3", i)
+	}
+	for _, gone := range []string{"M2 b (check: true)", "M1 a (check: x)"} { // rewritten, or already marked done
+		if i := itemIndex(p, gone); i != -1 {
+			t.Fatalf("%q: got %d, want -1", gone, i)
+		}
+	}
+}
+
+func TestMilestoneBasePersists(t *testing.T) {
+	dir, commit := gitRepo(t)
+	h := commit(true)
+	if milestoneBase(dir, "M1 x", "fallback") != "fallback" {
+		t.Fatal("unset: fallback")
+	}
+	setMilestoneBase(dir, "M1 x", h)
+	setMilestoneBase(dir, "M2 y", "other")
+	if got := milestoneBase(dir, "M1 x", "fallback"); got != h {
+		t.Fatalf("got %q, want %q (it must survive a restart: stored under .git)", got, h)
+	}
+	clearMilestoneBase(dir, "M1 x")
+	if milestoneBase(dir, "M1 x", "fb") != "fb" || milestoneBase(dir, "M2 y", "fb") != "other" {
+		t.Fatal("clear must remove only its own item")
+	}
+}
+
+func TestContinueCap(t *testing.T) {
+	if capContinue(continueItem, maxContinues-1) != continueItem || capContinue(continueItem, maxContinues) != failItem || capContinue(closeItem, 99) != closeItem {
+		t.Fatal("continue must turn into a failure after maxContinues sessions")
+	}
+}
+
+func TestHandoffPromptKeepsCommits(t *testing.T) {
+	if strings.Contains(handoffPrompt, "starts this increment from scratch") || !strings.Contains(handoffPrompt, "committed") {
+		t.Fatal("handoff prompt must say committed green work is kept")
 	}
 }

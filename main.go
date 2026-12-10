@@ -89,7 +89,7 @@ func main() {
 	}
 	var refSeen time.Time // REFERENCES.md mtime at the last fetch
 	attempts := map[string]int{}
-	milestoneStart := map[string]string{} // ponytail: in memory; a restart mid-milestone makes QA see only the diff since the restart. Persist in .git/openloop-milestone if that matters.
+	continues := map[string]int{} // sessions on one item that kept progress without meeting it (capped by maxContinues)
 	split := map[string]bool{}
 	hinted := map[string]bool{}
 	var notesSeen int64 // NOTES.md size at the last playbook curation; a repo with no LESSONS.md yet starts at 0
@@ -166,8 +166,8 @@ func main() {
 		}
 		start := time.Now()
 		check := milestoneCheck(line) // from the line read before the session: the session can edit PLAN.md
-		if milestoneStart[line] == "" {
-			milestoneStart[line] = headBefore
+		if milestoneBase(repo, line, "") == "" {
+			setMilestoneBase(repo, line, headBefore) // under .git: survives restarts, so QA sees the whole milestone
 		}
 		reason, tooBig, findings := "", false, ""
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
@@ -187,7 +187,9 @@ func main() {
 		kept := keepGreen(repo, headBefore, line, keepBack) // committed green progress survives a red ending
 		if kept != headBefore {
 			why := ""
-			if contains(changedFiles(repo, headBefore), "verify.sh") {
+			if itemIndex(planPath, line) < 0 { // its check is part of the line: a session must not rewrite or close its own item
+				why = "the session rewrote or marked its own PLAN.md item; leave that line unchanged, the loop marks it done"
+			} else if contains(changedFiles(repo, headBefore), "verify.sh") {
 				why = "session modified verify.sh, which is not allowed"
 			} else if w := roleGuard(role, changedFiles(repo, headBefore)); w != "" {
 				why = w
@@ -207,19 +209,24 @@ func main() {
 		}
 		var checkErr error
 		checkOut := ""
-		if kept != headBefore && check != "" && claim != "" {
+		if check != "" && claim != "" { // also when nothing changed: the item may already be met
 			ok, out := runCheckOut(repo, check)
 			if checkOut = out; !ok {
 				checkErr = fmt.Errorf("check failed")
 			}
 		}
 		bad = 0
-		switch sessionOutcome(kept, headBefore, check, claim, checkErr) {
+		o := capContinue(sessionOutcome(kept, headBefore, check, claim, checkErr), continues[line])
+		if o == failItem && kept != headBefore { // capped: progress, but no milestone after maxContinues sessions
+			reason = fmt.Sprintf("%d sessions kept progress on this item without meeting its check", maxContinues)
+			continues[line] = 0
+		}
+		switch o {
 		case failItem:
 			stall := lineageTick(repo, line) // >0: this root has had stallEvery more sessions without progress
 			attempts[line]++
 			log.log("attempt %d failed: %s", attempts[line], firstLines(reason, 4))
-			gitReset(repo, headBefore)
+			gitReset(repo, kept) // headBefore, except a capped item keeps its green commits
 			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
 			if findings != "" {
 				appendNote(repo, fmt.Sprintf("- [handoff] what attempt %d found before it was stopped: %s", attempts[line], findings))
@@ -266,6 +273,7 @@ func main() {
 				greens = triageEvery // the lead re-plans around the rewritten or parked lineage
 			}
 		case continueItem:
+			continues[line]++
 			attempts[line], idle, blockStreak = 0, 0, 0
 			said := findings
 			if said == "" {
@@ -278,7 +286,8 @@ func main() {
 				lastFail += "\nIt claimed the item is met, but the loop's own run of `" + check + "` failed:\n" + tail(checkOut, 800)
 			}
 		case closeItem:
-			if why := qa(repo, milestoneStart[line], line, log); why != "" { // QA once per milestone, on its whole diff; a fail reopens it, nothing is reset
+			if why := qa(repo, milestoneBase(repo, line, headBefore), line, log); why != "" { // QA once per milestone, on its whole diff; a fail reopens it, nothing is reset
+				continues[line]++ // a reopen counts toward the cap too
 				log.log("QA reopened: %s", line)
 				appendNote(repo, fmt.Sprintf("- [qa] reopened %q: %s", firstLines(line, 1), firstLines(why, 3)))
 				lastFail = "\n\nQA checked this item and it is not met yet (your commits are kept; fix what QA found):\n" + tail(why, 1500)
@@ -288,9 +297,10 @@ func main() {
 			lastFail, idle, blockStreak = "", 0, 0
 			greens = triageEvery // the lead judges the checks once per closed milestone
 			checkGreens++
-			delete(milestoneStart, line)
-			markDone(planPath, idx)
-			gitCommit(repo, "openloop: "+line) // no-op if the session already committed everything
+			clearMilestoneBase(repo, line)
+			delete(continues, line)
+			markDone(planPath, itemIndex(planPath, line)) // the session may have added lines above it
+			gitCommit(repo, "openloop: "+line)            // no-op if the session already committed everything
 		}
 	}
 }
@@ -580,7 +590,7 @@ var lastSessionCtx int // the most recent session's final context size
 // handoffMaxCtx: above this the resumed session has too little of the 128k window left for its reasoning and answer.
 const handoffMaxCtx = 112_000
 
-const handoffPrompt = `OpenLoop stopped this session (it ran out of room); your changes will be reverted. Do not call any tools. Answer at once from what you already know: this is a summary, not a new analysis, so do not deliberate. Reply in at most 10 short lines, for the next session, which starts this increment from scratch: what you established (exact values, addresses, file:line, commands and the real output you saw), what you ruled out, and the single next step. Only facts you observed; mark guesses as guesses.`
+const handoffPrompt = `OpenLoop stopped this session (it ran out of room); your committed green work is kept, uncommitted changes are dropped. Do not call any tools. Answer at once from what you already know: this is a summary, not a new analysis, so do not deliberate. Reply in at most 10 short lines, for the next session, which continues this item from your last green commit: what you established (exact values, addresses, file:line, commands and the real output you saw), what you ruled out, and the single next step. Only facts you observed; mark guesses as guesses.`
 
 // handoff resumes the increment session the loop just killed and asks it, without tools, what it found,
 // so the next attempt (or the split) starts from that instead of repeating the same investigation.

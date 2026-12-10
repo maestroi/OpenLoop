@@ -447,8 +447,7 @@ func runCheckOut(dir, cmd string) (bool, string) {
 	defer cancel()
 	c := exec.CommandContext(ctx, "sh", "-c", cmd)
 	c.Dir = dir
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	killGroup(c) // with WaitDelay: a background child holding the pipe cannot hang the loop
 	out, err := c.CombinedOutput()
 	if len(out) > 2048 {
 		out = out[len(out)-2048:]

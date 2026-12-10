@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -25,11 +27,16 @@ func milestoneCheck(line string) string {
 // to maxBack commits before it are tried (never past headBefore) and the repo is reset to the first one verify.sh passes.
 // Nothing green: back to headBefore. Returns the kept commit.
 func keepGreen(repo, headBefore, line string, maxBack int) string {
-	if gitDirty(repo) {
-		first, _, _ := strings.Cut(strings.TrimSpace(line), "\n")
-		gitCommit(repo, "openloop: wip "+first)
-	}
 	out, _ := exec.Command("git", "-C", repo, "rev-list", "--max-count="+strconv.Itoa(maxBack+1), headBefore+"..HEAD").Output()
+	if gitDirty(repo) {
+		if len(strings.Fields(string(out))) > 0 { // it committed its green steps: the uncommitted tail is half-done work (or junk)
+			gitReset(repo, "HEAD")
+		} else { // it committed nothing: keep the tree if it is green, so a session that forgot to commit loses nothing
+			first, _, _ := strings.Cut(strings.TrimSpace(line), "\n")
+			gitCommit(repo, "openloop: wip "+first)
+			out, _ = exec.Command("git", "-C", repo, "rev-list", "--max-count=1", headBefore+"..HEAD").Output()
+		}
+	}
 	for _, c := range strings.Fields(string(out)) { // newest first, only commits the session made
 		gitReset(repo, c)
 		if _, err := verify(repo); err == nil {
@@ -61,10 +68,75 @@ const (
 // when the session claimed the milestone.
 func sessionOutcome(kept, headBefore, check, claim string, checkErr error) outcome {
 	switch {
+	case claim != "" && checkErr == nil: // includes an item that was already met and needed no change
+		return closeItem
 	case kept == headBefore:
 		return failItem
-	case check == "", claim != "" && checkErr == nil:
+	case check == "":
 		return closeItem
 	}
 	return continueItem
+}
+
+// maxContinues: sessions (continues and QA reopens) one milestone may take before it counts as a failure and goes to the
+// ladder (stronger rung, split, block): progress that never reaches the check must not run forever on the cheapest model.
+const maxContinues = 8
+
+func capContinue(o outcome, continues int) outcome {
+	if o == continueItem && continues >= maxContinues {
+		return failItem
+	}
+	return o
+}
+
+// itemIndex is the PLAN.md line index of the unchecked item, or -1 if that exact line is gone (rewritten, or marked).
+func itemIndex(planPath, line string) int {
+	data, _ := os.ReadFile(planPath)
+	for i, l := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(l) == "- [ ] "+line {
+			return i
+		}
+	}
+	return -1
+}
+
+// The commit a milestone started from, kept under .git so QA sees the whole milestone diff across loop restarts.
+func milestonePath(repo string) string { return repo + "/.git/openloop-milestone" }
+
+func readMilestones(repo string) map[string]string {
+	m := map[string]string{}
+	data, _ := os.ReadFile(milestonePath(repo))
+	for _, l := range strings.Split(string(data), "\n") {
+		if h, item, ok := strings.Cut(l, "\t"); ok {
+			m[item] = h
+		}
+	}
+	return m
+}
+
+func writeMilestones(repo string, m map[string]string) {
+	var b strings.Builder
+	for item, h := range m {
+		fmt.Fprintf(&b, "%s\t%s\n", h, item)
+	}
+	os.WriteFile(milestonePath(repo), []byte(b.String()), 0644)
+}
+
+func milestoneBase(repo, line, fallback string) string {
+	if h := readMilestones(repo)[line]; h != "" {
+		return h
+	}
+	return fallback
+}
+
+func setMilestoneBase(repo, line, head string) {
+	m := readMilestones(repo)
+	m[line] = head
+	writeMilestones(repo, m)
+}
+
+func clearMilestoneBase(repo, line string) {
+	m := readMilestones(repo)
+	delete(m, line)
+	writeMilestones(repo, m)
 }
