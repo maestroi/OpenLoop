@@ -3,7 +3,6 @@ import { useRoute } from 'vue-router'
 import { computed } from 'vue'
 import { useProject } from '../store'
 import TopBar from '../components/TopBar.vue'
-import SessionStats from '../components/SessionStats.vue'
 import HeaderStrip from '../components/HeaderStrip.vue'
 import NowCard from '../components/NowCard.vue'
 import PlanCard from '../components/PlanCard.vue'
@@ -25,10 +24,7 @@ const { state, connected, error } = useProject(name.value)
     <p v-if="!state && !error" class="dim">loading…</p>
     <template v-if="state">
       <p v-if="!connected" class="warn">live updates disconnected, reconnecting…</p>
-      <div class="top">
-        <HeaderStrip :o="state"><ProjectControls :name="name" :state="state.state" /></HeaderStrip>
-        <SessionStats :name="name" compact />
-      </div>
+      <HeaderStrip :o="state"><ProjectControls :name="name" :state="state.state" /></HeaderStrip>
       <div class="cols">
         <NowCard :now="state.now" :state="state.state" />
         <div class="stack">

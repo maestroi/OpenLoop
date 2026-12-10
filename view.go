@@ -408,7 +408,7 @@ func overviewOf(p project) overview {
 		Stats:   overviewStats{Greens: sum.Green, CapAborts: sum.Aborts, MedianCtx: medianGreenCtx(lines)},
 		Tickets: parseTickets(string(ticketsB)), Timeline: parseTimeline(logTail, 20)}
 	for _, it := range parsePlan(string(planB)) {
-		if it.State == "open" && len(o.Next) < 3 {
+		if it.State == "open" && len(o.Next) < 6 {
 			o.Next = append(o.Next, it)
 		}
 	}

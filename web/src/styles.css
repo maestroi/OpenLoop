@@ -238,3 +238,9 @@ h2 .more { float: right; text-transform: none; letter-spacing: 0; font-size: 12p
 .clamp1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plan ol.next { padding-left: 0; list-style: none; margin: .3rem 0 0; }
 .plan ol.next li { padding: .15rem 0; }
+
+/* sessions table lives on the Logs page; the columns get the height back */
+.overview > .strip { margin-bottom: 1rem; }
+.stats { grid-template-columns: repeat(6, 1fr); }
+.stats .more { font-size: 12px; text-decoration: none; }
+.overview .cols > .card, .overview .cols > .stack { height: 21rem; }

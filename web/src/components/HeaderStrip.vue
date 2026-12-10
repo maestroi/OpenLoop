@@ -31,6 +31,7 @@ const pct = (n: number) => (total.value ? (100 * n) / total.value : 0)
       <div><b>{{ o.stats.greens }}</b><small>greens this run</small></div>
       <div><b>{{ o.stats.capAborts }}</b><small>cap aborts</small></div>
       <div><b>{{ o.stats.medianCtx || '–' }}</b><small>median ctx (green)</small></div>
+      <div><router-link class="more" :to="`/p/${encodeURIComponent(o.name)}/logs`">session stats per role ▸</router-link></div>
     </div>
   </section>
 </template>
