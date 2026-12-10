@@ -8,6 +8,7 @@ import HeaderStrip from '../components/HeaderStrip.vue'
 import NowCard from '../components/NowCard.vue'
 import PlanCard from '../components/PlanCard.vue'
 import ProofCard from '../components/ProofCard.vue'
+import TicketsCard from '../components/TicketsCard.vue'
 import Timeline from '../components/Timeline.vue'
 import LogTail from '../components/LogTail.vue'
 import ProjectControls from '../components/ProjectControls.vue'
@@ -30,8 +31,11 @@ const { state, connected, error } = useProject(name.value)
       </div>
       <div class="cols">
         <NowCard :now="state.now" :state="state.state" />
-        <PlanCard :o="state" />
-        <ProofCard :name="name" :proof="state.proof" />
+        <div class="stack">
+          <PlanCard :o="state" />
+          <ProofCard :name="name" :proof="state.proof" />
+        </div>
+        <TicketsCard :name="name" :tickets="state.tickets" />
       </div>
       <div class="halves">
         <Timeline :name="name" :events="state.timeline" />
