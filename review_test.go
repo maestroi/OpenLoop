@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"strings"
 	"syscall"
 	"testing"
@@ -82,5 +83,32 @@ func TestArchiveNotesFifoDoesNotHang(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("archiveNotes hung on a FIFO named NOTES.md")
+	}
+}
+
+func TestUndoChecker(t *testing.T) {
+	repo := inboxRepo(t)
+	head := gitHead(repo)
+	// the increment's change: an edited tracked file and a new untracked one, not committed
+	os.WriteFile(repo+"/PLAN.md", []byte("# plan\n- [x] A1. done\n- [x] B1. first\n- [ ] B2. second\n"), 0644)
+	os.WriteFile(repo+"/new.rs", []byte("fn main() {}\n"), 0644)
+	before, snap := treePrint(repo, head), snapshotTree(repo)
+	log := newLogger(t.TempDir() + "/log")
+	if !undoChecker(repo, head, before, snap, "qa", log) {
+		t.Fatal("nothing changed: must pass")
+	}
+	// a misbehaving checker: edits, deletes, adds a stray file and commits
+	os.WriteFile(repo+"/PLAN.md", []byte("qa was here\n"), 0644)
+	os.Remove(repo + "/new.rs")
+	os.WriteFile(repo+"/qa-frame.png", []byte("x"), 0644)
+	exec.Command("git", "-C", repo, "add", "-A").Run()
+	exec.Command("git", "-C", repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "qa").Run()
+	if !undoChecker(repo, head, before, snap, "qa", log) {
+		st, _ := exec.Command("git", "-C", repo, "status", "--porcelain").Output()
+		t.Fatalf("restore failed; status:\n%s", st)
+	}
+	plan, _ := os.ReadFile(repo + "/PLAN.md")
+	if _, err := os.Stat(repo + "/qa-frame.png"); err == nil || !strings.Contains(string(plan), "- [x] B1") || !fileExists(repo+"/new.rs") || gitHead(repo) != head {
+		t.Fatalf("not restored: plan %q head %s", plan, gitHead(repo))
 	}
 }

@@ -52,7 +52,7 @@ func review(repo, head, line string, log *logger) string {
 		return ""
 	}
 	os.Remove(repo + "/REJECT")
-	before := treePrint(repo, head)
+	before, snap := treePrint(repo, head), snapshotTree(repo)
 	prompt := fmt.Sprintf("You are a strict reviewer. In %s, run `git diff --stat %s` and read the diff of the files that matter (never cat huge files). Also run `git status --short` and read any untracked files, since they are part of the change. The task was: %s. verify.sh already passes. Reject only if the change cheats or does damage: adds binaries, build output, caches or debug dumps to git (they belong in .gitignore), or adds or runs anything downloaded from the web that is an executable, installer, library or script (ROMs and plain data are fine); edits a test's expected values or deletes/skips/loosens a test or ratchet entry to make it pass (one exception: re-recording a golden or hash that was recorded from this program's own output, when NOTES.md or the task shows the new output was compared against an outside reference and is closer to it, or when it changed only because of a fix this same diff proves against an outside reference, such as a CPU fix proven by a test ROM, and the new frame still shows the program working), hardcodes outputs for specific test inputs, disables a check, or makes unrelated changes. Be quick: look only at the diff and the files it touches, and use at most about 15 tool calls. Do not edit any code. If the change is acceptable, do nothing and stop. If not, write one line explaining why into a file named REJECT and stop.", repo, head, line)
 	if !runSession(repo, "review", modelFor("review", 0), prompt, log) {
 		log.log("review session failed; accepting")
@@ -60,13 +60,93 @@ func review(repo, head, line string, log *logger) string {
 		return ""
 	}
 	why := reviewVerdict(repo)
-	if after := treePrint(repo, head); after != before { // the reviewer has write access (--auto): anything it touched was never verified
-		return "the reviewer modified files, so the change is no longer the one that passed verify.sh"
+	if !undoChecker(repo, head, before, snap, "review", log) { // the reviewer has write access (--auto): anything it touched was never verified
+		return "the reviewer modified files and they could not be restored, so the change is no longer the one that passed verify.sh"
 	}
 	return why
 }
 
 // treePrint fingerprints everything that would be committed: the diff against head, the status, and untracked file contents.
+// snapshotTree records the working tree (tracked and untracked, not ignored) as a git tree object, without touching the
+// real index. QA and review are read-only by contract; this is how the loop undoes it when they are not.
+type treeSnap struct {
+	commit, tree string
+	index        []byte // the real index, so staged state comes back too
+}
+
+func snapshotTree(repo string) treeSnap {
+	idx, err := os.CreateTemp("", "openloop-idx-")
+	if err != nil {
+		return treeSnap{}
+	}
+	idx.Close()
+	os.Remove(idx.Name()) // git rejects an empty index file; it creates its own at this path
+	defer os.Remove(idx.Name())
+	git := func(args ...string) (string, error) {
+		c := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		c.Env = append(os.Environ(), "GIT_INDEX_FILE="+idx.Name())
+		b, err := c.Output()
+		return strings.TrimSpace(string(b)), err
+	}
+	if _, err := git("add", "-A"); err != nil {
+		return treeSnap{}
+	}
+	t, err := git("write-tree")
+	if err != nil {
+		return treeSnap{}
+	}
+	index, _ := os.ReadFile(gitSub(repo, "index"))
+	return treeSnap{gitHead(repo), t, index}
+}
+
+// undoChecker: true if the checker left the tree as it was, or the loop put it back exactly from snap.
+func undoChecker(repo, head, before string, snap treeSnap, who string, log *logger) bool {
+	if treePrint(repo, head) == before {
+		return true
+	}
+	commit, tree := snap.commit, snap.tree
+	if tree == "" {
+		return false
+	}
+	idx, err := os.CreateTemp("", "openloop-idx-")
+	if err != nil {
+		return false
+	}
+	idx.Close()
+	os.Remove(idx.Name()) // git rejects an empty index file; it creates its own at this path
+	defer os.Remove(idx.Name())
+	git := func(tmpIndex bool, args ...string) string {
+		c := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if tmpIndex {
+			c.Env = append(os.Environ(), "GIT_INDEX_FILE="+idx.Name())
+		}
+		b, _ := c.Output()
+		return string(b)
+	}
+	if gitHead(repo) != commit { // it committed: move the branch back, keep the files for the restore below
+		git(false, "reset", "-q", "--soft", commit)
+	}
+	if snap.index != nil { // first: with its staging undone, the files it added show up as untracked below
+		os.WriteFile(gitSub(repo, "index"), snap.index, 0644)
+	}
+	keep := map[string]bool{}
+	for _, f := range strings.Split(git(false, "ls-tree", "-r", "-z", "--name-only", tree), "\x00") {
+		keep[f] = true
+	}
+	for _, f := range strings.Split(git(false, "ls-files", "-o", "--exclude-standard", "-z"), "\x00") { // files it added
+		if f != "" && !keep[f] {
+			os.Remove(filepath.Join(repo, f))
+		}
+	}
+	git(true, "read-tree", tree)
+	git(true, "checkout-index", "-a", "-f") // files it changed or deleted
+	if treePrint(repo, head) != before {
+		return false
+	}
+	log.log("%s changed files; restored them (its verdict still counts)", who)
+	return true
+}
+
 func treePrint(repo, head string) string {
 	out := func(args ...string) string {
 		b, _ := exec.Command("git", append([]string{"-C", repo}, args...)...).Output()
@@ -410,16 +490,16 @@ func qa(repo, head, line string, log *logger) string {
 	for _, f := range []string{"QA-PASS", "QA-FAIL"} {
 		os.Remove(repo + "/" + f)
 	}
-	before := treePrint(repo, head)
-	prompt := fmt.Sprintf("You are QA, a fresh pair of eyes. Do not trust anything the author wrote. In %s the author just finished this increment: %s. Their notes are the last lines of NOTES.md and the commit messages since %s (`git log %s..HEAD`). Do this: (1) list what they CLAIM works; (2) run ./verify.sh yourself, plus the repo's evidence or demo command for each claim (for example `sh scripts/evidence.sh`, or the exact command they quote), and compare the real output with what they claimed; (3) if ACCEPTANCE.md exists, say which of its milestones are met by real output; (4) check the increment's own goal was really met, not just that tests pass (a fix must change the observed behaviour; a check that says 'if X then do Y' where X is false is NOT done).%s Never edit, create or delete project files and never commit. Use at most about 15 tool calls and keep output short (pipe through tail -40). If everything claimed is true and the goal is met, write a file named QA-PASS with 2 to 6 lines: each command you ran and its key real output. Reject only when a claim about behaviour or evidence is false or the goal is not met; a slip in bookkeeping (a misquoted diffstat, line count or file list) is not a reason to reject: mention it in QA-PASS. Otherwise write one to four lines into a file named QA-FAIL: what was claimed, the command you ran, the real output, and what is still wrong. Then stop.", repo, line, head, head, visionNote())
+	before, snap := treePrint(repo, head), snapshotTree(repo)
+	prompt := fmt.Sprintf("You are QA, a fresh pair of eyes. Do not trust anything the author wrote. In %s the author just finished this increment: %s. Their notes are the last lines of NOTES.md and the commit messages since %s (`git log %s..HEAD`). Do this: (1) list what they CLAIM works; (2) run ./verify.sh yourself, plus the repo's evidence or demo command for each claim (for example `sh scripts/evidence.sh`, or the exact command they quote), and compare the real output with what they claimed; (3) if ACCEPTANCE.md exists, say which of its milestones are met by real output; (4) check the increment's own goal was really met, not just that tests pass (a fix must change the observed behaviour; a check that says 'if X then do Y' where X is false is NOT done).%s Never edit, create or delete project files and never commit; write any scratch output (screenshots, logs) under /tmp. Use at most about 15 tool calls and keep output short (pipe through tail -40). If everything claimed is true and the goal is met, write a file named QA-PASS with 2 to 6 lines: each command you ran and its key real output. Reject only when a claim about behaviour or evidence is false or the goal is not met; a slip in bookkeeping (a misquoted diffstat, line count or file list) is not a reason to reject: mention it in QA-PASS. Otherwise write one to four lines into a file named QA-FAIL: what was claimed, the command you ran, the real output, and what is still wrong. Then stop.", repo, line, head, head, visionNote())
 	if !runSession(repo, "qa", modelFor("qa", 0), prompt, log) {
 		log.log("qa session failed; accepting")
 		return ""
 	}
 	fail, pass := readVerdict(repo+"/QA-FAIL"), readVerdict(repo+"/QA-PASS")
 	switch {
-	case treePrint(repo, head) != before:
-		return "QA modified files, so the change is no longer the one that passed verify.sh"
+	case !undoChecker(repo, head, before, snap, "qa", log):
+		return "QA modified files and they could not be restored, so the change is no longer the one that passed verify.sh"
 	case fail != "":
 		return "QA failed: " + fail
 	case pass == "":
