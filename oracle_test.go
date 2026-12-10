@@ -241,3 +241,19 @@ func TestTextifyRef(t *testing.T) {
 		t.Fatal("binary changed")
 	}
 }
+
+func TestTextifyRefHostileInput(t *testing.T) {
+	if got := wrapLong("x"+strings.Repeat("\x80", 1000), 300); len(got) < 1001 { // continuation bytes only: must terminate
+		t.Fatal("bytes lost")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "secret")
+	orig := strings.Repeat("a ", 400)
+	os.WriteFile(target, []byte(orig), 0644)
+	link := filepath.Join(dir, "ref")
+	os.Symlink(target, link)
+	textifyRef(link)
+	if b, _ := os.ReadFile(target); string(b) != orig {
+		t.Fatal("followed a symlink")
+	}
+}

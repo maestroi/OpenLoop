@@ -283,6 +283,9 @@ const refLineMax = 300
 // wrapped. A page saved as raw HTML has lines of 60-90 KB, so every grep hit dumped ~50 KB (~13k tokens) into the session:
 // that, not the work, is what drove increments into the context cap. Binary files are left alone. Idempotent.
 func textifyRef(path string) {
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || fi.Size() > maxRefBytes { // never follow a planted symlink
+		return
+	}
 	b, err := os.ReadFile(path)
 	if err != nil || len(b) == 0 {
 		return
@@ -318,6 +321,9 @@ func wrapLong(s string, max int) string {
 				cut = max
 				for cut > 0 && !utf8.RuneStart(l[cut]) {
 					cut--
+				}
+				if cut == 0 { // invalid UTF-8: no rune start, cut anyway so the loop always moves forward
+					cut = max
 				}
 			}
 			out = append(out, strings.TrimRight(l[:cut], " "))
