@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -81,8 +82,9 @@ func main() {
 		greens = triageEvery
 	}
 	maybeTriage(repo, &greens, log)
-	if l, _, _ := nextIncrement(planPath); l != "" {
+	if l, _, _ := nextIncrement(planPath); l != "" && planChangedSinceTighten(repo) {
 		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and the last 40 lines of NOTES.md (if present; never the whole file, it holds the full history) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Conversely, if several unchecked increments only verify the same test or lock the same ratchet entry, keep just one of them (the last) and delete the others; never fold a verify step into a fix increment. An unchecked increment that only adds a test which fails until a later increment's fix must be merged with that fix into one increment (verify.sh must pass after every increment). Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
+		rememberTighten(repo)
 	}
 	var refSeen time.Time // REFERENCES.md mtime at the last fetch
 	attempts := map[string]int{}
@@ -600,6 +602,9 @@ func runSession(repo, name, model, prompt string, log *logger, extra ...string) 
 	if name == "handoff" { // answer from memory: the first tool call ends it
 		opts = append(opts, func(s *stats) { s.noEditLimit = 1 })
 	}
+	if name == "analyze" { // the GPU box froze once at ~121k on a 128k server; the investigator writes as it goes, so a cap loses little
+		opts = append(opts, func(s *stats) { s.ctxCap = 100_000 })
+	}
 	if name == "increment" { // green increments peak far below this; past it a small model drifts (run 2: pass median 28k, fail 84k; run 3 green median ~40k)
 		cap := 90_000 // headroom: the abort lands a step late (up to ~110k) and the handoff then resumes there on a 128k server
 		if n, err := strconv.Atoi(os.Getenv("OPENLOOP_CTX_CAP")); err == nil {
@@ -771,3 +776,18 @@ func selfExe() string {
 
 // contradictionRe spots a rejection that is really "the project files disagree" (QA asks for a human ruling); the lead resolves those.
 var contradictionRe = regexp.MustCompile(`(?i)human ruling|needs? a human|contradict`)
+
+// tighten runs at every start; deploys restart the loops often (11 tightens in 24h, 6% of model time) on an unchanged plan.
+func tightenPath(repo string) string { return filepath.Join(repo, ".git", "openloop-tighten") }
+
+func planHash(repo string) string {
+	b, _ := os.ReadFile(repo + "/PLAN.md")
+	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
+func planChangedSinceTighten(repo string) bool {
+	b, _ := os.ReadFile(tightenPath(repo))
+	return strings.TrimSpace(string(b)) != planHash(repo)
+}
+
+func rememberTighten(repo string) { os.WriteFile(tightenPath(repo), []byte(planHash(repo)), 0644) }

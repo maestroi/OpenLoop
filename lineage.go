@@ -128,31 +128,46 @@ func diagnosePrompt(repo, root, who, out string) string {
 	return fmt.Sprintf("You are the %[5]s for %[1]s. Lineage %[2]s (every PLAN.md increment whose id starts with %[2]s) has taken %[3]d+ attempts without being closed by a small local model. Read GOAL.md, ACCEPTANCE.md, ARCHITECTURE.md and DIRECTION.md (if present), the lineage's items in PLAN.md and PLAN-archive.md (grep, they are long), what NOTES.md and NOTES-archive.md say about it (grep) and HINTS.md. Then find the actual problem: run the failing check once, read the code involved, compare against the reference (`%[4]s firstdiff OURS REFERENCE` prints the first differing line), add debug prints or scratch tests as needed. Keep tool output small (grep, tail -40). Do NOT fix it and do not plan: every file change you make is reverted; only your diagnosis is kept. Never read or print files outside this repository, and never print keys, tokens or environment values. %[6]s with: (1) the root cause with file:line; (2) the exact edit as a before/after snippet or a diff of at most 40 lines; (3) the command that verifies it and its expected output; (4) dead ends to avoid. End with one line `%[7]s` if you are confident of the edit, otherwise `VERDICT: unknown` followed by the single best next experiment and what each outcome would mean.", repo, root, stallEvery, selfExe(), who, out, verdictKnown)
 }
 
-// rethink gives a stalled lineage one long local investigator session. It may experiment, but only its HINTS.md and NOTES.md
-// edits are kept. True if it is confident it found the fix.
+const rethinkRounds = 3 // investigation sessions per rethink; each continues from what the last wrote into HINTS.md
+
+// rethink gives a stalled lineage up to rethinkRounds long local investigator sessions. They may experiment, but only their
+// HINTS.md and NOTES.md edits are kept, also when a session times out or hits the context cap (it writes as it goes).
+// True once a round is confident it found the fix.
 func rethink(repo, root string, log *logger) bool {
-	h := gitHead(repo)
-	prompt := diagnosePrompt(repo, root, "senior investigator", "Write your findings into HINTS.md as soon as you have them, as a section headed `"+root+"`,") + " Then stop."
-	if !runSession(repo, "analyze", modelFor("analyze", 0), prompt, log) {
-		gitReset(repo, h)
-		log.log("rethink %s: session failed", root)
-		return false
-	}
-	saved := map[string][]byte{}
-	for _, f := range []string{"HINTS.md", "NOTES.md"} {
-		if b, err := os.ReadFile(filepath.Join(repo, f)); err == nil {
-			saved[f] = b
+	defer func(prev string) { curIncrement = prev }(curIncrement)
+	curIncrement = "rethink " + root
+	for round := 1; round <= rethinkRounds; round++ {
+		h := gitHead(repo)
+		hintsBefore := gitOut(repo, "show", h+":HINTS.md")
+		cont := ""
+		if round > 1 {
+			cont = fmt.Sprintf(" This is round %d of %d: the previous round's findings are in your `%s` section of HINTS.md; start from them, do not redo what they record.", round, rethinkRounds, root)
 		}
+		prompt := diagnosePrompt(repo, root, "senior investigator", "Write your findings into HINTS.md as soon as you have them, as a section headed `"+root+"`, and update it as you go (your session may be stopped at any time; only what is in HINTS.md survives),") + cont + " Then stop."
+		ok := runSession(repo, "analyze", modelFor("analyze", 0), prompt, log)
+		saved := map[string][]byte{}
+		for _, f := range []string{"HINTS.md", "NOTES.md"} {
+			if b, err := os.ReadFile(filepath.Join(repo, f)); err == nil {
+				saved[f] = b
+			}
+		}
+		gitReset(repo, h) // drop its experiments, keep only what it wrote down
+		for f, b := range saved {
+			os.WriteFile(filepath.Join(repo, f), b, 0644)
+		}
+		gitCommit(repo, fmt.Sprintf("openloop: rethink %s (round %d)", root, round))
+		added := strings.TrimPrefix(string(saved["HINTS.md"]), hintsBefore)
+		switch {
+		case strings.Contains(added, verdictKnown):
+			log.log("rethink %s round %d: fix known (HINTS.md); the lead re-plans the lineage", root, round)
+			return true
+		case strings.TrimSpace(added) == "" && !ok:
+			log.log("rethink %s round %d: session failed and wrote nothing", root, round)
+			return false // nothing to continue from
+		}
+		log.log("rethink %s round %d: no confident fix yet", root, round)
 	}
-	gitReset(repo, h) // drop its experiments, keep only what it wrote down
-	for f, b := range saved {
-		os.WriteFile(filepath.Join(repo, f), b, 0644)
-	}
-	gitCommit(repo, "openloop: rethink "+root)
-	added := strings.TrimPrefix(string(saved["HINTS.md"]), gitOut(repo, "show", h+":HINTS.md"))
-	known := strings.Contains(added, verdictKnown)
-	log.log("rethink %s: %s", root, map[bool]string{true: "fix known (HINTS.md); the lead re-plans the lineage", false: "no confident fix"}[known])
-	return known
+	return false
 }
 
 // ---- consultant: an outside model as the last resort ----

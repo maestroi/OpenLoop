@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,8 +64,30 @@ func TestReadChecksAndQueue(t *testing.T) {
 }
 
 func TestRefHostOK(t *testing.T) {
-	if !refHostOK("raw.githubusercontent.com") || refHostOK("evil.example") || refHostOK("169.254.169.254") {
-		t.Fatal("allow-list")
+	for h, want := range map[string]bool{"raw.githubusercontent.com": true, "chip8.gulrak.net": true, "8.8.8.8": true, "localhost": false, "nas.local": false,
+		"169.254.169.254": false, "192.168.50.130": false, "10.0.0.1": false, "127.0.0.1": false, "100.64.0.1": false, "::1": false, "": false} {
+		if refHostOK(h) != want {
+			t.Errorf("refHostOK(%q) != %v", h, want)
+		}
+	}
+	// a public name that resolves to the LAN is refused at connect time
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("secret")) }))
+	defer srv.Close()
+	if err := download(srv.URL+"/x.txt", t.TempDir()+"/x.txt"); err == nil || !strings.Contains(err.Error(), "not a public address") {
+		t.Fatalf("download from 127.0.0.1: %v", err)
+	}
+}
+
+func TestExecutable(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		head string
+		want bool
+	}{{"spec.md", "# CH", false}, {"rom.ch8", "\x00\xe0", false}, {"ref.png", "\x89PNG", false}, {"tool", "\x7fELF", true}, {"setup.exe", "", true},
+		{"x.txt", "MZ\x90\x00", true}, {"run", "#!/b", true}, {"install.sh", "echo", true}, {"opcodes.json", "{\"a\"", false}} {
+		if executable(c.name, []byte(c.head)) != c.want {
+			t.Errorf("executable(%q, %q) != %v", c.name, c.head, c.want)
+		}
 	}
 }
 
@@ -106,8 +127,8 @@ func TestDownloadRefusesRedirectToDisallowedHost(t *testing.T) {
 		http.Redirect(w, r, "https://169.254.169.254/x", http.StatusFound)
 	}))
 	defer srv.Close()
-	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
-	if err := download(srv.URL, filepath.Join(t.TempDir(), "f")); err == nil || !strings.Contains(err.Error(), "disallowed host") {
+	// the first hop is already a non-public address; redirects to one are refused by the same dialer and by refHostOK
+	if err := download(srv.URL, filepath.Join(t.TempDir(), "f")); err == nil || !strings.Contains(err.Error(), "not a public address") {
 		t.Fatalf("got %v", err)
 	}
 }

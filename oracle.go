@@ -9,9 +9,11 @@ package main
 import (
 	"archive/zip"
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -98,20 +100,64 @@ const (
 
 func refDir(repo string) string { return filepath.Join(repo, ".git", "openloop-ref") } // inside the repo dir so models can read it; never committed
 
+// refHostOK: any public https host (the user's call: references are documentation and data, wherever they live). The real
+// guard is refDialer, which refuses to connect to a non-public address on every hop, so no page can bounce a fetch onto the LAN.
 func refHostOK(host string) bool {
-	hosts := "raw.githubusercontent.com,github.com,codeload.github.com,objects.githubusercontent.com,gbdev.io,www.nesdev.org,nesdev.org,problemkaputt.de,www.copetti.org,en.wikipedia.org"
-	if e := os.Getenv("OPENLOOP_REF_HOSTS"); e != "" {
-		hosts += "," + e
+	if ip := net.ParseIP(host); ip != nil {
+		return publicIP(ip)
 	}
-	for _, h := range strings.Split(hosts, ",") {
-		if strings.EqualFold(strings.TrimSpace(h), host) {
+	return host != "" && !strings.EqualFold(host, "localhost") && !strings.HasSuffix(strings.ToLower(host), ".local")
+}
+
+var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+func publicIP(ip net.IP) bool {
+	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() ||
+		ip.IsMulticast() || ip.IsInterfaceLocalMulticast() || cgnat.Contains(ip))
+}
+
+// refDialer checks the address actually dialed (after DNS), so a name that resolves to 192.168.x.x is refused too.
+var refDialer = &net.Dialer{Timeout: 30 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if ip := net.ParseIP(host); err != nil || ip == nil || !publicIP(ip) {
+		return fmt.Errorf("refusing %s: not a public address", address)
+	}
+	return nil
+}}
+
+// executable: references are documentation and data only. Refused by name (installers, binaries, scripts) or by content
+// (ELF, Windows PE, Mach-O, a #! script), whatever the name says.
+var execExtRe = regexp.MustCompile(`(?i)\.(exe|dll|so|dylib|msi|deb|rpm|apk|appimage|dmg|pkg|sh|bash|bat|cmd|ps1|vbs|jar|py|pl|rb|js|mjs|bin\.exe|elf|com|scr)$`)
+
+func executable(name string, head []byte) bool {
+	if execExtRe.MatchString(name) {
+		return true
+	}
+	for _, m := range [][]byte{{0x7f, 'E', 'L', 'F'}, {'M', 'Z'}, {'#', '!'}, {0xcf, 0xfa, 0xed, 0xfe}, {0xce, 0xfa, 0xed, 0xfe}, {0xca, 0xfe, 0xba, 0xbe}} {
+		if bytes.HasPrefix(head, m) {
 			return true
 		}
 	}
 	return false
 }
 
-// fetchReferences downloads the URLs listed in REFERENCES.md (bullets with a URL, optional `file name`; https and allow-listed hosts only) into refDir
+// dropIfExecutable removes path if it is an executable; true if it did.
+func dropIfExecutable(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	head := make([]byte, 4)
+	n, _ := io.ReadFull(f, head)
+	f.Close()
+	if executable(filepath.Base(path), head[:n]) {
+		os.Remove(path)
+		return true
+	}
+	return false
+}
+
+// fetchReferences downloads the URLs listed in REFERENCES.md (bullets with a URL, optional `file name`; https to public hosts, no executables) into refDir
 // and writes INDEX.md there. Already-downloaded files are kept. Failures are logged and skipped.
 func fetchReferences(repo string, log *logger) {
 	data := readFirst(repo, "REFERENCES.md", "REFERENCES.txt")
@@ -130,7 +176,7 @@ func fetchReferences(repo string, log *logger) {
 		}
 		u, err := url.Parse(raw)
 		if err != nil || u.Scheme != "https" || !refHostOK(u.Hostname()) {
-			log.log("references: skipped %q (https and an allowed host only; add hosts with OPENLOOP_REF_HOSTS)", tail(raw, 80))
+			log.log("references: skipped %q (https to a public host only)", tail(raw, 80))
 			continue
 		}
 		name := filepath.Base(u.Path)
@@ -174,11 +220,11 @@ func refetchReferences(repo string, seen *time.Time, log *logger) {
 }
 
 func download(u, dest string) error {
-	c := &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	c := &http.Client{Timeout: 10 * time.Minute, Transport: &http.Transport{DialContext: refDialer.DialContext, TLSHandshakeTimeout: 30 * time.Second}, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return fmt.Errorf("too many redirects")
 		}
-		if req.URL.Scheme != "https" || !refHostOK(req.URL.Hostname()) { // every hop obeys the allow-list, so an allowed host cannot bounce us to an internal address
+		if req.URL.Scheme != "https" || !refHostOK(req.URL.Hostname()) { // every hop is https to a public host (refDialer checks the real address)
 			return fmt.Errorf("redirect to disallowed host %q", req.URL.Host)
 		}
 		return nil
@@ -209,6 +255,10 @@ func download(u, dest string) error {
 	if err != nil {
 		os.Remove(tmp)
 		return err
+	}
+	if executable(filepath.Base(dest), nil) || dropIfExecutable(tmp) {
+		os.Remove(tmp)
+		return fmt.Errorf("refused: an executable or script (references are documentation and data only)")
 	}
 	return os.Rename(tmp, dest)
 }
@@ -245,6 +295,7 @@ func unzipSafe(zipPath, dir string) error {
 		if err != nil {
 			return err
 		}
+		dropIfExecutable(out) // an archive may carry a binary or script: keep only the documentation and data
 	}
 	return nil
 }
