@@ -58,7 +58,7 @@ const (
 )
 
 // registerAPI mounts the JSON read API (GET, viewer role) used by the dashboard.
-func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, *http.Request) bool) {
+func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, *http.Request) bool, role func(*http.Request) int) {
 	// proj gates the request and resolves {name}; it writes the refusal itself.
 	proj := func(w http.ResponseWriter, r *http.Request) (project, bool) {
 		if !need(w, r) {
@@ -200,5 +200,48 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 		if p, ok := proj(w, r); ok {
 			serveEvents(w, r, p.Repo)
 		}
+	})
+	mux.HandleFunc("GET /api/whoami", func(w http.ResponseWriter, r *http.Request) {
+		if !need(w, r) {
+			return
+		}
+		who := "viewer"
+		if role(r) == roleAdmin && cfg.Ctl != nil {
+			who = "admin" // the UI shows write controls only when the write API can actually answer
+		}
+		writeJSON(w, map[string]string{"role": who})
+	})
+	mux.HandleFunc("GET /api/projects/{name}/settings", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := proj(w, r)
+		if !ok {
+			return
+		}
+		type ep struct {
+			Name string `json:"name"`
+			Up   bool   `json:"up"`
+		}
+		v := struct {
+			Path      string `json:"path"`
+			Rev       string `json:"rev"`
+			Ladder    string `json:"ladder"`
+			Managed   bool   `json:"managed"`
+			Endpoints []ep   `json:"endpoints"`
+		}{Path: p.Repo, Rev: version, Ladder: overviewOf(p).Ladder, Endpoints: []ep{}}
+		if cfg.Ctl != nil {
+			for _, pv := range cfg.Ctl.list() {
+				if pv.Name == p.Name {
+					v.Managed, v.Ladder = true, pv.Ladder
+				}
+			}
+		}
+		seen := map[string]bool{}
+		for _, m := range strings.Split(v.Ladder, ",") { // the endpoints this project's ladder uses
+			prov, _, _ := strings.Cut(strings.TrimSpace(m), "/")
+			if u := modelURL(m); prov != "" && u != "" && !seen[prov] {
+				seen[prov] = true
+				v.Endpoints = append(v.Endpoints, ep{prov, modelUp(u)})
+			}
+		}
+		writeJSON(w, v)
 	})
 }

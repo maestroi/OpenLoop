@@ -9,6 +9,7 @@ import PlanCard from '../components/PlanCard.vue'
 import ProofCard from '../components/ProofCard.vue'
 import Timeline from '../components/Timeline.vue'
 import LogTail from '../components/LogTail.vue'
+import ProjectControls from '../components/ProjectControls.vue'
 
 const route = useRoute()
 const name = computed(() => String(route.params.name))
@@ -22,7 +23,7 @@ const { state, connected, error } = useProject(name.value)
     <p v-if="!state && !error" class="dim">loading…</p>
     <template v-if="state">
       <p v-if="!connected" class="warn">live updates disconnected, reconnecting…</p>
-      <HeaderStrip :o="state" />
+      <HeaderStrip :o="state"><ProjectControls :name="name" restart-only /></HeaderStrip>
       <div class="cols">
         <NowCard :now="state.now" :state="state.state" />
         <PlanCard :o="state" />

@@ -107,3 +107,31 @@ func TestStatsRowsUseLowercaseJSON(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestWhoamiAndSettings(t *testing.T) {
+	c, _ := newTestCtl(t)
+	d := apiRepo(t)
+	h := newHandler(webCfg{Projects: func() []project { return []project{{"x", d}} }, Token: "viewer-token", AdminToken: "admin-token-0123456789", Ctl: c})
+	get := func(path, bearer string) (int, string) {
+		req := httptest.NewRequest("GET", path, nil)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Code, w.Body.String()
+	}
+	if code, _ := get("/api/whoami", ""); code != 401 {
+		t.Fatal(code)
+	}
+	if _, body := get("/api/whoami", "viewer-token"); !strings.Contains(body, `"role":"viewer"`) {
+		t.Fatal(body)
+	}
+	if _, body := get("/api/whoami", "admin-token-0123456789"); !strings.Contains(body, `"role":"admin"`) {
+		t.Fatal(body)
+	}
+	code, body := get("/api/projects/x/settings", "viewer-token")
+	if code != 200 || !strings.Contains(body, `"path":"`+d+`"`) || !strings.Contains(body, `"rev":`) || !strings.Contains(body, `"endpoints":[`) {
+		t.Fatal(code, body)
+	}
+}

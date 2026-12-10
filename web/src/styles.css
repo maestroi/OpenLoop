@@ -87,3 +87,22 @@ main.logs { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; }
 .transcript .part.tool .out { color: var(--dim); }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: .25rem .4rem; border-bottom: 1px solid var(--line); }
+main.planpage { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; align-items: start; }
+.planpage .card, .settings .card { margin-bottom: 1rem; }
+.items { list-style: none; padding: 0; margin: 0; }
+.items li { padding: .15rem 0; }
+.items li.blocked { color: var(--bad); }
+.items.done { color: var(--dim); }
+.tickets pre { white-space: pre-wrap; margin: .2rem 0 .5rem; font: 12px/1.4 ui-monospace, monospace; color: var(--dim); }
+.steer { display: flex; flex-direction: column; gap: .5rem; }
+.steer textarea, .steer input, .steer select, .settings select { background: #0f1218; color: var(--fg); border: 1px solid #2b3148; border-radius: 6px; padding: .4rem; font: inherit; }
+main.files { display: grid; grid-template-columns: 220px 1fr; gap: 1rem; }
+.flist { display: flex; flex-direction: column; gap: .2rem; }
+.flist a { color: #9aa3b5; text-decoration: none; padding: .4rem .7rem; border-radius: 6px; }
+.flist a.on { background: #232a3b; color: #fff; }
+pre.raw { white-space: pre-wrap; font: 12px/1.5 ui-monospace, monospace; max-height: 75vh; overflow: auto; }
+.settings dl { display: grid; grid-template-columns: 10rem 1fr; gap: .3rem 1rem; }
+.settings dt { color: var(--dim); }
+.settings select { margin-right: .4rem; }
+.controls { margin-left: auto; display: inline-flex; gap: .4rem; align-items: center; }
+.controls .btn { margin-top: 0; }
