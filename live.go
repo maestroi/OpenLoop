@@ -136,7 +136,7 @@ func serveEvidence(w http.ResponseWriter, repo, name string) {
 
 type inboxItem struct {
 	Kind string `json:"kind"` // hint | add | skip | bug | feature | goal
-	ID   string `json:"id"`   // increment id such as "P14b.2" (hint, skip)
+	ID   string `json:"id"`   // increment id such as "P14b.2" (hint, skip); urgency for a ticket (bug, feature, goal): low, normal or urgent
 	Text string `json:"text"` // hint body, or the new increment (add)
 }
 
@@ -148,7 +148,7 @@ func queueInbox(repo string, it inboxItem) error {
 	case it.Kind == "hint" && idRe.MatchString(it.ID) && it.Text != "" && len(it.Text) <= 4000:
 	case it.Kind == "add" && it.Text != "" && len(it.Text) <= 600 && !strings.Contains(it.Text, "\n"):
 	case it.Kind == "skip" && idRe.MatchString(it.ID):
-	case request[it.Kind] != "" && it.Text != "" && len(it.Text) <= 4000:
+	case request[it.Kind] != "" && it.Text != "" && len(it.Text) <= 4000 && (it.ID == "" || it.ID == "low" || it.ID == "normal" || it.ID == "urgent"):
 	default:
 		return apiErr{400, "need kind hint (id + text), add (one-line text), skip (id), or bug/feature/goal (text)"}
 	}
@@ -163,8 +163,20 @@ func inboxCount(repo string) int {
 	return len(ents)
 }
 
-// request kinds go into the goal file as a new section, so the lead plans them like the rest of the goal.
-var request = map[string]string{"bug": "Bug report", "feature": "Feature request", "goal": "Goal change"}
+// request kinds become tickets in TICKETS.md; the lead files each into the plan where it fits (see ticketRules).
+var request = map[string]string{"bug": "bug", "feature": "feature", "goal": "goal change"}
+
+// openTickets counts tickets the lead has not closed: open `- [ ]` or planned `- [~]`.
+func openTickets(repo string) int {
+	b, _ := os.ReadFile(repo + "/TICKETS.md")
+	n := 0
+	for _, l := range strings.Split(string(b), "\n") {
+		if t := strings.TrimSpace(l); strings.HasPrefix(t, "- [ ] T") || strings.HasPrefix(t, "- [~] T") {
+			n++
+		}
+	}
+	return n
+}
 
 // insertTop puts an increment above the first unchecked one (or at the end).
 func insertTop(lines []string, inc string) []string {
@@ -208,25 +220,21 @@ func applyInbox(repo string, log *logger) (changed, replan bool) {
 			lines = insertTop(lines, "- [ ] "+redact(it.Text))
 			changed = os.WriteFile(planPath, []byte(strings.Join(lines, "\n")), 0644) == nil || changed
 		case "bug", "feature", "goal":
-			when := time.Now().Format("2006-01-02 15:04")
-			sec := fmt.Sprintf("\n## %s (%s, from the web UI)\n%s\n", request[it.Kind], when, redact(it.Text))
-			switch it.Kind {
-			case "bug":
-				sec += "Fixed means: a check in CHECKS.md reproduces it, fails before the fix and passes after it.\n"
-			case "goal":
-				sec += "Where this contradicts anything above, this section wins.\n"
+			urg := it.ID
+			if urg == "" {
+				urg = "normal"
 			}
-			f, err := os.OpenFile(repo+"/"+goalFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-			if err != nil {
+			b, _ := os.ReadFile(repo + "/TICKETS.md")
+			if len(b) == 0 {
+				b = []byte("# Tickets\n\nUser reports from the web UI. The lead files each open `- [ ]` ticket into PLAN.md, marks it `- [~]` with the increment ids, and `- [x]` once they are done and its check passes (or `- [x] wontfix: why`).\n")
+			}
+			n := strings.Count(string(b), "\n- [") + 1
+			body := strings.ReplaceAll(strings.TrimSpace(redact(it.Text)), "\n", "\n  ")
+			b = append(b, fmt.Sprintf("\n- [ ] T%d · %s · %s · %s\n  %s\n", n, request[it.Kind], urg, time.Now().Format("2006-01-02 15:04"), body)...)
+			if os.WriteFile(repo+"/TICKETS.md", b, 0644) != nil {
 				continue
 			}
-			fmt.Fprint(f, sec)
-			f.Close()
-			os.Remove(repo + "/DONE") // the goal grew: it is not met any more
-			if it.Kind == "bug" {     // a bug jumps the queue; the lead may refine it
-				lines = insertTop(lines, fmt.Sprintf("- [ ] BUG%s. Bug report of %s in %s: reproduce it with a check that fails now (add it to CHECKS.md), then fix the cause.", time.Now().Format("0102T1504"), when, goalFile))
-				os.WriteFile(planPath, []byte(strings.Join(lines, "\n")), 0644)
-			}
+			os.Remove(repo + "/DONE") // new work: the goal is not met any more
 			changed, replan = true, true
 		case "skip":
 			for i, l := range lines {

@@ -145,24 +145,33 @@ func TestInboxValidationAndApply(t *testing.T) {
 	if c, r := applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l"))); c || r {
 		t.Fatal("empty inbox must be a no-op")
 	}
-	// a bug report goes into the goal, jumps the plan, clears DONE and asks for a re-plan
+	// a ticket lands in TICKETS.md (not the plan: the lead places it), clears DONE, asks for a re-plan, and blocks DONE until closed
 	os.WriteFile(repo+"/DONE", []byte("x"), 0644)
-	if err := queueInbox(repo, inboxItem{"bug", "", "Br8kout draws one brick\nexpected a wall"}); err != nil {
-		t.Fatal(err)
+	for _, it := range []inboxItem{{"bug", "urgent", "Br8kout draws one brick\nexpected a wall"}, {"feature", "", "SUPER-CHIP"}} {
+		if err := queueInbox(repo, it); err != nil {
+			t.Fatal(err)
+		}
 	}
+	planBefore, _ := os.ReadFile(repo + "/PLAN.md")
 	if c, r := applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l"))); !c || !r {
-		t.Fatal("bug not applied as a re-plan")
+		t.Fatal("ticket not applied as a re-plan")
 	}
-	g, _ := os.ReadFile(repo + "/" + goalFile)
+	tk, _ := os.ReadFile(repo + "/TICKETS.md")
 	plan, _ = os.ReadFile(repo + "/PLAN.md")
-	if !strings.Contains(string(g), "## Bug report (") || !strings.Contains(string(g), "expected a wall") || !strings.Contains(strings.Split(string(plan), "\n")[2], "- [ ] BUG") {
-		t.Fatalf("goal/plan wrong:\n%s\n%s", g, plan)
+	if !strings.Contains(string(tk), "- [ ] T1 · bug · urgent · ") || !strings.Contains(string(tk), "\n  expected a wall") || !strings.Contains(string(tk), "- [ ] T2 · feature · normal · ") || string(plan) != string(planBefore) {
+		t.Fatalf("tickets/plan wrong:\n%s\n%s", tk, plan)
 	}
-	if _, err := os.Stat(repo + "/DONE"); err == nil {
-		t.Fatal("DONE must go when the goal grows")
+	if _, err := os.Stat(repo + "/DONE"); err == nil || openTickets(repo) != 2 {
+		t.Fatal("DONE must go and both tickets count as open")
 	}
-	if queueInbox(repo, inboxItem{"feature", "", ""}) == nil {
-		t.Fatal("empty feature must be rejected")
+	os.WriteFile(repo+"/DONE", []byte("x"), 0644)
+	if goalMet(repo, newLogger(filepath.Join(t.TempDir(), "l"))) {
+		t.Fatal("open tickets must block DONE")
+	}
+	for _, bad := range []inboxItem{{"feature", "", ""}, {"bug", "asap", "x"}} {
+		if queueInbox(repo, bad) == nil {
+			t.Fatalf("%v must be rejected", bad)
+		}
 	}
 }
 

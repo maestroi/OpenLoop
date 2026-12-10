@@ -98,7 +98,7 @@ func main() {
 	bad, idle, blockStreak := 0, 0, 0
 	for {
 		if _, replan := applyInbox(repo, log); replan {
-			greens = triageEvery // a new bug, feature or goal: the lead plans it before the next increment
+			greens = triageEvery // a new ticket: the lead files it into the plan before the next increment
 		}
 		if maybeRegress(repo, planPath, &checkGreens, log) {
 			greens = triageEvery // a regression is the lead's cue to re-plan
@@ -265,6 +265,12 @@ func pause(bad *int, log *logger) bool {
 // goalMet trusts a DONE file only if verify.sh passes right now; otherwise it removes DONE.
 func goalMet(repo string, log *logger) bool {
 	if _, err := os.Stat(repo + "/DONE"); err != nil {
+		return false
+	}
+	if n := openTickets(repo); n > 0 {
+		log.log("DONE claimed but %d ticket(s) in TICKETS.md are still open; removing DONE", n)
+		os.Remove(repo + "/DONE")
+		gitCommit(repo, "openloop: goal not met (open tickets)")
 		return false
 	}
 	if out, err := verify(repo); err != nil {

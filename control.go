@@ -345,7 +345,7 @@ func (c *controller) inbox(name string, b apiBody) (map[string]any, error) {
 		if _, err := c.start(name); err != nil {
 			return map[string]any{"name": name, "message": "Queued, but the loop could not start: " + err.Error()}, nil
 		}
-		return map[string]any{"name": name, "message": "Queued and the loop started: the lead plans it first."}, nil
+		return map[string]any{"name": name, "message": "Ticket filed and the loop started: the lead files it into the plan first."}, nil
 	}
 	return map[string]any{"name": name, "message": "Queued. The loop applies it before its next increment."}, nil
 }
