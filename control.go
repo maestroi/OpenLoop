@@ -341,6 +341,12 @@ func (c *controller) inbox(name string, b apiBody) (map[string]any, error) {
 	if err := queueInbox(env["REPO"], inboxItem{b.Kind, b.ID, b.Text}); err != nil {
 		return nil, err
 	}
+	if request[b.Kind] != "" && c.state(name, env) != "running" { // a finished or stopped project wakes up for new work
+		if _, err := c.start(name); err != nil {
+			return map[string]any{"name": name, "message": "Queued, but the loop could not start: " + err.Error()}, nil
+		}
+		return map[string]any{"name": name, "message": "Queued and the loop started: the lead plans it first."}, nil
+	}
 	return map[string]any{"name": name, "message": "Queued. The loop applies it before its next increment."}, nil
 }
 

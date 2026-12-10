@@ -97,7 +97,9 @@ func main() {
 	lastFail := ""
 	bad, idle, blockStreak := 0, 0, 0
 	for {
-		applyInbox(repo, log)
+		if _, replan := applyInbox(repo, log); replan {
+			greens = triageEvery // a new bug, feature or goal: the lead plans it before the next increment
+		}
 		if maybeRegress(repo, planPath, &checkGreens, log) {
 			greens = triageEvery // a regression is the lead's cue to re-plan
 		}

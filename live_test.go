@@ -127,7 +127,7 @@ func TestInboxValidationAndApply(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if inboxCount(repo) != 3 || !applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l"))) || inboxCount(repo) != 0 {
+	if inboxCount(repo) != 3 || !first(applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l")))) || inboxCount(repo) != 0 {
 		t.Fatal("inbox not applied and emptied")
 	}
 	plan, _ := os.ReadFile(repo + "/PLAN.md")
@@ -142,10 +142,31 @@ func TestInboxValidationAndApply(t *testing.T) {
 	if gitDirty(repo) {
 		t.Fatal("applying the inbox must leave a clean, committed tree")
 	}
-	if applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l"))) {
+	if c, r := applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l"))); c || r {
 		t.Fatal("empty inbox must be a no-op")
 	}
+	// a bug report goes into the goal, jumps the plan, clears DONE and asks for a re-plan
+	os.WriteFile(repo+"/DONE", []byte("x"), 0644)
+	if err := queueInbox(repo, inboxItem{"bug", "", "Br8kout draws one brick\nexpected a wall"}); err != nil {
+		t.Fatal(err)
+	}
+	if c, r := applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l"))); !c || !r {
+		t.Fatal("bug not applied as a re-plan")
+	}
+	g, _ := os.ReadFile(repo + "/" + goalFile)
+	plan, _ = os.ReadFile(repo + "/PLAN.md")
+	if !strings.Contains(string(g), "## Bug report (") || !strings.Contains(string(g), "expected a wall") || !strings.Contains(strings.Split(string(plan), "\n")[2], "- [ ] BUG") {
+		t.Fatalf("goal/plan wrong:\n%s\n%s", g, plan)
+	}
+	if _, err := os.Stat(repo + "/DONE"); err == nil {
+		t.Fatal("DONE must go when the goal grows")
+	}
+	if queueInbox(repo, inboxItem{"feature", "", ""}) == nil {
+		t.Fatal("empty feature must be rejected")
+	}
 }
+
+func first(a, _ bool) bool { return a }
 
 func TestDashboardShowsEvidenceLiveAndServesImages(t *testing.T) {
 	repo := inboxRepo(t)
