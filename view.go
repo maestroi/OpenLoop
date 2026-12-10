@@ -1,0 +1,510 @@
+package main
+
+// Pure parsers behind the dashboard's JSON API: plan, tickets, milestones, timeline, and the overview assembled from them.
+
+import (
+	"io"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ---- plan ----
+
+type planItem struct {
+	ID    string `json:"id"`
+	Text  string `json:"text"`
+	State string `json:"state"` // open | done | blocked | planned
+	Depth int    `json:"depth"`
+}
+
+var (
+	planLineRe = regexp.MustCompile(`^(\s*)[-*]\s+\[([ xX!~])\]\s*(.*)$`)
+	planIDRe   = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9.\-]{0,29}?)[:.]?\s+(.*)$`)
+)
+
+func parsePlan(plan string) []planItem {
+	var out []planItem
+	for _, l := range strings.Split(plan, "\n") {
+		m := planLineRe.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		it := planItem{Text: strings.TrimSpace(m[3]), Depth: len(strings.ReplaceAll(m[1], "\t", "  ")) / 2}
+		switch m[2] {
+		case "x", "X":
+			it.State = "done"
+		case "!":
+			it.State = "blocked"
+		case "~":
+			it.State = "planned"
+		default:
+			it.State = "open"
+		}
+		if g := planIDRe.FindStringSubmatch(it.Text); g != nil && strings.ContainsAny(g[1], "0123456789") {
+			it.ID, it.Text = g[1], strings.TrimSpace(g[2])
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// ---- tickets (the format applyInbox writes) ----
+
+type ticket struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Urgency string `json:"urgency"`
+	When    string `json:"when"`
+	State   string `json:"state"` // open | planned | done | wontfix
+	Text    string `json:"text"`
+}
+
+var ticketRe = regexp.MustCompile(`^- \[([ ~xX])\] (T\d+)(.*)$`)
+
+func parseTickets(s string) []ticket {
+	var out []ticket
+	for _, l := range strings.Split(s, "\n") {
+		if m := ticketRe.FindStringSubmatch(l); m != nil {
+			t := ticket{ID: m[2], State: map[string]string{" ": "open", "~": "planned", "x": "done", "X": "done"}[m[1]]}
+			head, arrow, hasArrow := strings.Cut(m[3], "->")
+			f := strings.Split(head, "·")
+			if strings.Contains(head, "wontfix") {
+				t.State = "wontfix"
+			}
+			if len(f) >= 4 {
+				t.Kind, t.Urgency, t.When = strings.TrimSpace(f[1]), strings.TrimSpace(f[2]), strings.TrimSpace(f[3])
+			}
+			if hasArrow {
+				t.Text = "-> " + strings.TrimSpace(arrow)
+			}
+			out = append(out, t)
+		} else if len(out) > 0 && strings.HasPrefix(l, "  ") && strings.TrimSpace(l) != "" { // body line of the last ticket
+			t := &out[len(out)-1]
+			body := strings.TrimSpace(l)
+			if strings.HasPrefix(t.Text, "-> ") { // keep the body before the plan ids
+				t.Text = body + "\n" + t.Text
+			} else if t.Text == "" {
+				t.Text = body
+			} else {
+				t.Text += "\n" + body
+			}
+		}
+	}
+	return out
+}
+
+// ---- milestones ----
+
+type milestone struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	State string `json:"state"` // done | active | todo
+}
+
+var milestoneRe = regexp.MustCompile(`(?m)^[\s#>*\-0-9.)]*\**(M\d+)\**[\s:.\-—)*]*(.*)$`)
+
+// parseMilestones reads `M<n>` labelled lines from ACCEPTANCE.md. A milestone is done when it has at least one tagged
+// check and all of them pass; the first one not done (or any with a passing check) is active; the rest are todo.
+// Without M-lines there are no milestones (nil).
+func parseMilestones(acceptance string, checks []check, latest map[string]checkRun) []milestone {
+	var out []milestone
+	seen := map[string]bool{}
+	for _, m := range milestoneRe.FindAllStringSubmatch(acceptance, -1) {
+		if seen[m[1]] {
+			continue
+		}
+		seen[m[1]] = true
+		out = append(out, milestone{ID: m[1], Title: strings.Trim(strings.TrimSpace(m[2]), "*"), State: "todo"})
+	}
+	firstOpen := true
+	for i := range out {
+		n, pass := 0, 0
+		for _, c := range checks {
+			if c.Milestone == out[i].ID {
+				n++
+				if latest[c.Name].Pass {
+					pass++
+				}
+			}
+		}
+		switch {
+		case n > 0 && pass == n:
+			out[i].State = "done"
+		case firstOpen || pass > 0:
+			out[i].State = "active"
+			firstOpen = false
+		}
+	}
+	return out
+}
+
+// ---- timeline ----
+
+type timelineEvent struct {
+	Time    string `json:"time"`
+	Kind    string `json:"kind"` // green fail abort handoff lead split curate blocked ticket regression start
+	Text    string `json:"text"`
+	Session string `json:"session,omitempty"`
+}
+
+var sessLineRe = regexp.MustCompile(`^\[([^\]]+)\] ([a-z][a-z-]*) \[[^\]]+\] (\S+) \| `)
+
+// parseTimeline turns log lines into events, newest first (at most n). A green or failed attempt links to the increment
+// session that produced it; handoff, lead and curate link to their own session.
+func parseTimeline(logTail string, n int) []timelineEvent {
+	var ev []timelineEvent
+	var lastInc string
+	var pendingAbort []int // abort events waiting for the increment session summary that follows them
+	for _, l := range strings.Split(logTail, "\n") {
+		if len(l) < 22 || l[0] != '[' {
+			continue
+		}
+		ts, msg := l[1:20], l[22:]
+		add := func(kind, text, sess string) {
+			ev = append(ev, timelineEvent{Time: ts, Kind: kind, Text: redact(tail(text, 200)), Session: sess})
+		}
+		if m := sessLineRe.FindStringSubmatch(l); m != nil {
+			sess := ""
+			if g := sessionIDRe.FindStringSubmatch(l); g != nil {
+				sess = g[1]
+			}
+			switch m[2] {
+			case "increment":
+				lastInc = sess
+				for _, i := range pendingAbort {
+					ev[i].Session = sess
+				}
+				pendingAbort = nil
+			case "handoff", "lead", "curate":
+				add(m[2], m[2]+" "+m[3], sess)
+			}
+			continue
+		}
+		switch {
+		case strings.HasPrefix(msg, "branch: "):
+			add("start", msg, "")
+		case strings.HasPrefix(msg, "green: "):
+			add("green", msg[7:], lastInc)
+		case strings.HasPrefix(msg, "attempt ") && strings.Contains(msg, " failed"):
+			add("fail", msg, lastInc)
+		case strings.HasPrefix(msg, "ABORT:"):
+			add("abort", msg[6:], "")
+			pendingAbort = append(pendingAbort, len(ev)-1)
+		case strings.HasPrefix(msg, "split ["):
+			add("split", msg, "")
+		case strings.HasPrefix(msg, "blocked"):
+			add("blocked", msg, "")
+		case strings.HasPrefix(msg, "REGRESSION:"):
+			add("regression", msg, "")
+		case strings.HasPrefix(msg, "inbox: applied"):
+			add("ticket", msg, "")
+		case strings.HasPrefix(msg, "lead: "):
+			add("lead", msg[6:], "")
+		case strings.HasPrefix(msg, "playbook updated"):
+			add("curate", msg, "")
+		}
+	}
+	for i, j := 0, len(ev)-1; i < j; i, j = i+1, j-1 {
+		ev[i], ev[j] = ev[j], ev[i]
+	}
+	if len(ev) > n {
+		ev = ev[:n]
+	}
+	return ev
+}
+
+// ---- tail reading ----
+
+// readTail returns at most maxBytes from the end of the file, starting at a line boundary ("" if unreadable).
+func readTail(path string, maxBytes int64) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return ""
+	}
+	cut := false
+	if fi.Size() > maxBytes {
+		f.Seek(fi.Size()-maxBytes, io.SeekStart)
+		cut = true
+	}
+	b, _ := io.ReadAll(io.LimitReader(f, maxBytes))
+	s := string(b)
+	if cut {
+		if i := strings.IndexByte(s, '\n'); i >= 0 {
+			s = s[i+1:]
+		} else {
+			s = ""
+		}
+	}
+	return s
+}
+
+// ---- proof ----
+
+type proofRow struct {
+	Check      string    `json:"check"`
+	Milestone  string    `json:"milestone,omitempty"`
+	Pass       bool      `json:"pass"`
+	Ran        bool      `json:"ran"` // false: the check has no recorded run yet
+	Metric     *float64  `json:"metric,omitempty"`
+	Trend      []float64 `json:"trend,omitempty"`
+	When       int64     `json:"when,omitempty"` // when the result last changed (unix)
+	Ours       string    `json:"ours,omitempty"` // evidence file names, served by /evidence
+	Ref        string    `json:"ref,omitempty"`
+	Report     string    `json:"report,omitempty"`
+	Unlabelled bool      `json:"unlabelled,omitempty"`
+}
+
+var slugRe = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+
+func checkSlug(name string) string { return strings.Trim(slugRe.ReplaceAllString(name, "-"), "-") }
+
+// proofRows joins CHECKS.md, the run log and the evidence files by check slug; evidence that matches no check comes
+// last as unlabelled rows (one per file).
+func proofRows(repo string) []proofRow {
+	checks := readChecks(repo)
+	runs := readCheckRuns(repo, 2000)
+	ev := listEvidence(repo)
+	byName := map[string]bool{}
+	for _, e := range ev {
+		byName[e.Name] = true
+	}
+	used := map[string]bool{}
+	pick := func(names ...string) string {
+		for _, n := range names {
+			if byName[n] {
+				used[n] = true
+				return n
+			}
+		}
+		return ""
+	}
+	var rows []proofRow
+	for _, c := range checks {
+		r := proofRow{Check: c.Name, Milestone: c.Milestone}
+		s := checkSlug(c.Name)
+		r.Ours, r.Ref, r.Report = pick(s+".png", s+".ppm"), pick(s+".ref.png"), pick(s+".txt")
+		for _, run := range runs {
+			if run.Check != c.Name {
+				continue
+			}
+			if !r.Ran || run.Pass != r.Pass {
+				r.When = run.Time
+			}
+			r.Ran, r.Pass, r.Metric = true, run.Pass, run.Metric
+			if run.Metric != nil {
+				r.Trend = append(r.Trend, *run.Metric)
+			}
+		}
+		if len(r.Trend) > 10 {
+			r.Trend = r.Trend[len(r.Trend)-10:]
+		}
+		rows = append(rows, r)
+	}
+	for _, e := range ev {
+		if !used[e.Name] {
+			rows = append(rows, proofRow{Check: e.Name, Unlabelled: true, Report: pick2(e.Name, ".txt"), Ours: pick2(e.Name, ".png", ".ppm")})
+		}
+	}
+	return rows
+}
+
+func pick2(name string, exts ...string) string {
+	for _, e := range exts {
+		if strings.HasSuffix(name, e) {
+			return name
+		}
+	}
+	return ""
+}
+
+// ---- overview ----
+
+type nowView struct {
+	Role      string   `json:"role"`
+	Model     string   `json:"model"`
+	Increment string   `json:"increment"`
+	Started   int64    `json:"started"`
+	Steps     int      `json:"steps"`
+	Tools     int      `json:"tools"`
+	Ctx       int      `json:"ctx"`
+	CtxCap    int      `json:"ctxCap"`
+	Calls     []string `json:"calls"`
+	BuildsOn  bool     `json:"buildsOn"` // the last thing before this attempt was a handoff
+}
+
+type overviewStats struct {
+	Greens    int    `json:"greens"`
+	CapAborts int    `json:"capAborts"`
+	MedianCtx string `json:"medianCtx"`
+}
+
+type overview struct {
+	Name       string          `json:"name"`
+	State      string          `json:"state"` // running | stopped | done | waiting
+	Ladder     string          `json:"ladder"`
+	Rev        string          `json:"rev"`
+	Uptime     string          `json:"uptime"`
+	Done       int             `json:"done"`
+	Open       int             `json:"open"`
+	Blocked    int             `json:"blocked"`
+	Milestones []milestone     `json:"milestones"`
+	Stats      overviewStats   `json:"stats"`
+	Now        *nowView        `json:"now"`
+	Next       []planItem      `json:"next"`
+	Tickets    []ticket        `json:"tickets"`
+	Proof      *proofRow       `json:"proof"`
+	Timeline   []timelineEvent `json:"timeline"`
+	LogTail    []string        `json:"logTail"`
+}
+
+const overviewLogBytes = 1 << 20 // the tail is enough for the header; the whole log can be many MB
+
+var (
+	startedRe      = regexp.MustCompile(`OPENLOOP  started (\d{4}-\d\d-\d\d \d\d:\d\d)`)
+	bannerLadderRe = regexp.MustCompile(`OPENLOOP  started .* ladder: (.*)$`)
+)
+
+func overviewOf(p project) overview {
+	repo := p.Repo
+	logTail := readTail(repo+"/openloop.log", overviewLogBytes)
+	planB, _ := os.ReadFile(repo + "/PLAN.md")
+	ticketsB, _ := os.ReadFile(repo + "/TICKETS.md")
+	accB, _ := os.ReadFile(repo + "/ACCEPTANCE.md")
+	lines := strings.Split(strings.TrimRight(logTail, "\n"), "\n")
+	sum := summarize(logTail, string(planB))
+	o := overview{Name: p.Name, Rev: version, Done: sum.Done, Open: sum.Open, Blocked: sum.Skipped,
+		Stats:   overviewStats{Greens: sum.Green, CapAborts: sum.Aborts, MedianCtx: medianGreenCtx(lines)},
+		Tickets: parseTickets(string(ticketsB)), Timeline: parseTimeline(logTail, 20)}
+	for _, it := range parsePlan(string(planB)) {
+		if it.State == "open" && len(o.Next) < 3 {
+			o.Next = append(o.Next, it)
+		}
+	}
+	runs := readCheckRuns(repo, 2000)
+	checks := readChecks(repo)
+	o.Milestones = parseMilestones(string(accB), checks, latestRuns(runs))
+	o.Proof = pickProof(proofRows(repo), o.Milestones, runs)
+	for i := len(lines) - 1; i >= 0 && len(o.LogTail) < 50; i-- {
+		if lines[i] != "" {
+			o.LogTail = append([]string{redact(lines[i])}, o.LogTail...)
+		}
+	}
+	var started time.Time
+	for _, l := range lines {
+		if m := startedRe.FindStringSubmatch(l); m != nil {
+			started, _ = time.ParseInLocation("2006-01-02 15:04", m[1], time.Local)
+			if g := bannerLadderRe.FindStringSubmatch(l); g != nil {
+				o.Ladder = strings.TrimSpace(g[1])
+			}
+		}
+	}
+	pid := loopPID(repo)
+	last := ""
+	if len(lines) > 0 {
+		last = lines[len(lines)-1]
+	}
+	switch {
+	case pid > 0 && strings.Contains(last, "waiting for"):
+		o.State = "waiting"
+	case pid > 0:
+		o.State = "running"
+	case fileExists(repo + "/DONE"):
+		o.State = "done"
+	default:
+		o.State = "stopped"
+	}
+	if pid > 0 {
+		if !started.IsZero() {
+			o.Uptime = fmtDur(time.Since(started))
+		}
+		if ls, ok := readLive(repo); ok {
+			o.Now = &nowView{Role: ls.Role, Model: ls.Model, Increment: redact(ls.Increment), Started: ls.Started, Steps: ls.Steps, Tools: ls.Tools, Ctx: ls.Ctx, CtxCap: ctxCapNow(), Calls: redactAll(ls.Calls), BuildsOn: buildsOn(o.Timeline)}
+		}
+	}
+	return o
+}
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func redactAll(ss []string) []string {
+	out := make([]string, len(ss))
+	for i, s := range ss {
+		out[i] = redact(s)
+	}
+	return out
+}
+
+// ctxCapNow is the context cap the loop uses for increments (same default and override as runSession).
+func ctxCapNow() int {
+	if n, err := strconv.Atoi(os.Getenv("OPENLOOP_CTX_CAP")); err == nil {
+		return n
+	}
+	return 90_000
+}
+
+// buildsOn: the newest of handoff / green / fail in the timeline is a handoff, so the running attempt resumed its findings.
+func buildsOn(tl []timelineEvent) bool {
+	for _, e := range tl {
+		switch e.Kind {
+		case "handoff":
+			return true
+		case "green", "fail":
+			return false
+		}
+	}
+	return false
+}
+
+// pickProof: the first check of the active milestone, else the most recently changed check.
+func pickProof(rows []proofRow, ms []milestone, runs []checkRun) *proofRow {
+	for _, m := range ms {
+		if m.State != "active" {
+			continue
+		}
+		for i := range rows {
+			if rows[i].Milestone == m.ID && !rows[i].Unlabelled {
+				return &rows[i]
+			}
+		}
+	}
+	var best *proofRow
+	for i := range rows {
+		if !rows[i].Unlabelled && rows[i].Ran && (best == nil || rows[i].When > best.When) {
+			best = &rows[i]
+		}
+	}
+	return best
+}
+
+// medianGreenCtx: median "ctx peak" of the increment sessions that ended in a green line.
+func medianGreenCtx(lines []string) string {
+	var ctx []int
+	last := -1
+	for _, l := range lines {
+		if g := sessRe.FindStringSubmatch(l); g != nil && g[1] == "increment" {
+			if c := ctxRe.FindStringSubmatch(l); c != nil {
+				f, _ := strconv.ParseFloat(c[1], 64)
+				if c[2] == "k" {
+					f *= 1000
+				}
+				last = int(f)
+			}
+		} else if strings.Contains(l, "] green:") && last >= 0 {
+			ctx, last = append(ctx, last), -1
+		}
+	}
+	if len(ctx) == 0 {
+		return ""
+	}
+	sort.Ints(ctx)
+	return k(ctx[len(ctx)/2])
+}

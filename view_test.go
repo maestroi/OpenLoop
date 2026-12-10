@@ -1,0 +1,111 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParsePlan(t *testing.T) {
+	plan := "# Plan\n- [x] 1.1 first thing\n- [ ] 2.12c-iii-d-5a: deep id\n  - [!] P14b.2 nested blocked\n- [ ] regression [works]: check x\n- [ ] [ux] try it\n"
+	got := parsePlan(plan)
+	if len(got) != 5 {
+		t.Fatalf("%+v", got)
+	}
+	want := []planItem{{"1.1", "first thing", "done", 0}, {"2.12c-iii-d-5a", "deep id", "open", 0}, {"P14b.2", "nested blocked", "blocked", 1}, {"", "regression [works]: check x", "open", 0}, {"", "[ux] try it", "open", 0}}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("%d: %+v want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestParseTickets(t *testing.T) {
+	s := "# Tickets\n\nintro\n\n- [ ] T1 · bug · urgent · 2026-12-10 12:00\n  first line\n  second line\n\n- [~] T2 · feature · normal · 2026-12-10 13:00 -> 3a, 3b\n  add flags\n- [x] T3 · goal change · low · 2026-12-10 14:00\n  old\n"
+	got := parseTickets(s)
+	if len(got) != 3 {
+		t.Fatalf("%+v", got)
+	}
+	if g := got[0]; g.ID != "T1" || g.Kind != "bug" || g.Urgency != "urgent" || g.When != "2026-12-10 12:00" || g.State != "open" || g.Text != "first line\nsecond line" {
+		t.Fatalf("%+v", g)
+	}
+	if g := got[1]; g.State != "planned" || g.Kind != "feature" || !strings.Contains(g.Text, "add flags") || !strings.Contains(g.Text, "3a, 3b") {
+		t.Fatalf("%+v", g)
+	}
+	if got[2].State != "done" || got[2].Kind != "goal change" {
+		t.Fatalf("%+v", got[2])
+	}
+}
+
+func TestParseMilestones(t *testing.T) {
+	acc := "# Acceptance\n1. M1: boots\n2. M2 - title screen\n- **M3**: plays\n"
+	checks := []check{{"a", "x", "M1"}, {"b", "x", "M1"}, {"c", "x", "M2"}}
+	latest := map[string]checkRun{"a": {Pass: true}, "b": {Pass: true}, "c": {Pass: false}}
+	got := parseMilestones(acc, checks, latest)
+	if len(got) != 3 || got[0].State != "done" || got[1].State != "active" || got[2].State != "todo" || got[0].ID != "M1" || got[1].Title != "title screen" {
+		t.Fatalf("%+v", got)
+	}
+	if parseMilestones("no labels here\n- boots\n", checks, latest) != nil {
+		t.Fatal("want nil without M-lines")
+	}
+}
+
+func TestParseTimeline(t *testing.T) {
+	log := strings.Join([]string{
+		"[2026-12-10T10:00:00] branch: openloop/x (push remote: origin)",
+		"[2026-12-10T10:01:00] increment: 1.1 do it",
+		"[2026-12-10T10:05:00] increment [m] 4m | 10 steps, 5 tools (0 err) | ctx peak 30.0k | compactions 0 | session ses_inc1",
+		"[2026-12-10T10:05:30] green: 1.1 do it",
+		"[2026-12-10T10:06:00] increment: 1.2 next",
+		"[2026-12-10T10:09:00] ABORT: context 95000 over cap",
+		"[2026-12-10T10:09:30] handoff [m] 20s | 1 steps, 0 tools (0 err) | ctx peak 1.0k | compactions 0 | session ses_x",
+		"[2026-12-10T10:10:00] lead [m] 2m | 3 steps | session ses_lead",
+		"[2026-12-10T10:10:10] lead: Focus: wire it",
+		"[2026-12-10T10:11:00] attempt 1 failed: tests red",
+	}, "\n")
+	got := parseTimeline(log, 20)
+	kinds := []string{}
+	for _, e := range got {
+		kinds = append(kinds, e.Kind)
+	}
+	if strings.Join(kinds, ",") != "fail,lead,lead,handoff,abort,green,start" {
+		t.Fatal(kinds)
+	}
+	if got[3].Session != "ses_x" || got[5].Session != "ses_inc1" || got[5].Time != "2026-12-10T10:05:30" {
+		t.Fatalf("%+v", got)
+	}
+	if len(parseTimeline(log, 2)) != 2 {
+		t.Fatal("n not honoured")
+	}
+}
+
+func TestReadTailBounded(t *testing.T) {
+	p := t.TempDir() + "/big.log"
+	var b strings.Builder
+	for b.Len() < 2<<20 {
+		b.WriteString("[2026-12-10T10:00:00] a line of log text that is fairly ordinary\n")
+	}
+	os.WriteFile(p, []byte(b.String()), 0644)
+	got := readTail(p, 64<<10)
+	if len(got) > 64<<10 || len(got) < 60<<10 || !strings.HasPrefix(got, "[2026-12-10T10:00:00] a line") {
+		t.Fatalf("len %d, starts %q", len(got), got[:30])
+	}
+	if readTail(t.TempDir()+"/missing", 10) != "" {
+		t.Fatal("missing file should be empty")
+	}
+}
+
+func TestOverviewStaleLiveIsStopped(t *testing.T) {
+	d := t.TempDir()
+	os.MkdirAll(d+"/.git", 0755)
+	os.WriteFile(d+"/PLAN.md", []byte("- [x] 1 a\n- [ ] 2 b\n- [ ] 3 c\n- [!] 4 d\n"), 0644)
+	writeLive(d, liveState{Role: "increment", Started: time.Now().Unix() - 60, Updated: time.Now().Unix(), Steps: 3})
+	o := overviewOf(project{"x", d})
+	if o.State != "stopped" || o.Now != nil {
+		t.Fatalf("%s %+v", o.State, o.Now)
+	}
+	if o.Done != 1 || o.Open != 2 || o.Blocked != 1 || len(o.Next) != 2 || o.Next[0].ID != "2" {
+		t.Fatalf("%+v", o)
+	}
+}
