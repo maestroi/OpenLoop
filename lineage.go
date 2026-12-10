@@ -230,12 +230,14 @@ func consult(repo, root string, log *logger) bool {
 	prompt := diagnosePrompt(repo, root, "outside consultant (a stronger model, called rarely)", "Do not write any file. Reply with your diagnosis as plain markdown,") + " Keep the reply under 80 lines."
 	ctx, cancel := context.WithTimeout(context.Background(), consultTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, envOr("OPENLOOP_CONSULT_CMD", "cursor-agent"), "-p", "--output-format", "text", "--model", model, "--force", "--trust", "--sandbox", "enabled", "--workspace", repo, prompt)
+	cmd := exec.CommandContext(ctx, envOr("OPENLOOP_CONSULT_CMD", "cursor-agent"), "-p", "--output-format", "text", "--model", model, "--force", "--trust", "--sandbox", envOr("OPENLOOP_CONSULT_SANDBOX", "disabled"), "--workspace", repo, prompt)
 	cmd.Dir = repo
 	// childEnv strips every secret-looking variable; the key is added back for this process only. Not in argv: any local user
 	// can read /proc/<pid>/cmdline, only this account its environ. Its shells may inherit it, but they run as this account and
 	// could read cursor.key anyway; the answer is scrubbed of the key below.
-	// --force runs its shell commands unattended, so Cursor's sandbox confines them; the revert below covers the repo.
+	// --force runs its shell commands unattended. Cursor's sandbox needs unprivileged user namespaces, which AppArmor blocks on
+	// the VM (Ubuntu), so it is off by default: the consultant then runs like the local sessions, as this account, and the revert
+	// below is what keeps it read-only. OPENLOOP_CONSULT_SANDBOX=enabled once an AppArmor profile allows it.
 	cmd.Env = append(childEnv(os.Environ()), "CURSOR_API_KEY="+key)
 	killGroup(cmd)
 	os.MkdirAll(filepath.Dir(consultsPath(repo)), 0700)
