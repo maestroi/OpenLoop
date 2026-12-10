@@ -521,15 +521,19 @@ var lastSessionErr string
 
 // lastSessionID and lastSessionText: the most recent session's opencode id and visible reply.
 var lastSessionID, lastSessionText string
+var lastSessionCtx int // the most recent session's final context size
 
-const handoffPrompt = `OpenLoop stopped this session (it ran out of room); your changes will be reverted. Do not call any tools. Reply in at most 10 short lines, for the next session, which starts this increment from scratch: what you established (exact values, addresses, file:line, commands and the real output you saw), what you ruled out, and the single next step. Only facts you observed; mark guesses as guesses.`
+// handoffMaxCtx: above this the resumed session has too little of the 128k window left for its reasoning and answer.
+const handoffMaxCtx = 112_000
+
+const handoffPrompt = `OpenLoop stopped this session (it ran out of room); your changes will be reverted. Do not call any tools. Answer at once from what you already know: this is a summary, not a new analysis, so do not deliberate. Reply in at most 10 short lines, for the next session, which starts this increment from scratch: what you established (exact values, addresses, file:line, commands and the real output you saw), what you ruled out, and the single next step. Only facts you observed; mark guesses as guesses.`
 
 // handoff resumes the increment session the loop just killed and asks it, without tools, what it found,
 // so the next attempt (or the split) starts from that instead of repeating the same investigation.
 func handoff(repo, model string, log *logger) string {
 	id, err := lastSessionID, lastSessionErr
 	defer func() { lastSessionErr = err }() // the caller still needs the abort reason
-	if id == "" || os.Getenv("OPENLOOP_HANDOFF") == "off" {
+	if id == "" || os.Getenv("OPENLOOP_HANDOFF") == "off" || lastSessionCtx > handoffMaxCtx { // no room left to answer in
 		return ""
 	}
 	runSession(repo, "handoff", model, handoffPrompt, log, "--session", id) // a tool call stops it, but the text so far still counts
@@ -575,8 +579,8 @@ func runSession(repo, name, model, prompt string, log *logger, extra ...string) 
 	if name == "handoff" { // answer from memory: the first tool call ends it
 		opts = append(opts, func(s *stats) { s.noEditLimit = 1 })
 	}
-	if name == "increment" { // green increments peak far below this; past it a small model drifts (run 2: pass median 28k, fail 84k)
-		cap := 100_000
+	if name == "increment" { // green increments peak far below this; past it a small model drifts (run 2: pass median 28k, fail 84k; run 3 green median ~40k)
+		cap := 90_000 // headroom: the abort lands a step late (up to ~110k) and the handoff then resumes there on a 128k server
 		if n, err := strconv.Atoi(os.Getenv("OPENLOOP_CTX_CAP")); err == nil {
 			cap = n // 0 = no cap
 		}
@@ -608,7 +612,7 @@ func runSession(repo, name, model, prompt string, log *logger, extra ...string) 
 	})
 	st := readEvents(out, log, cancel, opts...)
 	os.Remove(gitSub(repo, "openloop-live.json"))
-	lastSessionErr, lastSessionID, lastSessionText = st.lastErr, st.sessionID, st.text
+	lastSessionErr, lastSessionID, lastSessionText, lastSessionCtx = st.lastErr, st.sessionID, st.text, st.lastCtx
 	if stalled.Load() {
 		lastSessionErr = "aborted after no model output for " + stallLimit.String()
 		log.log("ABORT: %s", lastSessionErr)
