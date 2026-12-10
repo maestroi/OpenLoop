@@ -168,11 +168,22 @@ func consultMax() int {
 	return 2
 }
 
-func consultsPath(repo string) string { return filepath.Join(repo, ".git", "openloop-consults") }
+// consultsPath is outside the repo, so nothing a session can write resets the budget.
+func consultsPath(repo string) string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "openloop", "consults-"+projectName(repo))
+}
 
-// consultsToday counts calls made today (one date per line in the state file).
+// consultsToday counts calls made today (one date per line in the state file); an unreadable file counts as spent.
 func consultsToday(repo string) int {
-	data, _ := os.ReadFile(consultsPath(repo))
+	p := consultsPath(repo)
+	data, err := os.ReadFile(p)
+	if p == "" || err != nil && !os.IsNotExist(err) {
+		return 1 << 30
+	}
 	return strings.Count(string(data), time.Now().Format("2006-01-02"))
 }
 
@@ -200,9 +211,11 @@ func consult(repo, root string, log *logger) bool {
 		cmd.Env = append(cmd.Env, "CURSOR_API_KEY="+k)
 	}
 	killGroup(cmd)
-	f, _ := os.OpenFile(consultsPath(repo), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644) // count the call even if it fails: it may have cost money
-	fmt.Fprintln(f, time.Now().Format("2006-01-02"), root)
-	f.Close()
+	os.MkdirAll(filepath.Dir(consultsPath(repo)), 0700)
+	if !appendRegular(consultsPath(repo), []byte(time.Now().Format("2006-01-02")+" "+root+"\n")) { // counted even if the call fails: it may have cost money
+		log.log("consult %s: cannot record the call in %s; not calling", root, consultsPath(repo))
+		return false
+	}
 	start := time.Now()
 	out, err := cmd.Output()
 	gitReset(repo, h) // read-only by contract; enforced here

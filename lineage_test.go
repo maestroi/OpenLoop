@@ -71,6 +71,7 @@ func TestConsult(t *testing.T) {
 	// a misbehaving consultant: edits the plan, then prints its diagnosis
 	os.WriteFile(fake, []byte("#!/bin/sh\necho hacked >> PLAN.md\necho 'root cause: cpu.rs:42'\necho 'VERDICT: fix known'\n"), 0755)
 	t.Setenv("OPENLOOP_CONSULT_CMD", fake)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // the budget file lives outside the repo
 	t.Setenv("OPENLOOP_REMOTE", "none")
 	log := newLogger(t.TempDir() + "/log")
 	if consult(repo, "2.12", log) {

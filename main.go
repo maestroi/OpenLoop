@@ -659,7 +659,8 @@ func gitCommit(repo, msg string) {
 	add := exec.Command("git", "-C", repo, "add", "-A") // quiet: the log lines already say what happened
 	add.Run()
 	unstageSecrets(repo)
-	commit := exec.Command("git", "-C", repo, "commit", "-m", redact(msg))
+	// hooks off: a session with a shell could plant .git/hooks/pre-commit, which reset --hard never removes
+	commit := exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "commit", "-m", redact(msg))
 	commit.Run()
 	gitPush(repo)
 }
