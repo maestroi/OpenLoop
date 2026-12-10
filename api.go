@@ -193,4 +193,9 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			writeJSON(w, t)
 		}
 	})
+	mux.HandleFunc("GET /api/projects/{name}/events", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := proj(w, r); ok {
+			serveEvents(w, r, p.Repo)
+		}
+	})
 }

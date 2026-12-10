@@ -407,30 +407,46 @@ func overviewOf(p project) overview {
 			}
 		}
 	}
-	pid := loopPID(repo)
 	last := ""
 	if len(lines) > 0 {
 		last = lines[len(lines)-1]
 	}
-	switch {
-	case pid > 0 && strings.Contains(last, "waiting for"):
-		o.State = "waiting"
-	case pid > 0:
-		o.State = "running"
-	case fileExists(repo + "/DONE"):
-		o.State = "done"
-	default:
-		o.State = "stopped"
-	}
-	if pid > 0 {
+	o.State = loopState(repo, last)
+	if o.State == "running" || o.State == "waiting" {
 		if !started.IsZero() {
 			o.Uptime = fmtDur(time.Since(started))
 		}
-		if ls, ok := readLive(repo); ok {
-			o.Now = &nowView{Role: ls.Role, Model: ls.Model, Increment: redact(ls.Increment), Started: ls.Started, Steps: ls.Steps, Tools: ls.Tools, Ctx: ls.Ctx, CtxCap: ctxCapNow(), Calls: redactAll(ls.Calls), BuildsOn: buildsOn(o.Timeline)}
-		}
+		o.Now = nowOf(repo, o.Timeline)
 	}
 	return o
+}
+
+// loopPIDOf is loopPID, replaceable in tests (there is no real loop process to find).
+var loopPIDOf = loopPID
+
+// loopState: running | waiting (the model endpoint is down) | done | stopped. lastLine is the newest log line.
+func loopState(repo, lastLine string) string {
+	switch {
+	case loopPIDOf(repo) > 0 && strings.Contains(lastLine, "waiting for"):
+		return "waiting"
+	case loopPIDOf(repo) > 0:
+		return "running"
+	case fileExists(repo + "/DONE"):
+		return "done"
+	}
+	return "stopped"
+}
+
+// nowOf is the live session card; nil unless a loop process exists (a stale openloop-live.json must not show as running).
+func nowOf(repo string, timeline []timelineEvent) *nowView {
+	if loopPIDOf(repo) <= 0 {
+		return nil
+	}
+	ls, ok := readLive(repo)
+	if !ok {
+		return nil
+	}
+	return &nowView{Role: ls.Role, Model: ls.Model, Increment: redact(ls.Increment), Started: ls.Started, Steps: ls.Steps, Tools: ls.Tools, Ctx: ls.Ctx, CtxCap: ctxCapNow(), Calls: redactAll(ls.Calls), BuildsOn: buildsOn(timeline)}
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
