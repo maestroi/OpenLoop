@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFirstDiff(t *testing.T) {
@@ -151,5 +152,31 @@ func TestEnsureGitignoreUntracksBuildOutput(t *testing.T) {
 	ensureGitignore(d, newLogger(t.TempDir()+"/log")) // idempotent
 	if out, _ := exec.Command("git", "-C", d, "log", "--oneline").Output(); strings.Count(string(out), "\n") != 2 {
 		t.Fatal(string(out))
+	}
+}
+
+func TestRefetchOnlyWhenReferencesChange(t *testing.T) {
+	dir := t.TempDir()
+	log := newLogger(dir + "/openloop.log")
+	var seen time.Time
+	refetchReferences(dir, &seen, log) // no REFERENCES.md: nothing happens
+	if !seen.IsZero() {
+		t.Fatal("no file, seen must stay zero")
+	}
+	os.WriteFile(dir+"/REFERENCES.md", []byte("# none yet\n"), 0644)
+	refetchReferences(dir, &seen, log)
+	first := seen
+	if first.IsZero() {
+		t.Fatal("a new REFERENCES.md must be picked up")
+	}
+	refetchReferences(dir, &seen, log)
+	if !seen.Equal(first) {
+		t.Fatal("unchanged file must not be fetched again")
+	}
+	later := first.Add(time.Hour)
+	os.Chtimes(dir+"/REFERENCES.md", later, later)
+	refetchReferences(dir, &seen, log)
+	if !seen.Equal(later) {
+		t.Fatal("a changed file must be fetched again")
 	}
 }

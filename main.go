@@ -84,6 +84,7 @@ func main() {
 	if l, _, _ := nextIncrement(planPath); l != "" {
 		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and the last 40 lines of NOTES.md (if present; never the whole file, it holds the full history) in %s. Split every unchecked `- [ ]` increment that is bigger than one focused change (one file or one failing test, ~10 minutes for a small model) into smaller `- [ ]` increments. Conversely, if several unchecked increments only verify the same test or lock the same ratchet entry, keep just one of them (the last) and delete the others; never fold a verify step into a fix increment. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
 	}
+	var refSeen time.Time // REFERENCES.md mtime at the last fetch
 	attempts := map[string]int{}
 	split := map[string]bool{}
 	hinted := map[string]bool{}
@@ -101,6 +102,7 @@ func main() {
 			greens = triageEvery // a regression is the lead's cue to re-plan
 		}
 		maybeTriage(repo, &greens, log)
+		refetchReferences(repo, &refSeen, log) // the lead may have just written or extended REFERENCES.md
 		maybeCurate(repo, &notesSeen, log)
 		line, idx, err := nextIncrement(planPath)
 		if err != nil {

@@ -159,6 +159,20 @@ func fetchReferences(repo string, log *logger) {
 	writeRefIndex(dir)
 }
 
+// refetchReferences downloads again when REFERENCES.md changed since *seen (the lead writes it after startup, so the
+// startup fetch alone would leave a new project without its spec).
+func refetchReferences(repo string, seen *time.Time, log *logger) {
+	for _, n := range []string{"REFERENCES.md", "REFERENCES.txt"} {
+		if fi, err := os.Stat(repo + "/" + n); err == nil {
+			if fi.ModTime().After(*seen) {
+				*seen = fi.ModTime()
+				fetchReferences(repo, log)
+			}
+			return
+		}
+	}
+}
+
 func download(u, dest string) error {
 	c := &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
