@@ -15,10 +15,11 @@ import (
 // ---- plan ----
 
 type planItem struct {
-	ID    string `json:"id"`
-	Text  string `json:"text"`
-	State string `json:"state"` // open | done | blocked | planned
-	Depth int    `json:"depth"`
+	ID      string `json:"id"`
+	Text    string `json:"text"`
+	State   string `json:"state"` // open | done | blocked | planned
+	Depth   int    `json:"depth"`
+	Section string `json:"section,omitempty"` // the "## " heading the item sits under
 }
 
 var (
@@ -28,7 +29,12 @@ var (
 
 func parsePlan(plan string) []planItem {
 	var out []planItem
+	section := ""
 	for _, l := range strings.Split(plan, "\n") {
+		if strings.HasPrefix(l, "## ") {
+			section = redactBare(strings.TrimSpace(l[3:]))
+			continue
+		}
 		m := planLineRe.FindStringSubmatch(l)
 		if m == nil {
 			// a wrapped item continues on indented lines: join them (capped) so the text does not stop mid-sentence
@@ -37,7 +43,7 @@ func parsePlan(plan string) []planItem {
 			}
 			continue
 		}
-		it := planItem{Text: redactBare(strings.TrimSpace(m[3])), Depth: len(strings.ReplaceAll(m[1], "\t", "  ")) / 2}
+		it := planItem{Text: redactBare(strings.TrimSpace(m[3])), Depth: len(strings.ReplaceAll(m[1], "\t", "  ")) / 2, Section: section}
 		switch m[2] {
 		case "x", "X":
 			it.State = "done"
@@ -270,6 +276,7 @@ type proofRow struct {
 	Ref        string    `json:"ref,omitempty"`
 	Report     string    `json:"report,omitempty"`
 	Unlabelled bool      `json:"unlabelled,omitempty"`
+	LastPass   string    `json:"lastPass,omitempty"` // no recorded run yet: the commit it last passed at (regression state)
 }
 
 var slugRe = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
@@ -297,6 +304,7 @@ func proofRows(repo string) []proofRow {
 		return ""
 	}
 	var rows []proofRow
+	passedAt := readCheckState(repo)
 	for _, c := range checks {
 		r := proofRow{Check: c.Name, Milestone: c.Milestone}
 		s := checkSlug(c.Name)
@@ -312,6 +320,9 @@ func proofRows(repo string) []proofRow {
 			if run.Metric != nil {
 				r.Trend = append(r.Trend, *run.Metric)
 			}
+		}
+		if sha := passedAt[c.Name]; !r.Ran && sha != "" {
+			r.LastPass = sha[:min(7, len(sha))]
 		}
 		if len(r.Trend) > 10 {
 			r.Trend = r.Trend[len(r.Trend)-10:]

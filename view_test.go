@@ -14,7 +14,7 @@ func TestParsePlan(t *testing.T) {
 	if len(got) != 5 {
 		t.Fatalf("%+v", got)
 	}
-	want := []planItem{{"1.1", "first thing", "done", 0}, {"2.12c-iii-d-5a", "deep id", "open", 0}, {"P14b.2", "nested blocked", "blocked", 1}, {"", "regression [works]: check x", "open", 0}, {"", "[ux] try it", "open", 0}}
+	want := []planItem{{"1.1", "first thing", "done", 0, ""}, {"2.12c-iii-d-5a", "deep id", "open", 0, ""}, {"P14b.2", "nested blocked", "blocked", 1, ""}, {"", "regression [works]: check x", "open", 0, ""}, {"", "[ux] try it", "open", 0, ""}}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("%d: %+v want %+v", i, got[i], want[i])
@@ -40,8 +40,8 @@ func TestParseTickets(t *testing.T) {
 }
 
 func TestParsePlanJoinsWrappedLines(t *testing.T) {
-	got := parsePlan("- [ ] 2.1 Fetch the\n  reference image and compare\n\n# Next\n- [x] 2.2 done\n")
-	if len(got) != 2 || got[0].Text != "Fetch the reference image and compare" || got[1].Text != "done" {
+	got := parsePlan("## Phase 1 — boot\n- [ ] 2.1 Fetch the\n  reference image and compare\n\n## Phase 2\n- [x] 2.2 done\n")
+	if len(got) != 2 || got[0].Text != "Fetch the reference image and compare" || got[1].Text != "done" || got[0].Section != "Phase 1 — boot" || got[1].Section != "Phase 2" {
 		t.Fatalf("%+v", got)
 	}
 }

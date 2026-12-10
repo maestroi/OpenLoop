@@ -123,3 +123,40 @@ form.newproject label { display: flex; flex-direction: column; gap: .3rem; color
 form.newproject label.check { flex-direction: row; align-items: center; gap: .5rem; }
 form.newproject input:not([type=checkbox]), form.newproject textarea, .rungs select, .rungs input, .pcard input[type=file] { background: #0f1218; color: var(--fg); border: 1px solid #2b3148; border-radius: 6px; padding: .4rem; font: inherit; }
 .rungs select, .rungs input { margin-right: .4rem; min-width: 240px; }
+
+/* log colours (as the old dashboard) */
+.log .ln.g { color: #7fdc9f; } .log .ln.r { color: var(--bad); } .log .ln.y { color: var(--warn); }
+.log .ln.b { color: var(--blue); } .log .ln.c { color: #7fd0dc; }
+/* overview: let the timeline and log fill the screen instead of leaving a blank band */
+.overview .cols { align-items: start; }
+.overview .halves .log, .overview .timeline { height: max(22rem, calc(100vh - 32rem)); overflow: auto; }
+/* project switcher */
+.projsel { background: #1c2130; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: .2rem .4rem; font: inherit; }
+/* plan */
+.psec { margin-bottom: .8rem; } .psec.finished h3 { opacity: .55; }
+.psec h3 { font-size: .8rem; color: #b8c0d4; border-bottom: 1px solid var(--line); padding-bottom: .2rem; }
+.items li { display: flex; gap: .6rem; align-items: baseline; line-height: 1.4; }
+.items .pid { flex: 0 0 11rem; width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px ui-monospace, monospace; color: var(--dim); }
+.items li.blocked .pid, .items li.blocked .ptext { color: var(--bad); }
+.items code, .md code, .ttext code { font: 12px ui-monospace, monospace; background: #222838; padding: 0 .25rem; border-radius: 4px; }
+.ttext { margin: .2rem 0 .5rem; }
+/* proof: compact grid of check cards instead of full-width rows */
+.prooflist { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: .6rem; align-items: start; }
+.prooflist .proofrow { margin: 0; }
+.prooflist > .fold, .prooflist > p { grid-column: 1 / -1; }
+.pill.faint { opacity: .7; }
+.pill.idle { background: #232734; color: var(--dim); }
+/* markdown files */
+.md { max-height: 75vh; overflow: auto; line-height: 1.5; max-width: 110ch; }
+.md .md-h { color: var(--fg); text-transform: none; letter-spacing: 0; font-size: 1rem; margin: 1rem 0 .4rem; }
+.md h3.md-h { font-size: 1.25rem; } .md h4.md-h { font-size: 1.05rem; }
+.md p { margin: .4rem 0; }
+.md .md-list { list-style: none; padding-left: .6rem; margin: .3rem 0; }
+.md .md-list li::before { content: '• '; color: var(--dim); }
+.md .md-list li:has(.md-box)::before { content: ''; }
+.md .md-box.sd { color: var(--accent); } .md .md-box.sb { color: var(--bad); } .md .md-box.sp { color: var(--warn); } .md .md-box.so { color: var(--dim); }
+.md .md-code { background: #07080b; padding: .5rem; border-radius: 6px; font: 12px/1.5 ui-monospace, monospace; overflow: auto; }
+.md blockquote { border-left: 3px solid var(--line); margin: .4rem 0; padding-left: .8rem; color: var(--dim); }
+.md-table { border-collapse: collapse; margin: .4rem 0; } .md-table th, .md-table td { border: 1px solid var(--line); padding: .2rem .5rem; text-align: left; }
+.md hr { border: 0; border-top: 1px solid var(--line); }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

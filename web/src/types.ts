@@ -1,5 +1,5 @@
 // Shapes of the JSON the Go server sends (see view.go).
-export interface PlanItem { id: string; text: string; state: 'open' | 'done' | 'blocked' | 'planned'; depth: number }
+export interface PlanItem { id: string; text: string; state: 'open' | 'done' | 'blocked' | 'planned'; depth: number; section?: string }
 export interface Ticket { id: string; kind: string; urgency: string; when: string; state: string; text: string }
 export interface Milestone { id: string; title: string; state: 'done' | 'active' | 'todo' }
 export interface TimelineEvent { time: string; kind: string; text: string; session?: string }
@@ -9,7 +9,7 @@ export interface NowView {
 }
 export interface ProofRow {
   check: string; milestone?: string; pass: boolean; ran: boolean; metric?: number; trend?: number[]
-  when?: number; ours?: string; ref?: string; report?: string; unlabelled?: boolean
+  when?: number; ours?: string; ref?: string; report?: string; unlabelled?: boolean; lastPass?: string
 }
 export interface Overview {
   name: string

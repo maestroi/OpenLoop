@@ -8,7 +8,7 @@ defineProps<{ o: Overview }>()
     <h2>Plan</h2>
     <p class="dim">{{ o.done }} done · {{ o.open }} open · {{ o.blocked }} blocked</p>
     <ol class="next">
-      <li v-for="(it, i) in o.next" :key="i"><b v-if="it.id">{{ it.id }}</b> {{ it.text }}</li>
+      <li v-for="(it, i) in o.next" :key="i" class="clamp2" :title="it.text"><b v-if="it.id">{{ it.id }}</b> {{ it.text }}</li>
       <li v-if="!o.next.length" class="dim">nothing open</li>
     </ol>
     <h3>Tickets</h3>

@@ -12,7 +12,8 @@ const arrow = computed(() => {
   const d = t[t.length - 1] - t[t.length - 2]
   return d > 0 ? '↑' : d < 0 ? '↓' : '→'
 })
-const state = computed(() => (!props.row.ran ? 'not run' : isRatchet.value ? 'ratchet' : props.row.pass ? 'pass' : 'fail'))
+// no run recorded yet (runs are logged from this version on): fall back to the loop's last-pass state
+const state = computed(() => (!props.row.ran ? (props.row.lastPass ? `passed @${props.row.lastPass}` : 'pending') : isRatchet.value ? 'ratchet' : props.row.pass ? 'pass' : 'fail'))
 const when = computed(() => (props.row.when ? new Date(props.row.when * 1000).toLocaleString() : ''))
 </script>
 
@@ -21,11 +22,11 @@ const when = computed(() => (props.row.when ? new Date(props.row.when * 1000).to
     <div class="head" @click="open = !open">
       <b class="name">{{ row.check }}</b>
       <span v-if="row.milestone" class="tag">{{ row.milestone }}</span>
-      <span class="pill" :class="!row.ran ? 'idle' : row.pass ? 'ok' : 'bad'">{{ state }}</span>
+      <span class="pill" :class="!row.ran ? (row.lastPass ? 'ok faint' : 'idle') : row.pass ? 'ok' : 'bad'">{{ state }}</span>
       <span v-if="isRatchet" class="metric">{{ row.metric }} <span class="arrow">{{ arrow }}</span></span>
       <span class="dim when">{{ when }}</span>
     </div>
-    <div class="frames">
+    <div v-if="row.ours || row.ref" class="frames">
       <figure v-if="row.ours"><img :src="img(row.ours)" alt="ours" /><figcaption>ours</figcaption></figure>
       <figure v-if="row.ref"><img :src="img(row.ref)" alt="reference" /><figcaption>reference</figcaption></figure>
     </div>

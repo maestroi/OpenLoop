@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { getText, projectPath } from '../api'
 import { copyText } from '../clipboard'
 import TopBar from '../components/TopBar.vue'
+import Markdown from '../components/Markdown.vue'
 
 // the server's allow-list (serve.go viewable); the client never names a path
 const FILES: [string, string][] = [['goal', 'GOAL.md'], ['accept', 'ACCEPTANCE.md'], ['plan', 'PLAN.md'], ['notes', 'NOTES.md'], ['lessons', 'LESSONS.md'],
@@ -13,6 +14,8 @@ const name = computed(() => String(route.params.name))
 const key = ref('plan')
 const text = ref('')
 const error = ref('')
+const raw = ref(false)
+const isMD = computed(() => key.value !== 'log')
 
 watch(key, async (k) => {
   error.value = ''
@@ -33,9 +36,10 @@ const download = () => {
   <main class="files">
     <nav class="flist"><a v-for="[k, n] in FILES" :key="k" href="#" :class="{ on: k === key }" @click.prevent="key = k">{{ n }}</a></nav>
     <section class="card">
-      <div class="toolbar"><button class="btn" @click="copyText(text)">copy</button><button class="btn" @click="download">download</button></div>
+      <div class="toolbar"><button class="btn" @click="copyText(text)">copy</button><button class="btn" @click="download">download</button><label v-if="isMD" class="dim"><input type="checkbox" v-model="raw" /> raw</label></div>
       <p v-if="error" class="dim">{{ error }}</p>
-      <pre class="raw">{{ text }}</pre>
+      <Markdown v-if="isMD && !raw" :src="text" class="mdfile" />
+      <pre v-else class="raw">{{ text }}</pre>
     </section>
   </main>
 </template>
