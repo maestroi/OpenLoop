@@ -191,9 +191,14 @@ func consult(repo, root string, log *logger) bool {
 	prompt := diagnosePrompt(repo, root, "outside consultant (a stronger model, called rarely)", "Do not write any file. Reply with your diagnosis as plain markdown,") + " Keep the reply under 80 lines."
 	ctx, cancel := context.WithTimeout(context.Background(), consultTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, envOr("OPENLOOP_CONSULT_CMD", "cursor-agent"), "-p", "--output-format", "text", "--model", model, "--force", "--trust", "--workspace", repo, prompt)
+	cmd := exec.CommandContext(ctx, envOr("OPENLOOP_CONSULT_CMD", "cursor-agent"), "-p", "--output-format", "text", "--model", model, "--force", "--trust", "--sandbox", "enabled", "--workspace", repo, prompt)
 	cmd.Dir = repo
+	// childEnv strips every secret-looking variable (loop tokens, other keys); the consultant gets back only its own key.
+	// --force runs its shell commands unattended, so Cursor's sandbox confines them; the revert below covers the repo.
 	cmd.Env = childEnv(os.Environ())
+	if k := os.Getenv("CURSOR_API_KEY"); k != "" {
+		cmd.Env = append(cmd.Env, "CURSOR_API_KEY="+k)
+	}
 	killGroup(cmd)
 	f, _ := os.OpenFile(consultsPath(repo), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644) // count the call even if it fails: it may have cost money
 	fmt.Fprintln(f, time.Now().Format("2006-01-02"), root)
