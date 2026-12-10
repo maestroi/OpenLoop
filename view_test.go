@@ -39,6 +39,13 @@ func TestParseTickets(t *testing.T) {
 	}
 }
 
+func TestParsePlanJoinsWrappedLines(t *testing.T) {
+	got := parsePlan("- [ ] 2.1 Fetch the\n  reference image and compare\n\n# Next\n- [x] 2.2 done\n")
+	if len(got) != 2 || got[0].Text != "Fetch the reference image and compare" || got[1].Text != "done" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestParseMilestones(t *testing.T) {
 	acc := "# Acceptance\n1. M1: boots\n2. M2 - title screen\n- **M3**: plays\n"
 	checks := []check{{"a", "x", "M1"}, {"b", "x", "M1"}, {"c", "x", "M2"}}
@@ -46,6 +53,11 @@ func TestParseMilestones(t *testing.T) {
 	got := parseMilestones(acc, checks, latest)
 	if len(got) != 3 || got[0].State != "done" || got[1].State != "active" || got[2].State != "todo" || got[0].ID != "M1" || got[1].Title != "title screen" {
 		t.Fatalf("%+v", got)
+	}
+	// prose lines that start with a label are not milestones; order follows the number, not the file
+	real := "Status: M1-M6 green (M5 via x;\nM6 strengthened in 3.3\nM7/M8 pending\nM4 NOT fully met\n\nM2: logo\nM1: build\n"
+	if g := parseMilestones(real, nil, nil); len(g) != 2 || g[0].ID != "M1" || g[1].ID != "M2" || g[1].Title != "logo" {
+		t.Fatalf("prose taken as milestones: %+v", g)
 	}
 	if parseMilestones("no labels here\n- boots\n", checks, latest) != nil {
 		t.Fatal("want nil without M-lines")

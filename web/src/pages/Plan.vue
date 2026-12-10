@@ -6,8 +6,10 @@ import { connectEvents } from '../store'
 import type { PlanItem, Ticket } from '../types'
 import TopBar from '../components/TopBar.vue'
 import SteerForm from '../components/SteerForm.vue'
+import { useWhoami } from '../whoami'
 
 const route = useRoute()
+const { isAdmin } = useWhoami()
 const name = computed(() => String(route.params.name))
 const items = ref<PlanItem[]>([])
 const tickets = ref<Ticket[]>([])
@@ -46,7 +48,7 @@ connectEvents(name.value, { onopen: load, onevent: (t) => { if (t === 'plan') lo
           <li v-if="!tickets.length" class="dim">no tickets</li>
         </ul>
       </section>
-      <section class="card"><SteerForm :name="name" /></section>
+      <section v-if="isAdmin()" class="card"><SteerForm :name="name" /></section>
     </div>
   </main>
 </template>

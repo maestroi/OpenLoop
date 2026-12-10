@@ -31,6 +31,10 @@ func parsePlan(plan string) []planItem {
 	for _, l := range strings.Split(plan, "\n") {
 		m := planLineRe.FindStringSubmatch(l)
 		if m == nil {
+			// a wrapped item continues on indented lines: join them (capped) so the text does not stop mid-sentence
+			if t := strings.TrimSpace(l); len(out) > 0 && t != "" && l != t && !strings.HasPrefix(t, "#") && len(out[len(out)-1].Text) < 300 {
+				out[len(out)-1].Text = strings.TrimSpace(out[len(out)-1].Text + " " + redactBare(t))
+			}
 			continue
 		}
 		it := planItem{Text: redactBare(strings.TrimSpace(m[3])), Depth: len(strings.ReplaceAll(m[1], "\t", "  ")) / 2}
@@ -105,7 +109,9 @@ type milestone struct {
 	State string `json:"state"` // done | active | todo
 }
 
-var milestoneRe = regexp.MustCompile(`(?m)^[\s#>*\-0-9.)]*\**(M\d+)\**[\s:.\-—)*]*(.*)$`)
+// the label must be followed by ":", ".", ")" or a spaced dash, so prose that merely starts with "M6 strengthened…" or
+// "M7/M8 pending" is not a milestone
+var milestoneRe = regexp.MustCompile(`(?m)^[\s#>*\-0-9.)]*\**(M\d+)\**(?:\s*[:.)]|\s+[-—])\s*(.*)$`)
 
 // parseMilestones reads `M<n>` labelled lines from ACCEPTANCE.md. A milestone is done when it has at least one tagged
 // check and all of them pass; the first one not done (or any with a passing check) is active; the rest are todo.
@@ -120,6 +126,7 @@ func parseMilestones(acceptance string, checks []check, latest map[string]checkR
 		seen[m[1]] = true
 		out = append(out, milestone{ID: m[1], Title: strings.Trim(strings.TrimSpace(m[2]), "*"), State: "todo"})
 	}
+	sort.SliceStable(out, func(i, j int) bool { return milestoneNum(out[i].ID) < milestoneNum(out[j].ID) })
 	firstOpen := true
 	for i := range out {
 		n, pass := 0, 0
@@ -141,6 +148,8 @@ func parseMilestones(acceptance string, checks []check, latest map[string]checkR
 	}
 	return out
 }
+
+func milestoneNum(id string) int { n, _ := strconv.Atoi(strings.TrimPrefix(id, "M")); return n }
 
 // ---- timeline ----
 

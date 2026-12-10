@@ -17,7 +17,9 @@ import (
 var opencodeRun = func(dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	c := exec.CommandContext(ctx, "opencode", args...)
+	// --standalone: never start opencode's shared background service; it lacks the loops' agent config and, once up,
+	// every `opencode run` attaches to it ("Agent not found"); the loop passes --standalone too.
+	c := exec.CommandContext(ctx, "opencode", append(args, "--standalone")...)
 	c.Dir = dir
 	c.Env = childEnv(os.Environ())
 	return c.Output()
