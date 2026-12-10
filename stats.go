@@ -209,7 +209,7 @@ var (
 func sessionStats(lines []string) []roleStat {
 	type acc struct {
 		n, tok, ctx, steps, tools, errs, out int
-		dur                                time.Duration
+		dur                                  time.Duration
 	}
 	m := map[[2]string]*acc{}
 	for _, l := range lines {
