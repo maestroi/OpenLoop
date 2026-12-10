@@ -169,4 +169,28 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			writeJSON(w, append([]roleStat{}, sessionStats(strings.Split(readTail(p.Repo+"/openloop.log", logReadMax), "\n"))...))
 		}
 	})
+	mux.HandleFunc("GET /api/projects/{name}/sessions", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := proj(w, r); ok {
+			ss, err := listSessions(p.Repo)
+			if err != nil {
+				http.Error(w, "could not list sessions", http.StatusBadGateway)
+				return
+			}
+			writeJSON(w, ss)
+		}
+	})
+	mux.HandleFunc("GET /api/projects/{name}/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := proj(w, r); ok {
+			t, err := exportSession(p.Repo, r.PathValue("id"))
+			if err != nil {
+				code := http.StatusInternalServerError
+				if ae, ok := err.(apiErr); ok {
+					code = ae.Code
+				}
+				http.Error(w, err.Error(), code)
+				return
+			}
+			writeJSON(w, t)
+		}
+	})
 }
