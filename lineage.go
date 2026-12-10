@@ -230,12 +230,13 @@ func consult(repo, root string, log *logger) bool {
 	prompt := diagnosePrompt(repo, root, "outside consultant (a stronger model, called rarely)", "Do not write any file. Reply with your diagnosis as plain markdown,") + " Keep the reply under 80 lines."
 	ctx, cancel := context.WithTimeout(context.Background(), consultTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, envOr("OPENLOOP_CONSULT_CMD", "cursor-agent"), "-p", "--output-format", "text", "--model", model, "--force", "--trust", "--sandbox", "enabled", "--workspace", repo, "--api-key", key, prompt)
+	cmd := exec.CommandContext(ctx, envOr("OPENLOOP_CONSULT_CMD", "cursor-agent"), "-p", "--output-format", "text", "--model", model, "--force", "--trust", "--sandbox", "enabled", "--workspace", repo, prompt)
 	cmd.Dir = repo
-	// childEnv strips every secret-looking variable; the key goes in as --api-key, so it is not in the environment its shells
-	// inherit (and could print into HINTS.md). Never log args.
+	// childEnv strips every secret-looking variable; the key is added back for this process only. Not in argv: any local user
+	// can read /proc/<pid>/cmdline, only this account its environ. Its shells may inherit it, but they run as this account and
+	// could read cursor.key anyway; the answer is scrubbed of the key below.
 	// --force runs its shell commands unattended, so Cursor's sandbox confines them; the revert below covers the repo.
-	cmd.Env = childEnv(os.Environ())
+	cmd.Env = append(childEnv(os.Environ()), "CURSOR_API_KEY="+key)
 	killGroup(cmd)
 	os.MkdirAll(filepath.Dir(consultsPath(repo)), 0700)
 	if !appendRegular(consultsPath(repo), []byte(time.Now().Format("2006-01-02")+" "+root+"\n")) { // counted even if the call fails: it may have cost money
