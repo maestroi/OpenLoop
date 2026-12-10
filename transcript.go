@@ -70,11 +70,15 @@ func listSessions(repo string) ([]sessionMeta, error) {
 	return ss, nil
 }
 
+// bareSecretRe: credentials that appear on their own (a cat of a key file, a printed token), which redact() only
+// catches after a key= or Bearer. Transcripts show raw tool output, so they get this extra pass.
+var bareSecretRe = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})`)
+
 func capText(s string, n int) string {
 	if len(s) > n {
 		s = strings.ToValidUTF8(s[:n], "") + "\n[…cut]"
 	}
-	return redact(s)
+	return bareSecretRe.ReplaceAllString(redact(s), "[redacted]")
 }
 
 // exportSession returns one session's transcript. The id must be well formed and belong to repo's session list.

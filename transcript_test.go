@@ -88,3 +88,24 @@ func TestSessionRoutes(t *testing.T) {
 		t.Fatalf("bad id: %d", c)
 	}
 }
+
+func TestTranscriptRedactsBareSecrets(t *testing.T) {
+	secrets := []string{
+		"ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+		"github_pat_11ABCDEFG0abcdefghijklmnop_qrstuvwxyz",
+		"sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+		"AKIAABCDEFGHIJKLMNOP",
+		"xoxb-123456789012-abcdefghijkl",
+		"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop",
+		"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----",
+	}
+	for _, s := range secrets {
+		got := capText("cat file\n"+s+"\nafter", 4096)
+		if strings.Contains(got, strings.Split(s, "\n")[len(strings.Split(s, "\n"))/2]) || !strings.Contains(got, "after") {
+			t.Fatalf("leaked %q -> %q", s, got)
+		}
+	}
+	if got := capText("plain text 12345 and sky-high", 100); got != "plain text 12345 and sky-high" {
+		t.Fatalf("over-redacted: %q", got)
+	}
+}
