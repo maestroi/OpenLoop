@@ -225,3 +225,14 @@ func TestHandoffPromptKeepsCommits(t *testing.T) {
 		t.Fatal("handoff prompt must say committed green work is kept")
 	}
 }
+
+func TestContextCapFollowsEnv(t *testing.T) {
+	t.Setenv("OPENLOOP_CTX_CAP", "")
+	if incrementCap() != 90_000 || handoffMax() != 112_000 {
+		t.Fatalf("defaults: cap %d handoff %d", incrementCap(), handoffMax())
+	}
+	t.Setenv("OPENLOOP_CTX_CAP", "200000")
+	if incrementCap() != 200_000 || handoffMax() != 222_000 {
+		t.Fatalf("a bigger server: cap %d handoff %d", incrementCap(), handoffMax())
+	}
+}
