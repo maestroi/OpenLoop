@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -209,5 +210,34 @@ func TestReadChecksMilestoneTag(t *testing.T) {
 	want := []check{{"flags", "cmd1", "M4"}, {"logo", "cmd2", ""}, {"flags-old", "cmd3", ""}}
 	if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestTextifyRef(t *testing.T) {
+	dir := t.TempDir()
+	page := filepath.Join(dir, "page")
+	long := strings.Repeat("word ", 20000) // one 100 KB line, like a saved GitHub page
+	os.WriteFile(page, []byte("<!DOCTYPE html><html><head><style>x{}</style></head><body><script>var a=1;</script><h1>CHIP-8</h1><p>00E0 &amp; clear</p>"+long+"</body></html>"), 0644)
+	textifyRef(page)
+	b, _ := os.ReadFile(page)
+	s := string(b)
+	if strings.Contains(s, "<") || strings.Contains(s, "var a") || !strings.Contains(s, "00E0 & clear") || !strings.Contains(s, "CHIP-8") {
+		t.Fatalf("not plain text: %.200q", s)
+	}
+	for _, l := range strings.Split(s, "\n") {
+		if len(l) > refLineMax {
+			t.Fatalf("line of %d bytes left", len(l))
+		}
+	}
+	textifyRef(page) // idempotent
+	if b2, _ := os.ReadFile(page); string(b2) != s {
+		t.Fatal("second pass changed the file")
+	}
+	bin := filepath.Join(dir, "rom.ch8")
+	raw := []byte{0x00, 0xe0, 0xa2, 0x2a, 0x60, 0x0c, 0x00, 0x00}
+	os.WriteFile(bin, raw, 0644)
+	textifyRef(bin)
+	if b, _ := os.ReadFile(bin); !bytes.Equal(b, raw) {
+		t.Fatal("binary changed")
 	}
 }

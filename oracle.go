@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // firstDiff compares two files line by line and reports the first difference with `ctx` identical lines before it.
@@ -188,6 +190,7 @@ func fetchReferences(repo string, log *logger) {
 		}
 		dest := filepath.Join(dir, name)
 		if _, err := os.Stat(dest); err == nil {
+			textifyRef(dest) // files fetched before textifyRef existed
 			continue
 		}
 		if err := download(u.String(), dest); err != nil {
@@ -260,7 +263,69 @@ func download(u, dest string) error {
 		os.Remove(tmp)
 		return fmt.Errorf("refused: an executable or script (references are documentation and data only)")
 	}
-	return os.Rename(tmp, dest)
+	if err := os.Rename(tmp, dest); err != nil {
+		return err
+	}
+	textifyRef(dest)
+	return nil
+}
+
+var (
+	htmlDropRe  = regexp.MustCompile(`(?is)<(script|style|svg|noscript|head)\b.*?</(script|style|svg|noscript|head)>|<!--.*?-->`)
+	htmlBlockRe = regexp.MustCompile(`(?i)<(br|/?p|/?div|/?li|/?h[1-6]|/?tr|/?table|/?pre|/?section|/?article|/?ul|/?ol|/?dt|/?dd|/?blockquote)\b[^>]*>`)
+	htmlTagRe   = regexp.MustCompile(`(?s)<[^>]*>`)
+	blankRunRe  = regexp.MustCompile(`\n(\s*\n){2,}`)
+)
+
+const refLineMax = 300
+
+// textifyRef makes a downloaded text reference grep-friendly: HTML becomes plain text, and lines longer than refLineMax are
+// wrapped. A page saved as raw HTML has lines of 60-90 KB, so every grep hit dumped ~50 KB (~13k tokens) into the session:
+// that, not the work, is what drove increments into the context cap. Binary files are left alone. Idempotent.
+func textifyRef(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) == 0 {
+		return
+	}
+	ct := http.DetectContentType(b)
+	if !strings.HasPrefix(ct, "text/") {
+		return
+	}
+	s := string(b)
+	if strings.HasPrefix(ct, "text/html") {
+		s = htmlDropRe.ReplaceAllString(s, "")
+		s = htmlBlockRe.ReplaceAllString(s, "\n")
+		s = html.UnescapeString(htmlTagRe.ReplaceAllString(s, ""))
+		var ls []string
+		for _, l := range strings.Split(s, "\n") {
+			ls = append(ls, strings.TrimRight(l, " \t\r"))
+		}
+		s = strings.TrimSpace(blankRunRe.ReplaceAllString(strings.Join(ls, "\n"), "\n\n")) + "\n"
+	}
+	s = wrapLong(s, refLineMax)
+	if s != string(b) {
+		os.WriteFile(path, []byte(s), 0644)
+	}
+}
+
+// wrapLong breaks lines over max bytes at the last space before max (or hard at max when there is none).
+func wrapLong(s string, max int) string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		for len(l) > max {
+			cut := strings.LastIndexByte(l[:max], ' ')
+			if cut <= 0 {
+				cut = max
+				for cut > 0 && !utf8.RuneStart(l[cut]) {
+					cut--
+				}
+			}
+			out = append(out, strings.TrimRight(l[:cut], " "))
+			l = strings.TrimLeft(l[cut:], " ")
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\n")
 }
 
 func unzipSafe(zipPath, dir string) error {
