@@ -7,7 +7,8 @@ import TopBar from '../components/TopBar.vue'
 import ProjectControls from '../components/ProjectControls.vue'
 import RungSelect from '../components/RungSelect.vue'
 
-interface Settings { path: string; rev: string; ladder: string; managed: boolean; endpoints: { name: string; up: boolean }[] }
+interface Consult { key: boolean; on: boolean; model: string; today: number; max: number }
+interface Settings { path: string; rev: string; ladder: string; managed: boolean; endpoints: { name: string; up: boolean }[]; consult: Consult }
 const route = useRoute()
 const name = computed(() => String(route.params.name))
 const { isAdmin } = useWhoami()
@@ -23,6 +24,16 @@ onMounted(async () => {
   rungs.value = [cur[0] ?? '', cur[1] ?? '', cur[2] ?? '']
   for (const m of cur) if (m && !models.value.includes(m)) models.value.push(m) // keep a rung the catalog does not list
 })
+
+const consultMsg = ref('')
+async function toggleConsult() {
+  if (!s.value) return
+  const on = !s.value.consult.on
+  try {
+    consultMsg.value = (await post<{ message?: string }>(projectPath(name.value, '/consult'), { on })).message ?? ''
+    s.value.consult.on = on
+  } catch (e: any) { consultMsg.value = String(e.message ?? e) }
+}
 
 async function save() {
   const ladder = rungs.value.filter((r) => r).join(',')
@@ -46,6 +57,15 @@ async function save() {
         <RungSelect v-model="rungs" :models="models" />
         <button class="btn" @click="save">save ladder</button>
         <span v-if="msg" class="dim"> {{ msg }}</span>
+        <h2>Consultant</h2>
+        <p class="dim">A stronger outside model, read-only, called only when a plan lineage stays stuck after the local rethink. It diagnoses into HINTS.md; the local model still writes all code. Every call is logged in INTERVENTIONS.md.</p>
+        <p v-if="!s.consult.key" class="dim">No key: put the Cursor API key in <code>~/.config/openloop/cursor.key</code> on the VM (mode 600).</p>
+        <p v-else>
+          <button class="btn" @click="toggleConsult">{{ s.consult.on ? 'turn off' : 'turn on' }}</button>
+          <span class="pill" :class="s.consult.on ? 'ok' : 'bad'">{{ s.consult.on ? 'on' : 'off' }}</span>
+          <span class="dim"> {{ s.consult.model }} · {{ s.consult.today }}/{{ s.consult.max }} calls today</span>
+          <span v-if="consultMsg" class="dim"> · {{ consultMsg }}</span>
+        </p>
         <h2>Loop</h2>
         <ProjectControls :name="name" />
       </template>

@@ -449,6 +449,24 @@ type apiBody struct {
 	Name, Brief, Remote, Ladder, Kind, ID, Text string
 	Evidence                                    bool // append the standard evidence rule to the brief
 	TDD                                         bool // OPENLOOP_TDD=on: new tests must fail on the old source
+	On                                          bool // consult toggle
+}
+
+// setConsult switches the outside consultant on or off for one project. The loop reads the switch at each call: no restart.
+func (c *controller) setConsult(name string, on bool) (map[string]any, error) {
+	for _, p := range loadProjects(c.projDir()) {
+		if p.Name != name {
+			continue
+		}
+		os.MkdirAll(openloopDir(), 0700)
+		if on {
+			os.Remove(consultOffPath(p.Repo))
+		} else if err := os.WriteFile(consultOffPath(p.Repo), nil, 0644); err != nil {
+			return nil, apiErr{500, err.Error()}
+		}
+		return map[string]any{"name": name, "message": map[bool]string{true: "Consultant on.", false: "Consultant off."}[on]}, nil
+	}
+	return nil, apiErr{404, "no such project"}
 }
 
 // evidenceRule goes into GOAL.md so the agent builds the proof-of-work gate first and never claims what it did not run.
@@ -543,5 +561,6 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 		w.WriteHeader(code)
 		json.NewEncoder(w).Encode(res)
 	})
+	mux.HandleFunc("POST /api/projects/{name}/consult", wrap("consult", func(n string, b apiBody) (map[string]any, error) { return c.setConsult(n, b.On) }))
 	mux.HandleFunc("POST /api/projects/{name}/ladder", wrap("ladder", func(n string, b apiBody) (map[string]any, error) { return c.setLadder(n, b.Ladder) }))
 }

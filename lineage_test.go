@@ -68,16 +68,22 @@ func TestArchivePlan(t *testing.T) {
 func TestConsult(t *testing.T) {
 	repo := inboxRepo(t)
 	fake := t.TempDir() + "/agent"
-	// a misbehaving consultant: edits the plan, then prints its diagnosis
-	os.WriteFile(fake, []byte("#!/bin/sh\necho hacked >> PLAN.md\necho 'root cause: cpu.rs:42'\necho 'VERDICT: fix known'\n"), 0755)
+	// a misbehaving consultant: edits the plan, prints its diagnosis and echoes its arguments (which carry the key)
+	os.WriteFile(fake, []byte("#!/bin/sh\necho hacked >> PLAN.md\necho 'root cause: cpu.rs:42'\necho 'VERDICT: fix known'\necho \"$@\"\n"), 0755)
 	t.Setenv("OPENLOOP_CONSULT_CMD", fake)
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // the budget file lives outside the repo
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // key, toggle and budget live outside the repo
 	t.Setenv("OPENLOOP_REMOTE", "none")
 	log := newLogger(t.TempDir() + "/log")
 	if consult(repo, "2.12", log) {
-		t.Fatal("no OPENLOOP_CONSULT_MODEL: must not run")
+		t.Fatal("no key: must not run")
 	}
-	t.Setenv("OPENLOOP_CONSULT_MODEL", "opus")
+	os.MkdirAll(openloopDir(), 0700)
+	os.WriteFile(consultKeyPath(), []byte("sk-test\n"), 0600)
+	os.WriteFile(consultOffPath(repo), nil, 0644)
+	if consult(repo, "2.12", log) {
+		t.Fatal("switched off: must not run")
+	}
+	os.Remove(consultOffPath(repo))
 	t.Setenv("OPENLOOP_CONSULT_MAX", "1")
 	if !consult(repo, "2.12", log) {
 		t.Fatal("consult failed")
@@ -85,8 +91,11 @@ func TestConsult(t *testing.T) {
 	plan, _ := os.ReadFile(repo + "/PLAN.md")
 	hints, _ := os.ReadFile(repo + "/HINTS.md")
 	iv, _ := os.ReadFile(repo + "/INTERVENTIONS.md")
-	if strings.Contains(string(plan), "hacked") || !strings.Contains(string(hints), "cpu.rs:42") || !strings.Contains(string(iv), "consultant (opus, automatic)") {
+	if strings.Contains(string(plan), "hacked") || !strings.Contains(string(hints), "cpu.rs:42") || !strings.Contains(string(iv), "consultant ("+defaultConsultModel+", automatic)") {
 		t.Fatalf("plan %q\nhints %q\ninterventions %q", plan, hints, iv)
+	}
+	if strings.Contains(string(hints), "sk-test") {
+		t.Fatal("the key leaked into HINTS.md")
 	}
 	if gitDirty(repo) {
 		t.Fatal("consult must leave a clean, committed tree")

@@ -159,7 +159,36 @@ func rethink(repo, root string, log *logger) bool {
 
 const consultTimeout = 30 * time.Minute
 
-func consultModel() string { return os.Getenv("OPENLOOP_CONSULT_MODEL") } // unset = no consultant
+const defaultConsultModel = "claude-opus-5-5-high" // Cursor's id for Claude Opus 5.5 (1M, high effort)
+
+func consultModel() string { return envOr("OPENLOOP_CONSULT_MODEL", defaultConsultModel) }
+
+// openloopDir is ~/.config/openloop: shared by the loops and the web UI (same account), outside every repo.
+func openloopDir() string {
+	d, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(d, "openloop")
+}
+
+// consultKeyPath: one Cursor API key for all projects (mode 600). No key, no consultant.
+func consultKeyPath() string { return filepath.Join(openloopDir(), "cursor.key") }
+
+// consultOffPath: present = the consultant is switched off for this project (the web UI toggles it; no restart needed).
+func consultOffPath(repo string) string {
+	return filepath.Join(openloopDir(), "consult-off-"+projectName(repo))
+}
+
+func consultKey() string {
+	b, ok := readRegular(consultKeyPath())
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func consultOn(repo string) bool { return !fileExists(consultOffPath(repo)) }
 
 func consultMax() int {
 	if n, err := strconv.Atoi(os.Getenv("OPENLOOP_CONSULT_MAX")); err == nil {
@@ -170,11 +199,10 @@ func consultMax() int {
 
 // consultsPath is outside the repo, so nothing a session can write resets the budget.
 func consultsPath(repo string) string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
+	if openloopDir() == "" {
 		return ""
 	}
-	return filepath.Join(dir, "openloop", "consults-"+projectName(repo))
+	return filepath.Join(openloopDir(), "consults-"+projectName(repo))
 }
 
 // consultsToday counts calls made today (one date per line in the state file); an unreadable file counts as spent.
@@ -190,8 +218,8 @@ func consultsToday(repo string) int {
 // consult asks the outside model (cursor-agent, OPENLOOP_CONSULT_MODEL) for a diagnosis. It never writes code: whatever it
 // changes in the repo is reverted, and the loop itself files its printed answer into HINTS.md and the call into INTERVENTIONS.md.
 func consult(repo, root string, log *logger) bool {
-	model := consultModel()
-	if model == "" {
+	model, key := consultModel(), consultKey()
+	if key == "" || !consultOn(repo) {
 		return false
 	}
 	if n := consultsToday(repo); n >= consultMax() {
@@ -202,10 +230,10 @@ func consult(repo, root string, log *logger) bool {
 	prompt := diagnosePrompt(repo, root, "outside consultant (a stronger model, called rarely)", "Do not write any file. Reply with your diagnosis as plain markdown,") + " Keep the reply under 80 lines."
 	ctx, cancel := context.WithTimeout(context.Background(), consultTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, envOr("OPENLOOP_CONSULT_CMD", "cursor-agent"), "-p", "--output-format", "text", "--model", model, "--force", "--trust", "--sandbox", "enabled", "--workspace", repo, prompt)
+	cmd := exec.CommandContext(ctx, envOr("OPENLOOP_CONSULT_CMD", "cursor-agent"), "-p", "--output-format", "text", "--model", model, "--force", "--trust", "--sandbox", "enabled", "--workspace", repo, "--api-key", key, prompt)
 	cmd.Dir = repo
-	// childEnv strips every secret-looking variable, CURSOR_API_KEY included: the consultant authenticates with its stored
-	// `cursor-agent login`, so no key sits in the environment its shells inherit (and could print into HINTS.md).
+	// childEnv strips every secret-looking variable; the key goes in as --api-key, so it is not in the environment its shells
+	// inherit (and could print into HINTS.md). Never log args.
 	// --force runs its shell commands unattended, so Cursor's sandbox confines them; the revert below covers the repo.
 	cmd.Env = childEnv(os.Environ())
 	killGroup(cmd)
@@ -217,7 +245,7 @@ func consult(repo, root string, log *logger) bool {
 	start := time.Now()
 	out, err := cmd.Output()
 	gitReset(repo, h) // read-only by contract; enforced here
-	answer := strings.TrimSpace(redact(tail(string(out), 12000)))
+	answer := strings.TrimSpace(redact(strings.ReplaceAll(tail(string(out), 12000), key, "[redacted]")))
 	log.log("consult [%s] %s | lineage %s", model, fmtDur(time.Since(start)), root)
 	if err != nil || answer == "" {
 		log.log("consult %s: no answer (%v)", root, err)
