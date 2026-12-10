@@ -183,3 +183,18 @@ h2 .right { float: right; text-transform: none; letter-spacing: 0; color: var(--
 .proofrow .head .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .proofrow .head .pill { flex: 0 0 auto; }
 .proofrow .head .when:empty { display: none; }
+
+/* log: role names and dimmed parts (old dashboard colours) */
+.log .ts, .log .mdl { color: #6b7285; }
+.log b { font-weight: 700; }
+.ro-increment { color: #8fb0ee; } .ro-review { color: #f0a35e; } .ro-qa { color: #c08cf0; } .ro-triage, .ro-lead { color: #5fd4b0; }
+.ro-split, .ro-tighten { color: #6ccfd4; } .ro-refine { color: #f08cc0; } .ro-analyze, .ro-handoff { color: #e6c35c; } .ro-curate { color: #a6c48a; }
+.ro-bootstrap, .ro-research { color: #d4b48a; } .ro-ux, .ro-devops, .ro-bug-hunt { color: #e08a8a; }
+
+/* proof cards v2: bigger, name + state on top, milestone/metric/time in a footer */
+.prooflist { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: .8rem; }
+.prooflist .proofrow { min-height: 5.5rem; padding: .8rem 1rem; justify-content: space-between; gap: .5rem; }
+.proofrow .head { align-items: flex-start; }
+.proofrow .head .name { white-space: normal; overflow-wrap: anywhere; font-size: 15px; }
+.proofrow .foot { display: flex; align-items: center; gap: .5rem; font-size: 12px; margin-top: auto; }
+.log.tall { height: calc(100vh - 9rem); }

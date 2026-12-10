@@ -13,22 +13,26 @@ const arrow = computed(() => {
   return d > 0 ? '↑' : d < 0 ? '↓' : '→'
 })
 // no run recorded yet (runs are logged from this version on): fall back to the loop's last-pass state
-const state = computed(() => (!props.row.ran ? (props.row.lastPass ? `passed @${props.row.lastPass}` : 'pending') : isRatchet.value ? 'ratchet' : props.row.pass ? 'pass' : 'fail'))
+const state = computed(() => (!props.row.ran ? (props.row.lastPass ? 'passed' : 'pending') : isRatchet.value ? 'ratchet' : props.row.pass ? 'pass' : 'fail'))
+// footer: when the result last changed, else the commit it last passed at
+const foot = computed(() => (when.value ? `since ${when.value}` : props.row.lastPass ? `last passed at ${props.row.lastPass}` : 'no run recorded yet'))
 const when = computed(() => (props.row.when ? new Date(props.row.when * 1000).toLocaleString() : ''))
 </script>
 
 <template>
   <div class="proofrow">
     <div class="head" @click="open = !open">
-      <b class="name">{{ row.check }}</b>
-      <span v-if="row.milestone" class="tag">{{ row.milestone }}</span>
+      <b class="name" :title="row.check">{{ row.check }}</b>
       <span class="pill" :class="!row.ran ? (row.lastPass ? 'ok faint' : 'idle') : row.pass ? 'ok' : 'bad'">{{ state }}</span>
-      <span v-if="isRatchet" class="metric">{{ row.metric }} <span class="arrow">{{ arrow }}</span></span>
-      <span class="dim when">{{ when }}</span>
     </div>
     <div v-if="row.ours || row.ref" class="frames">
       <figure v-if="row.ours"><img :src="img(row.ours)" alt="ours" /><figcaption>ours</figcaption></figure>
       <figure v-if="row.ref"><img :src="img(row.ref)" alt="reference" /><figcaption>reference</figcaption></figure>
+    </div>
+    <div class="foot">
+      <span v-if="row.milestone" class="tag">{{ row.milestone }}</span>
+      <span v-if="isRatchet" class="metric">{{ row.metric }} <span class="arrow">{{ arrow }}</span></span>
+      <span class="dim">{{ foot }}</span>
     </div>
     <div v-if="open" class="detail">
       <ul v-if="row.trend && row.trend.length" class="history">

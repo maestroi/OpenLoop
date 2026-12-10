@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { lineClass } from '../format'
+import LogLine from './LogLine.vue'
 
 const props = defineProps<{ lines: string[] }>()
 const follow = ref(true)
@@ -17,6 +17,6 @@ watch(() => props.lines, async () => {
 <template>
   <section class="card logtail">
     <h2>Log <label class="follow"><input type="checkbox" v-model="follow" /> follow</label></h2>
-    <div ref="box" class="log"><div v-for="(l, i) in newestFirst" :key="i" class="ln" :class="lineClass(l)">{{ l }}</div></div>
+    <div ref="box" class="log"><LogLine v-for="(l, i) in newestFirst" :key="i" :text="l" /></div>
   </section>
 </template>
