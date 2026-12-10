@@ -119,7 +119,32 @@ func TestMilestoneClaimed(t *testing.T) {
 	}
 }
 
-var _ = errors.New // used by TestSessionOutcome (Task 3)
+func TestSessionOutcome(t *testing.T) {
+	ok, bad := error(nil), errors.New("exit 1")
+	cases := []struct {
+		kept, check, claim string
+		err                error
+		want               outcome
+	}{
+		{"base", "sh e.sh", "met", ok, failItem},    // nothing kept
+		{"c1", "", "", ok, closeItem},               // fix item, green
+		{"c1", "sh e.sh", "met", ok, closeItem},     // claimed and the loop's run passes
+		{"c1", "sh e.sh", "met", bad, continueItem}, // claimed, but the loop's run fails
+		{"c1", "sh e.sh", "", ok, continueItem},     // progress, no claim
+	}
+	for _, c := range cases {
+		if got := sessionOutcome(c.kept, "base", c.check, c.claim, c.err); got != c.want {
+			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+}
+
+// The session can rewrite its item's check in PLAN.md; the loop keeps using the command from the line it read before.
+func TestCheckComesFromPreSessionLine(t *testing.T) {
+	if milestoneCheck("M5 x (check: sh strict.sh)") != "sh strict.sh" {
+		t.Fatal("check must come from the pre-session line")
+	}
+}
 
 func TestNoMicroSizingInPrompts(t *testing.T) {
 	for _, f := range []string{"main.go", "review.go", "lineage.go", "oracle.go", "roles.go"} {

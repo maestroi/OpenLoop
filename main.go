@@ -26,6 +26,7 @@ const (
 	maxRetries       = 3                // consecutive provider retries before declaring the model unreachable
 	maxCompactions   = 3                // a session this far into context thrash is not converging; abort it and split
 	verifyTimeout    = 20 * time.Minute
+	keepBack         = 5 // session commits tried, newest first, when its last one is red (each try runs verify.sh)
 )
 
 // version is the deployed git revision, set at build time (-ldflags "-X main.version=<rev>").
@@ -88,6 +89,7 @@ func main() {
 	}
 	var refSeen time.Time // REFERENCES.md mtime at the last fetch
 	attempts := map[string]int{}
+	milestoneStart := map[string]string{} // ponytail: in memory; a restart mid-milestone makes QA see only the diff since the restart. Persist in .git/openloop-milestone if that matters.
 	split := map[string]bool{}
 	hinted := map[string]bool{}
 	var notesSeen int64 // NOTES.md size at the last playbook curation; a repo with no LESSONS.md yet starts at 0
@@ -163,6 +165,10 @@ func main() {
 			prompt = rolePrompt(role, repo, line, lastFail)
 		}
 		start := time.Now()
+		check := milestoneCheck(line) // from the line read before the session: the session can edit PLAN.md
+		if milestoneStart[line] == "" {
+			milestoneStart[line] = headBefore
+		}
 		reason, tooBig, findings := "", false, ""
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
 			if (time.Since(start) < quickFail && !selfAbort(lastSessionErr)) || strings.HasPrefix(lastSessionErr, "provider.") { // opencode/model down: not this increment's fault
@@ -174,24 +180,43 @@ func main() {
 			}
 			reason, tooBig = "session failed or timed out (increment likely too big): "+lastSessionErr, true
 			if selfAbort(lastSessionErr) && !strings.HasPrefix(lastSessionErr, "aborted after no model output") { // a hung server would hang the handoff too
-				findings = handoff(repo, modelFor("increment", attempts[line]), log) // before the reset: anything it writes is reverted
+				findings = handoff(repo, modelFor("increment", attempts[line]), log) // the session's own summary, before anything is reset
 			}
-		} else if contains(changedFiles(repo, headBefore), "verify.sh") {
-			reason = "session modified verify.sh, which is not allowed"
-		} else if why := roleGuard(role, changedFiles(repo, headBefore)); why != "" {
-			reason = why
-		} else if out, err := verify(repo); err != nil {
-			reason = "verify.sh failed:\n" + out
-		} else if why := review(repo, headBefore, line, log); why != "" {
-			reason = "reviewer rejected the change: " + why
-		} else if why := tdd(repo, headBefore, line, log); why != "" {
-			reason = why
-		} else if why := qa(repo, headBefore, line, log); why != "" {
-			reason = "QA rejected the change: " + why
+		}
+		claim := milestoneClaimed(repo)
+		kept := keepGreen(repo, headBefore, line, keepBack) // committed green progress survives a red ending
+		if kept != headBefore {
+			why := ""
+			if contains(changedFiles(repo, headBefore), "verify.sh") {
+				why = "session modified verify.sh, which is not allowed"
+			} else if w := roleGuard(role, changedFiles(repo, headBefore)); w != "" {
+				why = w
+			} else if w := review(repo, headBefore, line, log); w != "" {
+				why = "reviewer rejected the change: " + w
+			} else if w := tdd(repo, headBefore, line, log); w != "" {
+				why = w
+			} else if role == "" && !hasCodeChange(changedFiles(repo, headBefore)) {
+				why = "the session kept only notes or plan edits, no code or test change" // progress must be real, or a milestone continues forever
+			}
+			if why != "" {
+				gitReset(repo, headBefore)
+				kept, reason = headBefore, why
+			}
+		} else if reason == "" {
+			reason = "the session kept no commit that passes verify.sh:\n" + tail(lastSessionText, 600)
+		}
+		var checkErr error
+		checkOut := ""
+		if kept != headBefore && check != "" && claim != "" {
+			ok, out := runCheckOut(repo, check)
+			if checkOut = out; !ok {
+				checkErr = fmt.Errorf("check failed")
+			}
 		}
 		bad = 0
-		stall := lineageTick(repo, line) // >0: this root has had stallEvery more attempts without closing
-		if reason != "" {
+		switch sessionOutcome(kept, headBefore, check, claim, checkErr) {
+		case failItem:
+			stall := lineageTick(repo, line) // >0: this root has had stallEvery more sessions without progress
 			attempts[line]++
 			log.log("attempt %d failed: %s", attempts[line], firstLines(reason, 4))
 			gitReset(repo, headBefore)
@@ -235,18 +260,37 @@ func main() {
 					return
 				}
 			}
-		} else {
+			if stall > 0 {
+				escalate(repo, planPath, lineageRoot(line), stall, log)
+				lastFail = ""
+				greens = triageEvery // the lead re-plans around the rewritten or parked lineage
+			}
+		case continueItem:
+			attempts[line], idle, blockStreak = 0, 0, 0
+			said := findings
+			if said == "" {
+				said = tail(strings.TrimSpace(lastSessionText), 600)
+			}
+			log.log("progress: %s", line)
+			appendNote(repo, fmt.Sprintf("- [continue] %q: %s", firstLines(line, 1), firstLines(said, 6)))
+			lastFail = "\n\nThe previous session on this item kept its green commits (see git log); continue from there, do not redo it. It reported:\n" + said
+			if claim != "" && checkErr != nil {
+				lastFail += "\nIt claimed the item is met, but the loop's own run of `" + check + "` failed:\n" + tail(checkOut, 800)
+			}
+		case closeItem:
+			if why := qa(repo, milestoneStart[line], line, log); why != "" { // QA once per milestone, on its whole diff; a fail reopens it, nothing is reset
+				log.log("QA reopened: %s", line)
+				appendNote(repo, fmt.Sprintf("- [qa] reopened %q: %s", firstLines(line, 1), firstLines(why, 3)))
+				lastFail = "\n\nQA checked this item and it is not met yet (your commits are kept; fix what QA found):\n" + tail(why, 1500)
+				break
+			}
 			log.log("green: %s", line)
 			lastFail, idle, blockStreak = "", 0, 0
-			greens++
+			greens = triageEvery // the lead judges the checks once per closed milestone
 			checkGreens++
+			delete(milestoneStart, line)
 			markDone(planPath, idx)
 			gitCommit(repo, "openloop: "+line) // no-op if the session already committed everything
-		}
-		if stall > 0 {
-			escalate(repo, planPath, lineageRoot(line), stall, log)
-			lastFail = ""
-			greens = triageEvery // the lead re-plans around the rewritten or parked lineage
 		}
 	}
 }

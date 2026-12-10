@@ -48,3 +48,23 @@ const milestoneRule = "Each `- [ ]` item is one milestone a user can see or run 
 
 // milestoneSessionNote is appended to the increment prompt.
 const milestoneSessionNote = "\n\nWork toward this item until its check passes; do as much as you can in this session. After every step that leaves ./verify.sh green, commit it. When the check passes, write a file MILESTONE-MET with the command and its real output (2-6 lines); the loop runs the check itself before it believes you. If you run low on room, stop at a green commit and say in 3-5 lines what is done and what is next."
+
+type outcome int
+
+const (
+	failItem     outcome = iota // the session kept nothing: the failure ladder (retry, split, block)
+	continueItem                // it kept green commits but the item is not met: the next session continues it
+	closeItem                   // met (or a fix item / legacy line that is green): QA, then done
+)
+
+// sessionOutcome decides what a finished session means for its item. checkErr is the loop's own run of check, made only
+// when the session claimed the milestone.
+func sessionOutcome(kept, headBefore, check, claim string, checkErr error) outcome {
+	switch {
+	case kept == headBefore:
+		return failItem
+	case check == "", claim != "" && checkErr == nil:
+		return closeItem
+	}
+	return continueItem
+}
