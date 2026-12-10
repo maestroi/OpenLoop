@@ -448,6 +448,7 @@ func newHandler(cfg webCfg) http.Handler {
 		}
 		return true
 	}
+	projects := func() []project { return uniqueNames(cfg.Projects()) }
 	mux := http.NewServeMux()
 	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
 		if cfg.Token == "" && cfg.AdminToken == "" {
@@ -485,7 +486,7 @@ func newHandler(cfg webCfg) http.Handler {
 		if !need(w, r) {
 			return
 		}
-		ps := cfg.Projects()
+		ps := projects()
 		idx := map[string]int{}
 		for i, p := range ps {
 			idx[p.Name] = i
@@ -519,7 +520,7 @@ func newHandler(cfg webCfg) http.Handler {
 		if !need(w, r) {
 			return
 		}
-		ps := cfg.Projects()
+		ps := projects()
 		i := -1
 		fmt.Sscan(r.URL.Query().Get("r"), &i)
 		if i < 0 || i >= len(ps) {
@@ -536,7 +537,10 @@ func newHandler(cfg webCfg) http.Handler {
 		if !need(w, r) {
 			return
 		}
-		ps := cfg.Projects()
+		ps := projects()
+		if redirectOldIndex(w, r, ps) {
+			return
+		}
 		if len(ps) == 0 {
 			if cfg.Ctl != nil {
 				http.Redirect(w, r, "/projects", http.StatusSeeOther)
