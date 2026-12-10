@@ -21,6 +21,23 @@ export function applyEvent(o: Overview, type: string, data: any): void {
 
 const EVENTS = ['now', 'state', 'proof', 'log', 'timeline', 'plan']
 
+export interface Handlers {
+  onopen?: () => void
+  onerror?: () => void
+  onevent?: (type: string, data: any) => void
+}
+
+// connectEvents opens the project's SSE stream (EventSource reconnects on its own) and returns a function that closes it.
+export function connectEvents(name: string, h: Handlers): () => void {
+  const es = new EventSource(projectPath(name, '/events'))
+  es.onopen = () => h.onopen?.()
+  es.onerror = () => h.onerror?.()
+  for (const t of EVENTS) es.addEventListener(t, (e: Event) => h.onevent?.(t, JSON.parse((e as MessageEvent).data)))
+  const close = () => es.close()
+  if (getCurrentScope()) onScopeDispose(close)
+  return close
+}
+
 // useProject: the project's overview, kept current. The snapshot is fetched on every (re)connect, so after the server
 // restarts (every deploy) the page catches up by itself.
 export function useProject(name: string): { state: Ref<Overview | null>; connected: Ref<boolean>; error: Ref<string> } {
@@ -30,14 +47,10 @@ export function useProject(name: string): { state: Ref<Overview | null>; connect
   const load = async () => {
     try { state.value = await getJSON<Overview>(projectPath(name)); error.value = '' } catch (e: any) { error.value = String(e.message ?? e) }
   }
-  const es = new EventSource(projectPath(name, '/events'))
-  es.onopen = () => { connected.value = true; load() }
-  es.onerror = () => { connected.value = false } // EventSource reconnects on its own
-  for (const t of EVENTS) {
-    es.addEventListener(t, (e: Event) => {
-      if (state.value) applyEvent(state.value, t, JSON.parse((e as MessageEvent).data))
-    })
-  }
-  if (getCurrentScope()) onScopeDispose(() => es.close())
+  connectEvents(name, {
+    onopen: () => { connected.value = true; load() },
+    onerror: () => { connected.value = false },
+    onevent: (t, data) => { if (state.value) applyEvent(state.value, t, data) },
+  })
   return { state, connected, error }
 }

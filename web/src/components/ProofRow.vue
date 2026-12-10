@@ -1,0 +1,42 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import type { ProofRow } from '../types'
+
+const props = defineProps<{ name: string; row: ProofRow }>()
+const open = ref(false)
+const img = (f: string) => `/evidence?p=${encodeURIComponent(props.name)}&f=${encodeURIComponent(f)}`
+const isRatchet = computed(() => props.row.metric !== undefined)
+const arrow = computed(() => {
+  const t = props.row.trend ?? []
+  if (t.length < 2) return ''
+  const d = t[t.length - 1] - t[t.length - 2]
+  return d > 0 ? '↑' : d < 0 ? '↓' : '→'
+})
+const state = computed(() => (!props.row.ran ? 'not run' : isRatchet.value ? 'ratchet' : props.row.pass ? 'pass' : 'fail'))
+const when = computed(() => (props.row.when ? new Date(props.row.when * 1000).toLocaleString() : ''))
+</script>
+
+<template>
+  <div class="proofrow">
+    <div class="head" @click="open = !open">
+      <b class="name">{{ row.check }}</b>
+      <span v-if="row.milestone" class="tag">{{ row.milestone }}</span>
+      <span class="pill" :class="!row.ran ? 'idle' : row.pass ? 'ok' : 'bad'">{{ state }}</span>
+      <span v-if="isRatchet" class="metric">{{ row.metric }} <span class="arrow">{{ arrow }}</span></span>
+      <span class="dim when">{{ when }}</span>
+    </div>
+    <div class="frames">
+      <figure v-if="row.ours"><img :src="img(row.ours)" alt="ours" /><figcaption>ours</figcaption></figure>
+      <figure v-if="row.ref"><img :src="img(row.ref)" alt="reference" /><figcaption>reference</figcaption></figure>
+    </div>
+    <div v-if="open" class="detail">
+      <ul v-if="row.trend && row.trend.length" class="history">
+        <li v-for="(m, i) in row.trend" :key="i">{{ m }}</li>
+      </ul>
+      <div v-if="row.ours && row.ref" class="diff" title="difference overlay: black = identical">
+        <img :src="img(row.ref)" alt="" /><img :src="img(row.ours)" alt="" class="over" />
+      </div>
+      <pre v-if="row.report" class="report-hint dim">report: {{ row.report }}</pre>
+    </div>
+  </div>
+</template>

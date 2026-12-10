@@ -100,3 +100,10 @@ func TestReadAPI(t *testing.T) {
 		t.Fatal(body)
 	}
 }
+
+func TestStatsRowsUseLowercaseJSON(t *testing.T) {
+	b, _ := json.Marshal(roleStat{Role: "increment", Model: "m", AvgTime: "1m", AvgCtx: "30k", N: 2, AvgTok: 40})
+	if string(b) != `{"role":"increment","model":"m","avgTime":"1m","avgCtx":"30k","n":2,"avgTok":40}` {
+		t.Fatal(string(b))
+	}
+}

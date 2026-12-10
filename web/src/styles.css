@@ -64,3 +64,26 @@ main { padding: 1rem 1.5rem; }
 .log .ln { white-space: pre-wrap; font: 12px/1.5 ui-monospace, monospace; }
 .follow { float: right; text-transform: none; letter-spacing: 0; }
 @media (max-width: 1000px) { .cols, .halves { grid-template-columns: 1fr; } }
+.prooflist .proofrow { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .6rem 1rem; margin-bottom: .6rem; }
+.proofrow .head { display: flex; align-items: center; gap: .6rem; cursor: pointer; }
+.proofrow .when { margin-left: auto; font-size: 12px; }
+.proofrow .metric { font: 13px ui-monospace, monospace; }
+.proofrow .frames { display: flex; gap: .6rem; margin-top: .5rem; }
+.proofrow .frames figure { margin: 0; width: 240px; }
+.proofrow .frames img { width: 100%; image-rendering: pixelated; background: #000; }
+.proofrow .diff { position: relative; width: 240px; background: #000; }
+.proofrow .diff img { width: 100%; display: block; image-rendering: pixelated; }
+.proofrow .diff img.over { position: absolute; inset: 0; mix-blend-mode: difference; }
+.history { display: flex; gap: .5rem; list-style: none; padding: 0; font: 12px ui-monospace, monospace; }
+.toolbar { display: flex; gap: .6rem; align-items: center; margin-bottom: .5rem; flex-wrap: wrap; }
+.toolbar .btn { margin-top: 0; }
+.log.tall { height: 60vh; }
+main.logs { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; }
+.sessions ul { list-style: none; padding: 0; max-height: 14rem; overflow: auto; }
+.sessions li.on a { font-weight: 700; }
+.transcript { max-height: 50vh; overflow: auto; }
+.transcript pre { white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; margin: .2rem 0; }
+.transcript .part.user pre { color: var(--blue); }
+.transcript .part.tool .out { color: var(--dim); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .25rem .4rem; border-bottom: 1px solid var(--line); }

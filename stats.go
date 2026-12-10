@@ -185,8 +185,12 @@ var sessRe = regexp.MustCompile(`\] ([a-z][a-z-]*) \[([^\]]+)\] (\S+) \| .*@ (\d
 
 // roleStat: per role+model averages over the finished sessions in the log.
 type roleStat struct {
-	Role, Model, AvgTime, AvgCtx string
-	N, AvgTok                    int
+	Role    string `json:"role"`
+	Model   string `json:"model"`
+	AvgTime string `json:"avgTime"`
+	AvgCtx  string `json:"avgCtx"`
+	N       int    `json:"n"`
+	AvgTok  int    `json:"avgTok"`
 }
 
 // sessionStats averages session duration and generation speed per role and model, from the log lines readEvents' summary produces.
