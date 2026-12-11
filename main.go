@@ -181,6 +181,9 @@ func main() {
 				log.log("QA reopened: %s", line)
 				appendNote(repo, fmt.Sprintf("- [qa] reopened %q: %s", firstLines(line, 1), firstLines(why, 3)))
 				lastFail = "\n\nQA checked this item and it is not met yet (your commits are kept; fix what QA found):\n" + tail(why, 1500)
+				if contradictionRe.MatchString(why) {
+					greens = triageEvery // QA says the item cannot be met as written: the lead rules on it before the next session
+				}
 				return true
 			}
 			log.log("green: %s", line)
