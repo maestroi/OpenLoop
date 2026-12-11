@@ -255,7 +255,7 @@ func TestQAExercisesFeaturesLikeAUser(t *testing.T) {
 func TestLiveCarriesSessionCap(t *testing.T) {
 	dir, commit := gitRepo(t)
 	commit(true)
-	writeLive(dir, liveState{Role: "increment", CtxCap: 200_000})
+	writeLive(dir, liveState{Role: "increment", Updated: time.Now().Unix(), CtxCap: 200_000})
 	if ls, ok := readLive(dir); !ok || ls.CtxCap != 200_000 {
 		t.Fatalf("live cap %+v ok=%v", ls, ok)
 	}
