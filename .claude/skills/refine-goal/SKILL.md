@@ -19,6 +19,9 @@ judged against it. A guessed fact in GOAL.md costs hours: the models build it, t
    program does, speed/timing, platform settings, what a correct screen looks like. Read the source literally, then
    translate it into what a *user* does: "keys 7 and 9" on a hex keypad are keyboard **A** and **D** under the
    platform's standard layout. A fact you could not source is written as "look up in REFERENCES.md", never guessed.
+   For every program a person looks at, find a **reference picture** of its correct screens (the archive's screenshot
+   or gif, the test suite's pass image) and list it in REFERENCES.md: a tester can only spot a missing part (a title
+   logo) by comparing with a picture, not with a description.
 3. **Write GOAL.md** in the shape below, then **REFERENCES.md** (one bullet per source URL from step 2, raw files
    preferred, a few words on what each proves).
 4. **Check it** against the table below. Fix every hit before the run starts.
@@ -56,6 +59,7 @@ judged against it. A guessed fact in GOAL.md costs hours: the models build it, t
 | Controls named as internal codes ("hex keys 7 and 9") or not named | Models map digits literally; testers press the same wrong keys | Keyboard keys + the layout convention |
 | A feature you believe the target has but did not source ("the player shoots") | QA reopens an item no session can meet | Only sourced behaviour; else "look up" |
 | Settings named by a jargon flag ("Octo-default quirks off", "load/store quirk off") | Flag polarity is easy to read backwards: one run's model flipped it (FX65 left I unchanged, Danm8ku's logo vanished) | The behaviour itself, per setting: "FX55/FX65 advance I by x+1", "8XY6 shifts VX in place" |
+| A screen described from memory ("title drawn in blocks", "[exact look unsure]") | Testers accept any plausible screen; Danm8ku's missing logo passed a pixel count and blind play | A reference picture per program in REFERENCES.md, and "matches <picture>" in the outcome |
 | One speed/timing for all programs | Programs differ (one game 7 instr/frame, another 1000) | Per-program settings from their metadata |
 | Only headless/proxy usage ("--frames N --screenshot") | The loop builds a test harness, not a product | "How a person uses it" first; headless only as a check |
 | Rules about verify.sh, evidence scripts, ratchets, NOTES.md | verify.sh is written once by preflight and no session may edit it; the loop owns checks and evidence | Leave out: the loop plans checks per milestone |
