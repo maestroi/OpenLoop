@@ -140,3 +140,6 @@ func clearMilestoneBase(repo, line string) {
 	delete(m, line)
 	writeMilestones(repo, m)
 }
+
+// qaFeatureRule: QA at a milestone close exercises every user-facing feature itself, in its real frontend.
+const qaFeatureRule = " (5) List every user-facing feature GOAL.md and ACCEPTANCE.md name that this milestone delivers or touches (a terminal UI, keys, a CLI flag, a file it writes) and exercise each one the way a user uses it, not only through headless or unit checks: run a terminal UI in a pseudo-terminal (for example `script -qfc '<cmd>' /dev/null` with scripted keys and a timeout, or python3's pty module), capture what it draws and judge it (the right picture, not stripes, garbage or a blank screen), and press the documented keys; run a CLI with its real flags. A feature with no check that runs it is not met: reject, naming the feature and the command that should prove it."
