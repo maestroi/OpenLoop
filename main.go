@@ -166,7 +166,7 @@ func main() {
 			prompt = rolePrompt(role, repo, line, lastFail)
 		}
 		start := time.Now()
-		check := milestoneCheck(line) // from the line read before the session: the session can edit PLAN.md
+		check := milestoneCheck(itemBlock(planPath, idx)) // read before the session (it can edit PLAN.md); often on a wrapped line
 		if milestoneBase(repo, line, "") == "" {
 			setMilestoneBase(repo, line, headBefore) // under .git: survives restarts, so QA sees the whole milestone
 		}
@@ -189,7 +189,7 @@ func main() {
 			log.log("green: %s", line)
 			lastFail, idle, blockStreak = "", 0, 0
 			if planMilestoneRe.MatchString(line) {
-				greens = triageEvery // the lead judges the checks once per closed milestone (not after every small fix)
+				greens = triageEvery      // the lead judges the checks once per closed milestone (not after every small fix)
 				checkGreens = triageEvery // and CHECKS.md runs, so the Proof page shows the close, not a run from hours ago
 			} else {
 				greens++
@@ -363,7 +363,8 @@ func pause(bad *int, log *logger) bool {
 	return true
 }
 
-// goalMet trusts a DONE file only if verify.sh passes right now; otherwise it removes DONE.
+// goalMet trusts a DONE file only on a clean committed tree with no open tickets, verify.sh green and every acceptance
+// check green (CHECKS.md and each closed item's own check); otherwise it removes DONE. A failing check is queued.
 func goalMet(repo string, log *logger) bool {
 	if _, err := os.Stat(repo + "/DONE"); err != nil {
 		return false
@@ -374,13 +375,25 @@ func goalMet(repo string, log *logger) bool {
 		gitCommit(repo, "openloop: goal not met (open tickets)")
 		return false
 	}
+	if gitDirty(repo) { // judge the committed candidate, not a half-written tree
+		gitCommit(repo, "openloop: commit the DONE candidate")
+	}
 	if out, err := verify(repo); err != nil {
 		log.log("DONE claimed but verify.sh fails (%s); removing DONE", firstLines(tail(out, 300), 2))
 		os.Remove(repo + "/DONE")
 		gitCommit(repo, "openloop: goal not met")
 		return false
 	}
-	log.log("goal met (DONE + verify.sh green); stopping")
+	for _, c := range acceptanceChecks(repo) {
+		if ok, out := runCheckOut(repo, c.Cmd); !ok {
+			log.log("DONE claimed but check %q fails (%s); removing DONE", tail(c.Name, 80), firstLines(tail(out, 300), 2))
+			os.Remove(repo + "/DONE")
+			queueRegression(repo+"/PLAN.md", c.Name, fmt.Sprintf("- [ ] regression [%s]: check `%s` fails at the DONE claim. Make it pass again without weakening the check. (check: `%s`)", tail(c.Name, 80), c.Cmd, c.Cmd))
+			gitCommit(repo, "openloop: goal not met (a check fails)")
+			return false
+		}
+	}
+	log.log("goal met (DONE + verify.sh and every acceptance check green); stopping")
 	return true
 }
 
@@ -863,6 +876,51 @@ func nextIncrement(path string) (string, int, error) {
 		}
 	}
 	return "", -1, nil
+}
+
+// itemBlock is the plan item at idx with its wrapped continuation lines (indented, up to a blank line or the next item):
+// items wrap, and their `(check: ...)` is usually on the last line.
+func itemBlock(path string, idx int) string {
+	data, _ := os.ReadFile(path)
+	return blockAt(strings.Split(string(data), "\n"), idx)
+}
+
+func blockAt(lines []string, idx int) string {
+	if idx < 0 || idx >= len(lines) {
+		return ""
+	}
+	b := []string{strings.TrimSpace(lines[idx])}
+	for _, l := range lines[idx+1:] {
+		t := strings.TrimSpace(l)
+		if t == "" || l == t || strings.HasPrefix(t, "- [") {
+			break
+		}
+		b = append(b, t)
+	}
+	return strings.Join(b, " ")
+}
+
+// acceptanceChecks: every CHECKS.md check plus the `(check: ...)` of every closed plan item (PLAN.md and its archive).
+func acceptanceChecks(repo string) []check {
+	cs, seen := readChecks(repo), map[string]bool{}
+	for _, c := range cs {
+		seen[c.Cmd] = true
+	}
+	for _, f := range []string{"/PLAN-archive.md", "/PLAN.md"} {
+		data, _ := os.ReadFile(repo + f)
+		lines := strings.Split(string(data), "\n")
+		for i, l := range lines {
+			if t := strings.TrimSpace(l); !strings.HasPrefix(t, "- [x]") && !strings.HasPrefix(t, "- [X]") {
+				continue
+			}
+			if cmd := milestoneCheck(blockAt(lines, i)); cmd != "" && !seen[cmd] {
+				seen[cmd] = true
+				r := []rune(strings.TrimSpace(strings.TrimSpace(l)[5:]))
+				cs = append(cs, check{Name: "plan " + string(r[:min(60, len(r))]), Cmd: cmd})
+			}
+		}
+	}
+	return cs
 }
 
 func markDone(path string, idx int) {

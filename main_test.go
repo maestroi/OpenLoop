@@ -730,3 +730,30 @@ func TestKillGroupEndsChildrenHoldingThePipe(t *testing.T) {
 		t.Fatalf("Wait blocked %s after the timeout", d)
 	}
 }
+
+// Items wrap and carry their check on the last line; DONE is refused while a closed item's own check fails, and that
+// failure is queued as a regression item.
+func TestGoalMetRunsWrappedItemChecks(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	log := newLogger(filepath.Join(t.TempDir(), "l"))
+	plan := "## Phase 3\n\n- [x] [M1] The workspace builds and the gate\n  is green.\n  (check: `test -f built`)\n\n- [ ] [M2] list\n"
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(plan), 0644)
+	if got := milestoneCheck(itemBlock(filepath.Join(dir, "PLAN.md"), 2)); got != "test -f built" {
+		t.Fatalf("wrapped check: got %q", got)
+	}
+	os.WriteFile(filepath.Join(dir, "verify.sh"), []byte("exit 0\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "DONE"), []byte("ok"), 0644)
+	if goalMet(dir, log) {
+		t.Fatal("DONE while a closed item's check fails must not count")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "PLAN.md")); !strings.Contains(string(b), "- [ ] regression [plan [M1] The workspace builds") {
+		t.Fatalf("failing check not queued:\n%s", b)
+	}
+	os.WriteFile(filepath.Join(dir, "built"), nil, 0644)
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(plan), 0644)
+	os.WriteFile(filepath.Join(dir, "DONE"), []byte("ok"), 0644)
+	if !goalMet(dir, log) {
+		t.Fatal("DONE with every check green should count")
+	}
+}

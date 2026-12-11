@@ -178,7 +178,10 @@ func TestMilestoneTimes(t *testing.T) {
 // The loop logs `green: [M1] ...`; a close makes the milestone done even when CHECKS.md last ran (and failed) before it,
 // but a check that fails after the close keeps it open. The first milestone not done is the active one.
 func TestMilestoneClosedInLog(t *testing.T) {
-	at := func(s string) int64 { tm, _ := time.ParseInLocation("2006-01-02T15:04:05", s, time.Local); return tm.Unix() }
+	at := func(s string) int64 {
+		tm, _ := time.ParseInLocation("2006-01-02T15:04:05", s, time.Local)
+		return tm.Unix()
+	}
 	log := "  ◯ OPENLOOP  started 2026-12-11 10:33  rev x  ladder: m\n" +
 		"[2026-12-11T12:39:13] green: [M1] The workspace builds\n" +
 		"[2026-12-11T12:44:16] green: [M2] The ROM list\n" +
