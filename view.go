@@ -125,7 +125,8 @@ func parseTickets(s string) []ticket {
 type milestone struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	State string `json:"state"` // done | active | todo
+	State string `json:"state"`        // done | active | todo
+	At    string `json:"at,omitempty"` // run time from the first start to its first close, e.g. "2h30m"
 }
 
 // the label must be followed by ":", ".", ")" or a spaced dash, so prose that merely starts with "M6 strengthened…" or
@@ -166,6 +167,42 @@ func parseMilestones(acceptance string, checks []check, latest map[string]checkR
 		}
 	}
 	return out
+}
+
+var greenMilestoneRe = regexp.MustCompile(`^\[([0-9T:-]{19})\] (?:green: (M\d+)[\s:.)]|(goal met))`)
+
+// addMilestoneTimes stamps each milestone with the run time to its first close (`green: M<n>` in the log, timed from the
+// log's first start banner), and appends a DONE milestone once the goal was met.
+func addMilestoneTimes(ms []milestone, log string) []milestone {
+	var start time.Time
+	if m := startedRe.FindStringSubmatch(log); m != nil {
+		start, _ = time.ParseInLocation("2006-01-02 15:04", m[1], time.Local)
+	}
+	if start.IsZero() {
+		return ms
+	}
+	closed := map[string]string{}
+	for _, l := range strings.Split(log, "\n") {
+		m := greenMilestoneRe.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		t, err := time.ParseInLocation("2006-01-02T15:04:05", m[1], time.Local)
+		id := m[2]
+		if m[3] != "" {
+			id = "DONE"
+		}
+		if err == nil && closed[id] == "" {
+			closed[id] = fmtDur(t.Sub(start))
+		}
+	}
+	for i := range ms {
+		ms[i].At = closed[ms[i].ID]
+	}
+	if at := closed["DONE"]; at != "" {
+		ms = append(ms, milestone{ID: "DONE", Title: "goal met", State: "done", At: at})
+	}
+	return ms
 }
 
 func milestoneNum(id string) int { n, _ := strconv.Atoi(strings.TrimPrefix(id, "M")); return n }
@@ -427,7 +464,9 @@ func overviewOf(p project) overview {
 	}
 	runs := readCheckRuns(repo, 2000)
 	checks := readChecks(repo)
-	o.Milestones = parseMilestones(string(accB), checks, latestRuns(runs))
+	// ponytail: reads the whole log on each overview; cache by size if logs grow past tens of MB
+	fullLog, _ := os.ReadFile(repo + "/openloop.log")
+	o.Milestones = addMilestoneTimes(parseMilestones(string(accB), checks, latestRuns(runs)), string(fullLog))
 	o.Proof = pickProof(proofRows(repo), o.Milestones, runs)
 	for i := len(lines) - 1; i >= 0 && len(o.LogTail) < 50; i-- {
 		if lines[i] != "" {

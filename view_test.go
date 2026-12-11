@@ -155,3 +155,22 @@ func TestFmtCall(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Each closed milestone carries the run time it took (first `green: M<n>` after the first start); a goal-met line adds DONE.
+func TestMilestoneTimes(t *testing.T) {
+	log := "\n  ◯ OPENLOOP  started 2026-12-11 10:33  rev x  ladder: m\n" +
+		"[2026-12-11T10:50:00] green: M6a sub-step, not M6\n" +
+		"[2026-12-11T11:00:00] green: M1 Workspace builds\n" +
+		"  ◯ OPENLOOP  started 2026-12-11 12:00  rev y  ladder: m\n" +
+		"[2026-12-11T12:33:00] green: M1 again after a reopen\n" +
+		"[2026-12-11T13:03:00] green: M6 Br8kout plays\n" +
+		"[2026-12-11T14:00:00] goal met (DONE + verify.sh green); stopping\n"
+	ms := addMilestoneTimes([]milestone{{ID: "M1", State: "done"}, {ID: "M6", State: "done"}, {ID: "M7", State: "todo"}}, log)
+	got := []string{}
+	for _, m := range ms {
+		got = append(got, m.ID+"="+m.At)
+	}
+	if want := "M1=27m M6=2h30m M7= DONE=3h27m"; strings.Join(got, " ") != want {
+		t.Fatalf("got %q, want %q", strings.Join(got, " "), want)
+	}
+}

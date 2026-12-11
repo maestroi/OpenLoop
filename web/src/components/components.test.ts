@@ -17,6 +17,10 @@ describe('HeaderStrip', () => {
     const chips = mount(HeaderStrip, { props: { o } }).findAll('.chip')
     expect(chips.map((c) => c.text())).toEqual(['M1', 'M2', 'M3'])
     expect(chips.map((c) => c.classes()[1])).toEqual(['done', 'active', 'todo'])
+    o.milestones = [{ id: 'M1', title: 'a', state: 'done', at: '27m' }, { id: 'DONE', title: 'goal met', state: 'done', at: '3h27m' }]
+    const timed = mount(HeaderStrip, { props: { o } }).findAll('.chip')
+    expect(timed.map((c) => c.find('.at').text())).toEqual(['27m', '3h27m'])
+    expect(timed[0].attributes('title')).toContain('27m into the run')
   })
 })
 

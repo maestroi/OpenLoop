@@ -23,7 +23,7 @@ const pct = (n: number) => (total.value ? (100 * n) / total.value : 0)
       <span class="counts">{{ o.done }} done · {{ o.open }} open · {{ o.blocked }} blocked</span>
     </div>
     <div v-if="o.milestones && o.milestones.length" class="chips">
-      <span v-for="m in o.milestones" :key="m.id" class="chip" :class="m.state" :title="m.title">{{ m.id }}</span>
+      <span v-for="m in o.milestones" :key="m.id" class="chip" :class="m.state" :title="m.at ? `${m.title} (closed ${m.at} into the run)` : m.title">{{ m.id }}<small v-if="m.at" class="at">{{ m.at }}</small></span>
     </div>
     <div class="stats">
       <div><b>{{ o.uptime || '–' }}</b><small>uptime</small></div>
