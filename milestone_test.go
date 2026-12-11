@@ -272,7 +272,7 @@ func TestMilestoneCheckNestedParens(t *testing.T) {
 }
 
 func TestPlanMilestoneRe(t *testing.T) {
-	for l, want := range map[string]bool{"M5 Br8kout plays": true, "fix: M5 keys": false, "re-verify: M4": false, "[ux] M5": false} {
+	for l, want := range map[string]bool{"M5 Br8kout plays": true, "[M1] The workspace builds": true, "[ux] MVP user test": false, "fix: M5 keys": false, "re-verify: M4": false, "[ux] M5": false} {
 		if planMilestoneRe.MatchString(l) != want {
 			t.Errorf("%q: want %v", l, want)
 		}

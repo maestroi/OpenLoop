@@ -158,8 +158,9 @@ const tuiTestNote = " To test a terminal UI, run it in tmux, which renders like 
 
 const qaFeatureRule = " (5) List every user-facing feature GOAL.md and ACCEPTANCE.md name that this milestone delivers or touches (a terminal UI, keys, a CLI flag, a file it writes) and exercise each one the way a user uses it, not only through headless or unit checks: run a terminal UI the way tuiTestNote says, judge what it draws (the right picture, not stripes, garbage or a blank screen), and press the documented keys; run a CLI with its real flags. A feature with no check that runs it is not met: reject, naming the feature and the command that should prove it." + tuiTestNote
 
-// planMilestoneRe: a plan item that is an ACCEPTANCE milestone (`M5 ...`), as opposed to a small fix/re-verify/ux item.
-var planMilestoneRe = regexp.MustCompile(`^M\d`)
+// planMilestoneRe: a plan item that is an ACCEPTANCE milestone (`M5 ...` or `[M5] ...`), as opposed to a small
+// fix/re-verify/ux item.
+var planMilestoneRe = regexp.MustCompile(`^\[?M\d`)
 
 // restorePlan puts PLAN.md back to its state at head (a session may not edit its own item) and commits it.
 func restorePlan(repo, head string) {

@@ -190,6 +190,7 @@ func main() {
 			lastFail, idle, blockStreak = "", 0, 0
 			if planMilestoneRe.MatchString(line) {
 				greens = triageEvery // the lead judges the checks once per closed milestone (not after every small fix)
+				checkGreens = triageEvery // and CHECKS.md runs, so the Proof page shows the close, not a run from hours ago
 			} else {
 				greens++
 			}
