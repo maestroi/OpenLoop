@@ -43,13 +43,13 @@ func summarize(logText, plan string) summary {
 			s.Current = l[strings.Index(l, "] increment: ")+len("] increment: "):]
 		}
 	}
-	for _, l := range strings.Split(plan, "\n") {
-		switch {
-		case strings.Contains(l, "- [x]"):
+	for _, it := range parsePlan(plan) { // real checkbox lines only: PLAN.md prose quotes "`- [ ]` item" too
+		switch it.State {
+		case "done":
 			s.Done++
-		case strings.Contains(l, "- [ ]"):
+		case "open":
 			s.Open++
-		case strings.Contains(l, "- [!]"):
+		case "blocked":
 			s.Skipped++
 		}
 	}

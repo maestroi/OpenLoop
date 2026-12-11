@@ -213,5 +213,7 @@ func lastLogLine(path string) string {
 
 func currentMilestones(repo string) []milestone {
 	acc, _ := os.ReadFile(repo + "/ACCEPTANCE.md")
-	return parseMilestones(string(acc), readChecks(repo), latestRuns(readCheckRuns(repo, 2000)))
+	log, _ := os.ReadFile(repo + "/openloop.log")
+	checks, latest := readChecks(repo), latestRuns(readCheckRuns(repo, 2000))
+	return addMilestoneTimes(parseMilestones(string(acc), checks, latest), string(log), checks, latest)
 }

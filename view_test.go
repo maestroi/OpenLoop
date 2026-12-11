@@ -165,12 +165,33 @@ func TestMilestoneTimes(t *testing.T) {
 		"[2026-12-11T12:33:00] green: M1 again after a reopen\n" +
 		"[2026-12-11T13:03:00] green: M6 Br8kout plays\n" +
 		"[2026-12-11T14:00:00] goal met (DONE + verify.sh green); stopping\n"
-	ms := addMilestoneTimes([]milestone{{ID: "M1", State: "done"}, {ID: "M6", State: "done"}, {ID: "M7", State: "todo"}}, log)
+	ms := addMilestoneTimes([]milestone{{ID: "M1", State: "done"}, {ID: "M6", State: "done"}, {ID: "M7", State: "todo"}}, log, nil, nil)
 	got := []string{}
 	for _, m := range ms {
 		got = append(got, m.ID+"="+m.At)
 	}
 	if want := "M1=27m M6=2h30m M7= DONE=3h27m"; strings.Join(got, " ") != want {
+		t.Fatalf("got %q, want %q", strings.Join(got, " "), want)
+	}
+}
+
+// The loop logs `green: [M1] ...`; a close makes the milestone done even when CHECKS.md last ran (and failed) before it,
+// but a check that fails after the close keeps it open. The first milestone not done is the active one.
+func TestMilestoneClosedInLog(t *testing.T) {
+	at := func(s string) int64 { tm, _ := time.ParseInLocation("2006-01-02T15:04:05", s, time.Local); return tm.Unix() }
+	log := "  ◯ OPENLOOP  started 2026-12-11 10:33  rev x  ladder: m\n" +
+		"[2026-12-11T12:39:13] green: [M1] The workspace builds\n" +
+		"[2026-12-11T12:44:16] green: [M2] The ROM list\n" +
+		"[2026-12-11T12:50:00] green: [M3] Br8kout\n"
+	checks := []check{{"verify", "./verify.sh", "M1"}, {"m3", "./check.sh m3", "M3"}}
+	latest := map[string]checkRun{"verify": {Pass: false, Time: at("2026-12-11T10:50:00")}, "m3": {Pass: false, Time: at("2026-12-11T13:00:00")}}
+	ms := parseMilestones("M1: build\nM2: list\nM3: br8kout\nM4: danm8ku\nM5: roms\n", checks, latest)
+	ms = addMilestoneTimes(ms, log, checks, latest)
+	got := []string{}
+	for _, m := range ms {
+		got = append(got, m.ID+"="+m.State+"@"+m.At)
+	}
+	if want := "M1=done@2h06m M2=done@2h11m M3=active@2h17m M4=todo@ M5=todo@"; strings.Join(got, " ") != want {
 		t.Fatalf("got %q, want %q", strings.Join(got, " "), want)
 	}
 }

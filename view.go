@@ -169,11 +169,30 @@ func parseMilestones(acceptance string, checks []check, latest map[string]checkR
 	return out
 }
 
-var greenMilestoneRe = regexp.MustCompile(`^\[([0-9T:-]{19})\] (?:green: (M\d+)[\s:.)]|(goal met))`)
+var greenMilestoneRe = regexp.MustCompile(`^\[([0-9T:-]{19})\] (?:green: \[?(M\d+)[\]\s:.)]|(goal met))`)
 
-// addMilestoneTimes stamps each milestone with the run time to its first close (`green: M<n>` in the log, timed from the
-// log's first start banner), and appends a DONE milestone once the goal was met.
-func addMilestoneTimes(ms []milestone, log string) []milestone {
+// addMilestoneTimes stamps each milestone with the run time to its first close (`green: M<n>` or `green: [M<n>]` in the
+// log, timed from the log's first start banner), and appends a DONE milestone once the goal was met. A milestone the
+// loop closed is done unless one of its checks failed in a run after its last close: CHECKS.md only runs every few
+// greens, so its latest run can predate the close by hours.
+func addMilestoneTimes(ms []milestone, log string, checks []check, latest map[string]checkRun) []milestone {
+	lastClose := map[string]time.Time{}
+	for _, l := range strings.Split(log, "\n") {
+		if m := greenMilestoneRe.FindStringSubmatch(l); m != nil && m[2] != "" {
+			if t, err := time.ParseInLocation("2006-01-02T15:04:05", m[1], time.Local); err == nil {
+				lastClose[m[2]] = t
+			}
+		}
+	}
+	active := false
+	for i := range ms {
+		if t, ok := lastClose[ms[i].ID]; ok && ms[i].State != "done" && !failedSince(ms[i].ID, t, checks, latest) {
+			ms[i].State = "done"
+		}
+		if ms[i].State != "done" && (ms[i].State == "active" || !active) {
+			ms[i].State, active = "active", true
+		}
+	}
 	var start time.Time
 	if m := startedRe.FindStringSubmatch(log); m != nil {
 		start, _ = time.ParseInLocation("2006-01-02 15:04", m[1], time.Local)
@@ -203,6 +222,15 @@ func addMilestoneTimes(ms []milestone, log string) []milestone {
 		ms = append(ms, milestone{ID: "DONE", Title: "goal met", State: "done", At: at})
 	}
 	return ms
+}
+
+func failedSince(id string, t time.Time, checks []check, latest map[string]checkRun) bool {
+	for _, c := range checks {
+		if r, ok := latest[c.Name]; ok && c.Milestone == id && !r.Pass && r.Time > t.Unix() {
+			return true
+		}
+	}
+	return false
 }
 
 func milestoneNum(id string) int { n, _ := strconv.Atoi(strings.TrimPrefix(id, "M")); return n }
@@ -466,7 +494,7 @@ func overviewOf(p project) overview {
 	checks := readChecks(repo)
 	// ponytail: reads the whole log on each overview; cache by size if logs grow past tens of MB
 	fullLog, _ := os.ReadFile(repo + "/openloop.log")
-	o.Milestones = addMilestoneTimes(parseMilestones(string(accB), checks, latestRuns(runs)), string(fullLog))
+	o.Milestones = addMilestoneTimes(parseMilestones(string(accB), checks, latestRuns(runs)), string(fullLog), checks, latestRuns(runs))
 	o.Proof = pickProof(proofRows(repo), o.Milestones, runs)
 	for i := len(lines) - 1; i >= 0 && len(o.LogTail) < 50; i-- {
 		if lines[i] != "" {
