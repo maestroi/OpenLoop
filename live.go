@@ -26,6 +26,7 @@ type liveState struct {
 	Role, Model, Increment string
 	Started, Updated       int64 // unix seconds
 	Steps, Tools, Ctx      int
+	CtxCap                 int // the session's context cap (0 = none): the web service has no project env to know it
 	Calls                  []string
 }
 

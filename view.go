@@ -507,7 +507,7 @@ func nowOf(repo string, timeline []timelineEvent) *nowView {
 	if !ok {
 		return nil
 	}
-	return &nowView{Role: ls.Role, Model: ls.Model, Increment: redactBare(ls.Increment), Started: ls.Started, Steps: ls.Steps, Tools: ls.Tools, Ctx: ls.Ctx, CtxCap: ctxCapNow(), Calls: redactAll(ls.Calls), BuildsOn: buildsOn(timeline)}
+	return &nowView{Role: ls.Role, Model: ls.Model, Increment: redactBare(ls.Increment), Started: ls.Started, Steps: ls.Steps, Tools: ls.Tools, Ctx: ls.Ctx, CtxCap: ls.CtxCap, Calls: redactAll(ls.Calls), BuildsOn: buildsOn(timeline)}
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
@@ -518,14 +518,6 @@ func redactAll(ss []string) []string {
 		out[i] = redactBare(s)
 	}
 	return out
-}
-
-// ctxCapNow is the context cap the loop uses for increments (same default and override as runSession).
-func ctxCapNow() int {
-	if n, err := strconv.Atoi(os.Getenv("OPENLOOP_CTX_CAP")); err == nil {
-		return n
-	}
-	return 90_000
 }
 
 // buildsOn: the newest of handoff / green / fail in the timeline is a handoff, so the running attempt resumed its findings.

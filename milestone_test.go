@@ -250,3 +250,13 @@ func TestQAExercisesFeaturesLikeAUser(t *testing.T) {
 		t.Fatal("qa prompt does not use qaFeatureRule")
 	}
 }
+
+// The web service is another process without the project's env: the cap it shows must come from the loop's live file.
+func TestLiveCarriesSessionCap(t *testing.T) {
+	dir, commit := gitRepo(t)
+	commit(true)
+	writeLive(dir, liveState{Role: "increment", CtxCap: 200_000})
+	if ls, ok := readLive(dir); !ok || ls.CtxCap != 200_000 {
+		t.Fatalf("live cap %+v ok=%v", ls, ok)
+	}
+}

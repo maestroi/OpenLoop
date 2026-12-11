@@ -699,7 +699,7 @@ func runSession(repo, name, model, prompt string, log *logger, extra ...string) 
 	opts = append(opts, func(s *stats) {
 		s.onEvent = func(s *stats) {
 			lastEvt.Store(time.Now().Unix())
-			writeLive(repo, liveState{Role: name, Model: model, Increment: curIncrement, Started: began, Updated: time.Now().Unix(), Steps: s.steps, Tools: s.tools, Ctx: s.lastCtx, Calls: s.calls})
+			writeLive(repo, liveState{Role: name, Model: model, Increment: curIncrement, Started: began, Updated: time.Now().Unix(), Steps: s.steps, Tools: s.tools, Ctx: s.lastCtx, CtxCap: s.ctxCap, Calls: s.calls})
 		}
 	})
 	st := readEvents(out, log, cancel, opts...)
