@@ -174,3 +174,12 @@ func TestMilestoneTimes(t *testing.T) {
 		t.Fatalf("got %q, want %q", strings.Join(got, " "), want)
 	}
 }
+
+func TestWaitingOnlyForTheModel(t *testing.T) {
+	if !waitingRe.MatchString("[2026-12-11T09:46:43] model unavailable; waiting for it (not counted as a dead session)") {
+		t.Fatal("the model-down line must read as waiting")
+	}
+	if waitingRe.MatchString("[2026-12-11T10:54:08] tdd: red on old source as required (warning: build failed, waiting for other jobs to finish...)") {
+		t.Fatal("cargo output quoted in a log line is not waiting")
+	}
+}

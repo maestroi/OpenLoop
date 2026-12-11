@@ -525,9 +525,13 @@ func overviewOf(p project) overview {
 var loopPIDOf = loopPID
 
 // loopState: running | waiting (the model endpoint is down) | done | stopped. lastLine is the newest log line.
+// waitingRe: the loop's own "model unavailable" line, not any line that quotes "waiting for" (cargo prints
+// "waiting for other jobs to finish" and the TDD gate logs it)
+var waitingRe = regexp.MustCompile(`^\[[0-9T:-]{19}\] model unavailable; waiting for`)
+
 func loopState(repo, lastLine string) string {
 	switch {
-	case loopPIDOf(repo) > 0 && strings.Contains(lastLine, "waiting for"):
+	case loopPIDOf(repo) > 0 && waitingRe.MatchString(lastLine):
 		return "waiting"
 	case loopPIDOf(repo) > 0:
 		return "running"
