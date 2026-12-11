@@ -12,15 +12,25 @@ import (
 // A plan item is a milestone a user can see, worked on across sessions until its check passes
 // (docs/superpowers/specs/2026-12-11-milestone-sessions-design.md).
 
-var checkRe = regexp.MustCompile(`\(check:\s*([^()]*(?:\([^()]*\)[^()]*)*)\)`)
-
-// milestoneCheck is the command in the item's last `(check: ...)`, or "" for a fix item or a legacy plan line.
+// milestoneCheck is the command in the item's last `(check: ...)` (parentheses inside may nest), or "" for a fix item or a
+// legacy plan line.
 func milestoneCheck(line string) string {
-	m := checkRe.FindAllStringSubmatch(line, -1)
-	if len(m) == 0 {
+	i := strings.LastIndex(line, "(check:")
+	if i < 0 {
 		return ""
 	}
-	return strings.Trim(strings.TrimSpace(m[len(m)-1][1]), "`")
+	rest, depth := line[i+len("(check:"):], 1
+	for j, r := range rest {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			if depth--; depth == 0 {
+				return strings.Trim(strings.TrimSpace(rest[:j]), "`")
+			}
+		}
+	}
+	return ""
 }
 
 // keepGreen keeps the newest green state a session left: a dirty tree is committed as a wip commit first, then HEAD and up
@@ -143,3 +153,12 @@ func clearMilestoneBase(repo, line string) {
 
 // qaFeatureRule: QA at a milestone close exercises every user-facing feature itself, in its real frontend.
 const qaFeatureRule = " (5) List every user-facing feature GOAL.md and ACCEPTANCE.md name that this milestone delivers or touches (a terminal UI, keys, a CLI flag, a file it writes) and exercise each one the way a user uses it, not only through headless or unit checks: run a terminal UI in a pseudo-terminal (for example `script -qfc '<cmd>' /dev/null` with scripted keys and a timeout, or python3's pty module), capture what it draws and judge it (the right picture, not stripes, garbage or a blank screen), and press the documented keys; run a CLI with its real flags. A feature with no check that runs it is not met: reject, naming the feature and the command that should prove it."
+
+// planMilestoneRe: a plan item that is an ACCEPTANCE milestone (`M5 ...`), as opposed to a small fix/re-verify/ux item.
+var planMilestoneRe = regexp.MustCompile(`^M\d`)
+
+// restorePlan puts PLAN.md back to its state at head (a session may not edit its own item) and commits it.
+func restorePlan(repo, head string) {
+	exec.Command("git", "-C", repo, "checkout", head, "--", "PLAN.md").Run()
+	exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "openloop: restore PLAN.md (a session may not edit its own item)").Run()
+}

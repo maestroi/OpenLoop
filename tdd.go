@@ -101,3 +101,12 @@ func tddNote() string {
 	}
 	return "\n\nTDD is enforced: when the increment changes source code, FIRST add a test in its own file (Rust: tests/<name>.rs using the crate's public API; Go: *_test.go; Python: test_*.py) that asserts the new behaviour, run it and see it FAIL, then make the change and see it pass. The loop re-runs your new tests against the old code and rejects the increment if they pass there. Inline #[cfg(test)] modules do not count. Prefer expected values taken from a real reference (a test ROM's output, a documented value), not from your own reasoning."
 }
+
+// tddUnlessProven skips the red-test gate when the item's own check failed before the session and passes now.
+func tddUnlessProven(proven func() bool, repo, head, line string, log *logger) string {
+	if os.Getenv("OPENLOOP_TDD") == "on" && proven() {
+		log.log("tdd: skipped, the item's check failed before and passes now")
+		return ""
+	}
+	return tdd(repo, head, line, log)
+}

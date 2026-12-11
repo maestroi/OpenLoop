@@ -260,3 +260,45 @@ func TestLiveCarriesSessionCap(t *testing.T) {
 		t.Fatalf("live cap %+v ok=%v", ls, ok)
 	}
 }
+
+func TestMilestoneCheckNestedParens(t *testing.T) {
+	line := "M4 TUI (check: `sh -c 'test $(echo \"(1)\" | wc -c) -gt 0 && ./verify.sh'`)"
+	if got, want := milestoneCheck(line), "sh -c 'test $(echo \"(1)\" | wc -c) -gt 0 && ./verify.sh'"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := milestoneCheck("M1 unterminated (check: ./a"); got != "" {
+		t.Errorf("unterminated check gave %q", got)
+	}
+}
+
+func TestPlanMilestoneRe(t *testing.T) {
+	for l, want := range map[string]bool{"M5 Br8kout plays": true, "fix: M5 keys": false, "re-verify: M4": false, "[ux] M5": false} {
+		if planMilestoneRe.MatchString(l) != want {
+			t.Errorf("%q: want %v", l, want)
+		}
+	}
+}
+
+func TestRestorePlanKeepsOtherWork(t *testing.T) {
+	repo, commit := gitRepo(t)
+	os.WriteFile(filepath.Join(repo, "PLAN.md"), []byte("- [ ] a (check: true)\n"), 0644)
+	exec.Command("git", "-C", repo, "add", "-A").Run()
+	head := commit(true)
+	os.WriteFile(filepath.Join(repo, "PLAN.md"), []byte("- [x] a (check: true)\n"), 0644) // the session closes its own item
+	commit(true)
+	restorePlan(repo, head)
+	if got, _ := os.ReadFile(filepath.Join(repo, "PLAN.md")); !strings.HasPrefix(string(got), "- [ ] a") {
+		t.Fatalf("PLAN.md not restored: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "verify.sh")); err != nil || gitHead(repo) == head {
+		t.Fatal("restore must keep the session's other work and add a commit")
+	}
+}
+
+func TestTddUnlessProven(t *testing.T) {
+	t.Setenv("OPENLOOP_TDD", "on")
+	log := &logger{}
+	if got := tddUnlessProven(func() bool { return true }, t.TempDir(), "HEAD", "x", log); got != "" {
+		t.Fatalf("a proving check must skip the gate, got %q", got)
+	}
+}

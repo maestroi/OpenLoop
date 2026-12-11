@@ -89,6 +89,7 @@ func main() {
 	}
 	var refSeen time.Time // REFERENCES.md mtime at the last fetch
 	attempts := map[string]int{}
+	reopened := map[string]bool{} // QA found the item unmet although its check passes: a passing check no longer closes it
 	continues := map[string]int{} // sessions on one item that kept progress without meeting it (capped by maxContinues)
 	split := map[string]bool{}
 	hinted := map[string]bool{}
@@ -169,6 +170,39 @@ func main() {
 		if milestoneBase(repo, line, "") == "" {
 			setMilestoneBase(repo, line, headBefore) // under .git: survives restarts, so QA sees the whole milestone
 		}
+		baseOK := false // the check passes before the session starts: the item is already met, no session needed
+		if check != "" {
+			baseOK, _ = runCheckOut(repo, check)
+		}
+		finish := func() (reopenedNow bool) { // QA once per milestone, on its whole diff; a fail reopens it, nothing is reset
+			if why := qa(repo, milestoneBase(repo, line, headBefore), line, log); why != "" {
+				continues[line]++ // a reopen counts toward the cap too
+				reopened[line] = true
+				log.log("QA reopened: %s", line)
+				appendNote(repo, fmt.Sprintf("- [qa] reopened %q: %s", firstLines(line, 1), firstLines(why, 3)))
+				lastFail = "\n\nQA checked this item and it is not met yet (your commits are kept; fix what QA found):\n" + tail(why, 1500)
+				return true
+			}
+			log.log("green: %s", line)
+			lastFail, idle, blockStreak = "", 0, 0
+			if planMilestoneRe.MatchString(line) {
+				greens = triageEvery // the lead judges the checks once per closed milestone (not after every small fix)
+			} else {
+				greens++
+			}
+			checkGreens++
+			clearMilestoneBase(repo, line)
+			delete(continues, line)
+			delete(reopened, line)
+			markDone(planPath, itemIndex(planPath, line)) // the session may have added lines above it
+			gitCommit(repo, "openloop: "+line)            // no-op if the session already committed everything
+			return false
+		}
+		if baseOK && !reopened[line] {
+			log.log("check already passes, no session: %s", firstLines(line, 1))
+			finish()
+			continue
+		}
 		reason, tooBig, findings := "", false, ""
 		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
 			if (time.Since(start) < quickFail && !selfAbort(lastSessionErr)) || strings.HasPrefix(lastSessionErr, "provider.") { // opencode/model down: not this increment's fault
@@ -187,17 +221,29 @@ func main() {
 		kept := keepGreen(repo, headBefore, line, keepBack) // committed green progress survives a red ending
 		if kept != headBefore {
 			why := ""
-			if itemIndex(planPath, line) < 0 { // its check is part of the line: a session must not rewrite or close its own item
-				why = "the session rewrote or marked its own PLAN.md item; leave that line unchanged, the loop marks it done"
-			} else if contains(changedFiles(repo, headBefore), "verify.sh") {
+			if itemIndex(planPath, line) < 0 { // its check is part of the line: put it back rather than lose the session's green work
+				restorePlan(repo, headBefore)
+				kept = gitHead(repo)
+			}
+			checkProved, checkRan := false, false
+			provenByCheck := func() bool { // the item's check failed before the session and passes now: stronger proof than a red test
+				if !checkRan {
+					checkRan = true
+					if check != "" && !baseOK {
+						checkProved, _ = runCheckOut(repo, check)
+					}
+				}
+				return checkProved
+			}
+			if contains(changedFiles(repo, headBefore), "verify.sh") {
 				why = "session modified verify.sh, which is not allowed"
 			} else if w := roleGuard(role, changedFiles(repo, headBefore)); w != "" {
 				why = w
 			} else if w := review(repo, headBefore, line, log); w != "" {
 				why = "reviewer rejected the change: " + w
-			} else if w := tdd(repo, headBefore, line, log); w != "" {
+			} else if w := tddUnlessProven(provenByCheck, repo, headBefore, line, log); w != "" {
 				why = w
-			} else if role == "" && !hasCodeChange(changedFiles(repo, headBefore)) {
+			} else if role == "" && !hasCodeChange(changedFiles(repo, headBefore)) && !provenByCheck() {
 				why = "the session kept only notes or plan edits, no code or test change" // progress must be real, or a milestone continues forever
 			}
 			if why != "" {
@@ -209,10 +255,13 @@ func main() {
 		}
 		var checkErr error
 		checkOut := ""
-		if check != "" && claim != "" { // also when nothing changed: the item may already be met
+		claimed := claim != ""
+		if check != "" && (claimed || kept != headBefore) { // also when nothing changed: the item may already be met; a passing check needs no claim
 			ok, out := runCheckOut(repo, check)
 			if checkOut = out; !ok {
 				checkErr = fmt.Errorf("check failed")
+			} else if !claimed {
+				claim = "check passed (run by the loop)"
 			}
 		}
 		bad = 0
@@ -282,25 +331,11 @@ func main() {
 			log.log("progress: %s", line)
 			appendNote(repo, fmt.Sprintf("- [continue] %q: %s", firstLines(line, 1), firstLines(said, 6)))
 			lastFail = "\n\nThe previous session on this item kept its green commits (see git log); continue from there, do not redo it. It reported:\n" + said
-			if claim != "" && checkErr != nil {
+			if claimed && checkErr != nil {
 				lastFail += "\nIt claimed the item is met, but the loop's own run of `" + check + "` failed:\n" + tail(checkOut, 800)
 			}
 		case closeItem:
-			if why := qa(repo, milestoneBase(repo, line, headBefore), line, log); why != "" { // QA once per milestone, on its whole diff; a fail reopens it, nothing is reset
-				continues[line]++ // a reopen counts toward the cap too
-				log.log("QA reopened: %s", line)
-				appendNote(repo, fmt.Sprintf("- [qa] reopened %q: %s", firstLines(line, 1), firstLines(why, 3)))
-				lastFail = "\n\nQA checked this item and it is not met yet (your commits are kept; fix what QA found):\n" + tail(why, 1500)
-				break
-			}
-			log.log("green: %s", line)
-			lastFail, idle, blockStreak = "", 0, 0
-			greens = triageEvery // the lead judges the checks once per closed milestone
-			checkGreens++
-			clearMilestoneBase(repo, line)
-			delete(continues, line)
-			markDone(planPath, itemIndex(planPath, line)) // the session may have added lines above it
-			gitCommit(repo, "openloop: "+line)            // no-op if the session already committed everything
+			finish()
 		}
 	}
 }
@@ -368,6 +403,11 @@ func oneShot(repo string, log *logger, name, commitMsg, prompt string) bool {
 		gitReset(repo, h)
 		log.log("%s session failed", name)
 		return false
+	}
+	if name == "split" || name == "refine" { // new items restating one already queued would just fail the same way
+		if n := dedupePlan(repo + "/PLAN.md"); n > 0 {
+			log.log("%s: dropped %d near-duplicate plan items", name, n)
+		}
 	}
 	gitCommit(repo, commitMsg)
 	return true
