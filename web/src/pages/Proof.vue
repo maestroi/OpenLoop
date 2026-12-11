@@ -9,10 +9,12 @@ import ProofList from '../components/ProofList.vue'
 
 const route = useRoute()
 const name = computed(() => String(route.params.name))
-const rows = ref<ProofRow[]>([])
+const all = ref<ProofRow[]>([])
+const only = computed(() => String(route.query.m ?? '')) // ?m=M2: just that milestone's checks (from a header chip)
+const rows = computed(() => (only.value ? all.value.filter((r) => r.milestone === only.value) : all.value))
 const error = ref('')
 const load = async () => {
-  try { rows.value = await getJSON<ProofRow[]>(projectPath(name.value, '/proof')); error.value = '' } catch (e: any) { error.value = String(e.message ?? e) }
+  try { all.value = await getJSON<ProofRow[]>(projectPath(name.value, '/proof')); error.value = '' } catch (e: any) { error.value = String(e.message ?? e) }
 }
 const { state } = useProject(name.value) // its proof events tell us when to re-read the list
 load()
@@ -23,6 +25,7 @@ watch(() => JSON.stringify(state.value?.proof), load)
   <TopBar :name="name" />
   <main>
     <p v-if="error" class="err">{{ error }}</p>
+    <p v-if="only" class="dim">checks for {{ only }} · <router-link :to="`/p/${encodeURIComponent(name)}/proof`">all checks</router-link></p>
     <ProofList :name="name" :rows="rows" />
   </main>
 </template>

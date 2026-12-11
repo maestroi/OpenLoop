@@ -21,6 +21,7 @@ describe('HeaderStrip', () => {
     const timed = mount(HeaderStrip, { props: { o } }).findAll('.chip')
     expect(timed.map((c) => c.find('.at').text())).toEqual(['27m', '3h27m'])
     expect(timed[0].attributes('title')).toContain('27m into the run')
+    expect(timed[0].attributes('to')).toBe(`/p/${encodeURIComponent(o.name)}/proof?m=M1`)
   })
 })
 
