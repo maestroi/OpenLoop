@@ -205,7 +205,7 @@ func TestRefetchOnlyWhenReferencesChange(t *testing.T) {
 
 func TestReadChecksMilestoneTag(t *testing.T) {
 	d := t.TempDir()
-	os.WriteFile(d+"/CHECKS.md", []byte("- **flags** (M4): `cmd1`\n- **logo**: `cmd2`\n- flags-old | cmd3\n"), 0644)
+	os.WriteFile(d+"/CHECKS.md", []byte("- **flags** (M4): `cmd1`\n- **logo**: `cmd2`\n- flags-old | cmd3\n- run 22: m8 fails on\n  `grep -c '^version' ... | grep -q 3` is unsatisfiable\n"), 0644)
 	got := readChecks(d)
 	want := []check{{"flags", "cmd1", "M4"}, {"logo", "cmd2", ""}, {"flags-old", "cmd3", ""}}
 	if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {

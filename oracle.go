@@ -418,14 +418,17 @@ func readFirst(repo string, names ...string) string {
 // readChecks parses CHECKS.md: `- **name**: `command“ bullets (or the older `name | command` lines). Headings and prose are ignored.
 func readChecks(repo string) []check {
 	var out []check
-	for _, l := range strings.Split(readFirst(repo, "CHECKS.md", "CHECKS.txt"), "\n") {
-		l = bulletRe.ReplaceAllString(strings.TrimSpace(l), "")
+	_, err := os.Stat(repo + "/CHECKS.md")
+	md := err == nil
+	for _, raw := range strings.Split(readFirst(repo, "CHECKS.md", "CHECKS.txt"), "\n") {
+		l := bulletRe.ReplaceAllString(strings.TrimSpace(raw), "")
 		if l == "" || strings.HasPrefix(l, "#") {
 			continue
 		}
 		if m := mdCheckRe.FindStringSubmatch(l); m != nil {
 			out = append(out, check{strings.TrimSpace(m[1]), strings.TrimSpace(m[3]), m[2]})
-		} else if name, cmd, ok := strings.Cut(l, "|"); ok && strings.TrimSpace(name) != "" && strings.TrimSpace(cmd) != "" {
+		} else if name, cmd, ok := strings.Cut(l, "|"); ok && (!md || bulletRe.MatchString(raw)) && // in CHECKS.md only a top-level bullet: wrapped prose quoting `a | b` is not a check
+			strings.TrimSpace(name) != "" && strings.TrimSpace(cmd) != "" {
 			out = append(out, check{strings.Trim(strings.TrimSpace(name), "*`"), strings.Trim(strings.TrimSpace(cmd), "`"), ""})
 		}
 	}
