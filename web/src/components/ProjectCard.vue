@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { milestoneShare } from '../format'
 import { computed, ref } from 'vue'
 import { post, postRaw, projectPath } from '../api'
 import { copyText } from '../clipboard'
@@ -7,6 +8,7 @@ import RungSelect from './RungSelect.vue'
 
 export interface ProjectRow {
   name: string; state: string; done: number; open: number; blocked: number; now: string
+  milestones?: { id: string; state: string }[]
   provider?: string; ladder?: string; remote?: string; keysUrl?: string; pubKey?: string; assets?: string[]
 }
 const props = defineProps<{ p: ProjectRow; models: string[] }>()
@@ -14,6 +16,7 @@ const emit = defineEmits<{ changed: []; message: [text: string, bad: boolean] }>
 const { isAdmin } = useWhoami()
 const total = computed(() => props.p.done + props.p.open + props.p.blocked)
 const pct = (n: number) => (total.value ? (100 * n) / total.value : 0)
+const ms = computed(() => milestoneShare(props.p.milestones))
 const rungs = ref([...(props.p.ladder ?? '').split(',').map((s) => s.trim()), '', '', ''].slice(0, 3))
 const file = ref<HTMLInputElement | null>(null)
 
@@ -41,8 +44,8 @@ async function upload() {
         <button v-else class="btn" @click="act('start')">start</button>
       </span>
     </div>
-    <div class="bar"><i class="done" :style="{ width: pct(p.done) + '%' }"></i><i class="blocked" :style="{ width: pct(p.blocked) + '%' }"></i></div>
-    <p class="dim">{{ p.done }} done · {{ p.open }} open · {{ p.blocked }} blocked</p>
+    <div class="bar"><i v-if="ms" class="done" :style="{ width: (100 * ms.done) / ms.total + '%' }"></i><template v-else><i class="done" :style="{ width: pct(p.done) + '%' }"></i><i class="blocked" :style="{ width: pct(p.blocked) + '%' }"></i></template></div>
+    <p class="dim"><template v-if="ms">{{ ms.done }}/{{ ms.total }} milestones · </template>{{ p.done }} done · {{ p.open }} open · {{ p.blocked }} blocked</p>
     <p class="nowline">{{ p.now }}</p>
     <div v-if="isAdmin() && p.pubKey" class="guide">
       <b>Next: give this project write access to {{ p.remote }}</b>

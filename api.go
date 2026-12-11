@@ -85,12 +85,13 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			return
 		}
 		type row struct {
-			Name    string `json:"name"`
-			State   string `json:"state"`
-			Done    int    `json:"done"`
-			Open    int    `json:"open"`
-			Blocked int    `json:"blocked"`
-			Now     string `json:"now"`
+			Name       string      `json:"name"`
+			State      string      `json:"state"`
+			Done       int         `json:"done"`
+			Open       int         `json:"open"`
+			Blocked    int         `json:"blocked"`
+			Now        string      `json:"now"`
+			Milestones []milestone `json:"milestones,omitempty"`
 			// what the project controls need; admins only (a public key and the model ladder are not for viewers)
 			Provider string   `json:"provider,omitempty"`
 			Ladder   string   `json:"ladder,omitempty"`
@@ -112,7 +113,7 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			if s := ctlState(p.Name); s != "" {
 				o.State = s
 			}
-			rw := row{Name: p.Name, State: o.State, Done: o.Done, Open: o.Open, Blocked: o.Blocked}
+			rw := row{Name: p.Name, State: o.State, Done: o.Done, Open: o.Open, Blocked: o.Blocked, Milestones: o.Milestones}
 			if o.Now != nil {
 				rw.Now = o.Now.Role + ": " + o.Now.Increment
 			}

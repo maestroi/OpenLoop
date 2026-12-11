@@ -24,3 +24,10 @@ export function ago(ts: string, nowMs: number): string {
   if (Number.isNaN(s)) return ''
   return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`
 }
+
+// Progress bar share: closed milestones out of all of them (the DONE chip is not a milestone). PLAN.md items are a poor
+// measure: the loop keeps adding fix items, so their share stalls while milestones close. Null without milestones.
+export function milestoneShare(ms: { id: string; state: string }[] | null | undefined): { done: number; total: number } | null {
+  const real = (ms ?? []).filter((m) => m.id !== 'DONE')
+  return real.length ? { done: real.filter((m) => m.state === 'done').length, total: real.length } : null
+}

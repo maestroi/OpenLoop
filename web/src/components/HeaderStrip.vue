@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { milestoneShare } from '../format'
 import { computed } from 'vue'
 import type { Overview } from '../types'
 
 const props = defineProps<{ o: Overview }>()
 const total = computed(() => props.o.done + props.o.open + props.o.blocked)
 const pct = (n: number) => (total.value ? (100 * n) / total.value : 0)
+const ms = computed(() => milestoneShare(props.o.milestones))
 </script>
 
 <template>
@@ -18,9 +20,9 @@ const pct = (n: number) => (total.value ? (100 * n) / total.value : 0)
     </div>
     <div class="progress">
       <div class="bar">
-        <i class="done" :style="{ width: pct(o.done) + '%' }"></i><i class="blocked" :style="{ width: pct(o.blocked) + '%' }"></i>
+        <i v-if="ms" class="done" :style="{ width: (100 * ms.done) / ms.total + '%' }"></i><template v-else><i class="done" :style="{ width: pct(o.done) + '%' }"></i><i class="blocked" :style="{ width: pct(o.blocked) + '%' }"></i></template>
       </div>
-      <span class="counts">{{ o.done }} done · {{ o.open }} open · {{ o.blocked }} blocked</span>
+      <span class="counts"><template v-if="ms">{{ ms.done }}/{{ ms.total }} milestones · </template>{{ o.done }} done · {{ o.open }} open · {{ o.blocked }} blocked</span>
     </div>
     <div v-if="o.milestones && o.milestones.length" class="chips">
       <router-link v-for="m in o.milestones" :key="m.id" class="chip" :class="m.state" :to="`/p/${encodeURIComponent(o.name)}/proof${m.id === 'DONE' ? '' : '?m=' + m.id}`" :title="(m.at ? `${m.title} (closed ${m.at} into the run)` : m.title) + ' — click for its proof'">{{ m.id }}<small v-if="m.at" class="at">{{ m.at }}</small></router-link>
