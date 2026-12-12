@@ -669,13 +669,13 @@ var lastSessionErr string
 var lastSessionID, lastSessionText string
 var lastSessionCtx int // the most recent session's final context size
 
-// incrementCap is the context at which the loop ends an increment session: OPENLOOP_CTX_CAP (0 = no cap), default 90k for a
-// 128k server. Set it from the server's window: the abort lands a step late (up to ~20k more) and the handoff resumes there.
+// incrementCap is the context at which the loop ends an increment session: OPENLOOP_CTX_CAP, default 0 = no cap (opencode
+// compacts). A cap must leave room under the server's window: the abort lands a step late (up to ~20k more).
 func incrementCap() int {
 	if n, err := strconv.Atoi(os.Getenv("OPENLOOP_CTX_CAP")); err == nil {
 		return n
 	}
-	return 90_000
+	return 0 // milestone sessions run until their check passes; opencode compacts (maxCompactions ends a runaway)
 }
 
 // handoffMax: above this the resumed session has too little of the window left for its reasoning and answer.
