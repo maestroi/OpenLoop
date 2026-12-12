@@ -901,8 +901,9 @@ func pushRemote() string {
 
 var pushWarned bool
 
-// gitPush is best-effort backup of the openloop branch: no remote or a failure only warns once.
-// Never force; only ever pushes an openloop/ branch.
+// gitPush is best-effort backup of the openloop branch: no remote or a failure warns once per failing streak.
+// Only ever pushes an openloop/ branch. The loop rewrites its own branch (keepGreen drops a pushed wip), so it pushes
+// with a lease: it overwrites only what this clone pushed last (the remote-tracking ref), never a commit someone else pushed.
 func gitPush(repo string) {
 	cur, _ := exec.Command("git", "-C", repo, "symbolic-ref", "--short", "HEAD").Output()
 	branch := strings.TrimSpace(string(cur))
@@ -913,9 +914,12 @@ func gitPush(repo string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", repo, "push", "-u", remote, branch)
+	cmd := exec.CommandContext(ctx, "git", "-C", repo, "push", "--force-with-lease", "-u", remote, branch)
 	killGroup(cmd) // the ssh child (GIT_SSH_COMMAND runs via sh) outlived a git-only kill and held the pipe: a loop hung 1h50m
-	if out, err := cmd.CombinedOutput(); err != nil && !pushWarned {
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		pushWarned = false
+	} else if !pushWarned {
 		pushWarned = true
 		fmt.Fprintf(os.Stderr, "WARN push to %s failed (further failures silent): %s\n", remote, firstLines(string(out), 2))
 	}

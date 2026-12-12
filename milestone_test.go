@@ -364,3 +364,40 @@ func TestKeepOnlyAllowedKeepsNotes(t *testing.T) {
 		t.Fatalf("the tester's own commit must leave history and NOTES.md be committed: %q", out)
 	}
 }
+
+// A wip commit the loop pushed and keepGreen then dropped must not block every later push (qwen8080: 159 commits
+// unpushed); a commit someone else pushed to the branch must never be overwritten.
+func TestPushRecoversFromOwnRewrite(t *testing.T) {
+	dir, commit := gitRepo(t)
+	remote := t.TempDir()
+	exec.Command("git", "init", "-q", "--bare", remote).Run()
+	exec.Command("git", "-C", dir, "checkout", "-qb", "openloop/t").Run()
+	exec.Command("git", "-C", dir, "remote", "add", "origin", remote).Run()
+	t.Setenv("OPENLOOP_REMOTE", "")
+	remoteHead := func() string {
+		out, _ := exec.Command("git", "-C", remote, "rev-parse", "openloop/t").Output()
+		return strings.TrimSpace(string(out))
+	}
+	base := commit(true)
+	commit(false) // the wip
+	gitPush(dir)
+	exec.Command("git", "-C", dir, "reset", "-q", "--hard", base).Run() // keepGreen drops it
+	green := commit(true)
+	gitPush(dir)
+	if remoteHead() != green {
+		t.Fatalf("remote at %s, want the rewritten head %s", remoteHead(), green)
+	}
+
+	other := t.TempDir() // someone else pushes to the branch
+	exec.Command("git", "clone", "-q", "-b", "openloop/t", remote, other).Run()
+	os.WriteFile(filepath.Join(other, "theirs"), []byte("x"), 0644)
+	exec.Command("git", "-C", other, "add", "-A").Run()
+	exec.Command("git", "-C", other, "-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qm", "theirs").Run()
+	exec.Command("git", "-C", other, "push", "-q", "origin", "openloop/t").Run()
+	theirs := remoteHead()
+	commit(true)
+	gitPush(dir)
+	if remoteHead() != theirs {
+		t.Fatal("a commit someone else pushed was overwritten")
+	}
+}
