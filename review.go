@@ -215,7 +215,8 @@ func finish(repo string, log *logger) {
 		out, err := c.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
-	if n, err := gh("pr", "list", "--head", branch, "--json", "number", "--jq", "length"); err != nil || n != "0" {
+	n, err := gh("pr", "list", "--head", branch, "--json", "number", "--jq", "length")
+	if err != nil {
 		return
 	}
 	var done, blocked []string
@@ -230,9 +231,19 @@ func finish(repo string, log *logger) {
 			blocked = append(blocked, l)
 		}
 	}
-	body := "Opened by openloop at the end of a run. Review before merging; nothing was merged automatically.\n\n## Commits\n" + strings.Join(done, "\n")
+	body := "Written by openloop at the end of a run. Review before merging; nothing was merged automatically.\n\n## Commits\n" + strings.Join(done, "\n")
 	if len(blocked) > 0 {
 		body += "\n\n## Blocked increments\n" + strings.Join(blocked, "\n")
+	}
+	if n != "0" { // a PR someone opened by hand (qwen8080 #1): fill in its description only if it has none
+		if cur, err := gh("pr", "view", branch, "--json", "body", "--jq", ".body"); err == nil && cur == "" {
+			if out, err := gh("pr", "edit", branch, "--body", redact(body)); err != nil {
+				log.log("could not describe PR: %s", firstLines(out, 2))
+			} else {
+				log.log("described the open PR for %s", branch)
+			}
+		}
+		return
 	}
 	url, err := gh("pr", "create", "--draft", "--base", base, "--head", branch, "--title", "openloop: "+branch, "--body", redact(body))
 	if err != nil {
