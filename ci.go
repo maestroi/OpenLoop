@@ -202,12 +202,49 @@ func runCI(args []string) {
 		os.Exit(0)
 	}
 	fmt.Println("ci: " + v)
+	if l := failedLog(repo, v); l != "" {
+		os.WriteFile(ciLogPath(repo), []byte(l), 0644)
+		fmt.Println("failed steps, last lines:\n" + tail(l, 2500))
+	}
 	os.Exit(1)
 }
 
+var (
+	runIDRe  = regexp.MustCompile(`/actions/runs/(\d+)`)
+	ansiRe   = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]|\^\[\[[0-9;]*[A-Za-z]`)
+	ghLogPre = regexp.MustCompile(`^[^\t]*\t[^\t]*\t\d{4}-\d\d-\d\dT[0-9:.]+Z ?`)
+)
+
+// failedLog is the last 80 lines of the failed steps of the first failed run named in verdict, via `gh` (logs need a
+// token; "" without gh or a login). Our own push runs only (ciState filters), so the lines come from this repo's code.
+func failedLog(repo, verdict string) string {
+	m := runIDRe.FindStringSubmatch(verdict)
+	slug := ghSlug(repo)
+	if m == nil || slug == "" {
+		return ""
+	}
+	if _, err := exec.LookPath("gh"); err != nil {
+		return ""
+	}
+	out, err := exec.Command("gh", "run", "view", m[1], "-R", slug, "--log-failed").Output()
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) > 80 {
+		lines = lines[len(lines)-80:]
+	}
+	for i, l := range lines {
+		lines[i] = ansiRe.ReplaceAllString(ghLogPre.ReplaceAllString(l, ""), "")
+	}
+	return redact(strings.Join(lines, "\n"))
+}
+
+func ciLogPath(repo string) string { return repo + "/.git/openloop-ci-failed.log" }
+
 // ciItem is the plan item for a red CI.
 func ciItem(why string) string {
-	return fmt.Sprintf("- [ ] regression [ci]: GitHub CI fails on the pushed branch: %s. Read the workflow file, then reproduce the failing step locally the way the runner runs it (a fresh clone in a temp dir, no terminal: stdin from /dev/null, `setsid`, no TERM; only the tools the workflow installs) and fix the cause in the code or tests; never weaken or skip the check in the workflow. (check: `%s ci`)", redact(why), selfExe())
+	return fmt.Sprintf("- [ ] regression [ci]: GitHub CI fails on the pushed branch: %s. The failed steps' log is in .git/openloop-ci-failed.log (if present): read it first. Read the workflow file, then reproduce the failing step locally the way the runner runs it (a fresh clone in a temp dir, no terminal: stdin from /dev/null, `setsid`, no TERM; only the tools the workflow installs) and fix the cause in the code or tests; never weaken or skip the check in the workflow. (check: `%s ci`)", redact(why), selfExe())
 }
 
 // queueCI queues ciItem when CI is red: wait=true pushes and waits for HEAD's verdict (the DONE gate); wait=false
@@ -223,6 +260,7 @@ func queueCI(repo, planPath string, wait bool, log *logger) bool {
 		return false
 	}
 	log.log("CI is red: %s", tail(v, 300))
+	os.WriteFile(ciLogPath(repo), []byte(failedLog(repo, v)), 0644)
 	if !queueRegression(planPath, "ci", ciItem(v)) {
 		return false
 	}

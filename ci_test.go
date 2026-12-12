@@ -39,3 +39,10 @@ func TestCIUntrustedNames(t *testing.T) {
 		t.Error("fork run kept")
 	}
 }
+
+func TestGhLogLine(t *testing.T) {
+	l := "fmt, clippy, build, test\tRun ./verify.sh\t2026-12-12T23:22:02.8994479Z \x1b[1mtest x ... FAILED\x1b[0m ^[[1m^[[92mRunning^[[0m"
+	if got := ansiRe.ReplaceAllString(ghLogPre.ReplaceAllString(l, ""), ""); got != "test x ... FAILED Running" {
+		t.Errorf("%q", got)
+	}
+}
