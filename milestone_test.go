@@ -338,14 +338,16 @@ func TestUXItemHasNoCheck(t *testing.T) {
 }
 
 // qwen8080 [ux]: the tester saved its report as ux/reports/cpu-tests.md and the whole play-test was thrown away twice.
-func TestDropOutsideKeepsNotes(t *testing.T) {
+func TestKeepOnlyAllowedKeepsNotes(t *testing.T) {
 	dir, commit := gitRepo(t)
 	head := commit(true)
 	os.WriteFile(filepath.Join(dir, "NOTES.md"), []byte("- [ux] played"), 0644)
 	os.MkdirAll(filepath.Join(dir, "ux"), 0755)
 	os.WriteFile(filepath.Join(dir, "ux", "report.md"), []byte("r"), 0644)
 	os.WriteFile(filepath.Join(dir, "verify.sh"), []byte("exit 1\n"), 0644) // a tracked file it must not change
-	dropped := dropOutside(dir, head, uxMayWrite)
+	exec.Command("git", "-C", dir, "add", "-A").Run()
+	exec.Command("git", "-C", dir, "commit", "-qm", "tester commit").Run()
+	dropped := keepOnlyAllowed(dir, head, uxMayWrite)
 	if len(dropped) != 2 {
 		t.Fatalf("dropped %v, want ux/report.md and verify.sh", dropped)
 	}
@@ -357,5 +359,8 @@ func TestDropOutsideKeepsNotes(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "NOTES.md")); string(b) != "- [ux] played" {
 		t.Fatal("NOTES.md lost")
+	}
+	if out, _ := exec.Command("git", "-C", dir, "log", "--format=%s", head+"..HEAD").Output(); strings.Contains(string(out), "tester commit") || gitDirty(dir) {
+		t.Fatalf("the tester's own commit must leave history and NOTES.md be committed: %q", out)
 	}
 }

@@ -256,9 +256,8 @@ func main() {
 				return checkProved
 			}
 			if role == "ux" {
-				if d := dropOutside(repo, headBefore, uxMayWrite); len(d) > 0 {
+				if d := keepOnlyAllowed(repo, headBefore, uxMayWrite); len(d) > 0 {
 					log.log("ux: dropped the tester's writes outside NOTES.md/PLAN.md: %s", strings.Join(d, ", "))
-					gitCommit(repo, "openloop: drop tester writes outside NOTES.md/PLAN.md")
 					kept = gitHead(repo)
 				}
 			}

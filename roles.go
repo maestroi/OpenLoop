@@ -46,19 +46,33 @@ func roleGuard(role string, files []string) string {
 
 func uxMayWrite(f string) bool { return f == "NOTES.md" || f == "PLAN.md" }
 
-// dropOutside puts every file the session changed since head that keep refuses back as it was at head (a new file is
-// removed) and returns those files. A tester's report saved outside NOTES.md must not throw away the play-test itself.
-func dropOutside(repo, head string, keep func(string) bool) []string {
+// keepOnlyAllowed rebuilds the repo from head with only the files keep allows taken from the session's tree, committed
+// without a push (the normal success path pushes after the reviewer), and returns the files it dropped. The session's own
+// commits leave history, so nothing outside its remit can be pushed. A tester's report saved outside NOTES.md must not
+// throw away the play-test itself (qwen8080: ux/reports/cpu-tests.md).
+func keepOnlyAllowed(repo, head string, keep func(string) bool) []string {
 	var dropped []string
+	saved := map[string][]byte{}
 	for _, f := range changedFiles(repo, head) {
-		if f == "" || keep(f) {
+		if f == "" {
 			continue
 		}
-		if exec.Command("git", "-C", repo, "checkout", head, "--", f).Run() != nil { // not at head: the session made it
-			exec.Command("git", "-C", repo, "rm", "-rqf", "--cached", "--ignore-unmatch", "--", f).Run()
-			os.Remove(filepath.Join(repo, f))
+		if !keep(f) {
+			dropped = append(dropped, f)
+		} else if b, err := os.ReadFile(filepath.Join(repo, f)); err == nil {
+			saved[f] = b
 		}
-		dropped = append(dropped, f)
+	}
+	if len(dropped) == 0 {
+		return nil
+	}
+	gitReset(repo, head)
+	for f, b := range saved {
+		os.WriteFile(filepath.Join(repo, f), b, 0644)
+		exec.Command("git", "-C", repo, "add", "--", f).Run()
+	}
+	if len(saved) > 0 {
+		exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "openloop: tester notes (writes outside NOTES.md/PLAN.md dropped)").Run()
 	}
 	return dropped
 }
