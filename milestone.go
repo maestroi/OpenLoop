@@ -26,7 +26,12 @@ func milestoneCheck(line string) string {
 			depth++
 		case ')':
 			if depth--; depth == 0 {
-				return strings.Trim(strings.TrimSpace(rest[:j]), "`")
+				body := strings.TrimSpace(rest[:j])
+				// a backquoted command followed by prose ("`cmd` prints OK") is the command alone
+				if cmd, after, ok := strings.Cut(strings.TrimPrefix(body, "`"), "`"); strings.HasPrefix(body, "`") && ok && strings.TrimSpace(after) != "" {
+					return cmd
+				}
+				return strings.Trim(body, "`")
 			}
 		}
 	}

@@ -15,6 +15,9 @@ func TestMilestoneCheck(t *testing.T) {
 		"M5 Br8kout plays (check: `sh scripts/evidence.sh`)":     "sh scripts/evidence.sh",
 		"M3 IBM (check: a) then (check: ./verify.sh && echo ok)": "./verify.sh && echo ok",
 		"fix: corax 8XY6 sets VF":                                "",
+		// qwen8080 M1: prose after the backquoted command made the run a shell syntax error
+		"M1 ws (check: `./verify.sh && echo $?` prints \"verify: OK\" then 0)": "./verify.sh && echo $?",
+		"M4 corax (check: `./checks/m4.sh` — compare with refs/corax.png)":     "./checks/m4.sh",
 	} {
 		if got := milestoneCheck(line); got != want {
 			t.Errorf("milestoneCheck(%q) = %q, want %q", line, got, want)
