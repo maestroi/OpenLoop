@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 2 ]]; then
+  echo "usage: $0 REPO COMMIT" >&2
+  exit 2
+fi
+
+trial_dir="$(cd "$(dirname "$0")" && pwd)"
+commit="$(git -C "$1" rev-parse --verify "$2^{commit}")"
+run_dir="$(mktemp -d)"
+snapshot="$run_dir/candidate"
+cleanup() {
+  if [[ -s "$run_dir/container-id" ]]; then
+    docker rm -f "$(cat "$run_dir/container-id")" >/dev/null 2>&1 || true
+  fi
+  rm -rf -- "$run_dir"
+}
+trap cleanup EXIT
+mkdir -m 755 "$snapshot"
+git -C "$1" archive "$commit" | tar -xf - -C "$snapshot"
+printf 'Candidate %s\n' "$commit"
+sha256sum "$trial_dir/acceptance.py"
+timeout --kill-after=5 120 docker run --cidfile "$run_dir/container-id" --rm --init --network none --read-only --pids-limit 64 \
+  --memory 256m --cpus 1 --cap-drop ALL --cap-add SETUID --cap-add SETGID \
+  --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m \
+  --mount "type=bind,src=$snapshot,dst=/candidate,readonly" \
+  --mount "type=bind,src=$trial_dir/acceptance.py,dst=/acceptance.py,readonly" \
+  python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 python3 -B /acceptance.py /candidate
