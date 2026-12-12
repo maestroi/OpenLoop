@@ -18,3 +18,13 @@ func TestRoles(t *testing.T) {
 		t.Error("no role, no guard")
 	}
 }
+
+func TestUntick(t *testing.T) {
+	base := "- [x] M9 keypad done\n- [ ] M12 [ux] play\n- [ ] fix: centre the screen\n"
+	cur := "- [x] M9 keypad done — annotated by tester\n- [ ] M12 [ux] play\n- [x] fix: centre the screen — closed by tester\n- [x] [ux] re-check: new line\n"
+	got, n := untick(base, cur)
+	want := "- [x] M9 keypad done — annotated by tester\n- [ ] M12 [ux] play\n- [ ] fix: centre the screen — closed by tester\n- [ ] [ux] re-check: new line\n"
+	if n != 2 || got != want {
+		t.Errorf("untick: n=%d\n%s", n, got)
+	}
+}

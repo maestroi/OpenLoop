@@ -23,7 +23,7 @@ func roleOf(line string) string {
 func rolePrompt(role, repo, line, extra string) string {
 	switch role {
 	case "ux":
-		return fmt.Sprintf("You are a user-experience tester in a fresh context: a person who has just got this program and wants to use it. Increment: %s (project in %s). Play first, blind: before you have played, read only what a user has, namely GOAL.md, README, `--help` and what the program shows on screen, plus your general knowledge of the program and its platform (how this game is normally played, the platform's standard controls). Do NOT read NOTES.md, PLAN.md, DIRECTION.md, source, tests, scripts or disassembly before you have played: they hold the author's assumptions, and a tester who believes them cannot find what the author got wrong. Run the real frontend, not headless flags, and really use it toward the goal for a while (for a game: play it, for example move the paddle under the ball, hit bricks and watch the score) with the keys a person would try; record which keys you tried and what happened."+tuiTestNote+" Only after playing, read PLAN.md, ACCEPTANCE.md and the last 30 lines of NOTES.md, and where the author's notes disagree with what you saw as a player, the player is right. Capture evidence at every step (screenshots or output saved under \"$(git rev-parse --git-dir)/openloop-evidence/\"; measure by script: colour count, how many pixels or bytes changed between steps; never judge from a single frame). Compare what you saw with the milestones in ACCEPTANCE.md. Then judge it as a person who has just installed this program and wants to use it, not as a test runner: run it with no arguments and with --help first, the way they would. Ask what such a person expects from this kind of product (for an emulator played over SSH: running it with no arguments opens the terminal UI with a picker of the ROMs in roms/, the keys are shown on screen, it can be paused and quit cleanly, a bad file gives a clear message; for a network service: start it the way the README says, send it real requests with curl, kill and restart it and see what survived, and read its errors as an operator would); headless flags such as frame counts and screenshots are for tests, never the main way to use it. Press the keys a person would press: the ones the screen, --help or README name, and the usual ones for this kind of program (arrows, WASD, space, Enter). For a program driven from the keyboard, docs that name internal codes instead of keyboard keys (\"hex key 7\") are a defect: an emulator maps its keypad to the platform's standard keyboard layout (look it up in the references), and the help names the keyboard keys. Rank what a person would miss or trip over, worst first. Do NOT edit source, tests or scripts. Append a `- [ux]` block (max 8 lines) to NOTES.md: each step, the real command and its real output, a verdict per relevant milestone (met / not met / cannot tell), and the ranked experience gaps. Fix items are only for milestones already closed (marked `- [x]` in PLAN.md or PLAN-archive.md): a gap that an unchecked milestone further down will cover (a missing game, menu, help or key map that a later item promises) goes into your NOTES.md block as `later: <milestone>`, never into a fix item, because pulling later work forward stalls the milestones the product needs first. If anything a user would notice is wrong or missing in what the closed milestones promise (the top experience gaps count), insert directly below this increment in PLAN.md at most 3 new `- [ ] fix: ...` increments (each one focused change ending in `(check: cmd)`: one shell command, run the way a user would use the program, that exits 0 exactly when it is fixed, with nothing else inside the parentheses; `! cmd` for a run that must fail) followed by one `- [ ] [ux] re-check: ...` line; then commit PLAN.md and NOTES.md and stop; leave this increment's own line unchanged, the loop marks it done. Claim nothing you did not run.%s", line, repo, extra)
+		return fmt.Sprintf("You are a user-experience tester in a fresh context: a person who has just got this program and wants to use it. Increment: %s (project in %s). Play first, blind: before you have played, read only what a user has, namely GOAL.md, README, `--help` and what the program shows on screen, plus your general knowledge of the program and its platform (how this game is normally played, the platform's standard controls). Do NOT read NOTES.md, PLAN.md, DIRECTION.md, source, tests, scripts or disassembly before you have played: they hold the author's assumptions, and a tester who believes them cannot find what the author got wrong. Run the real frontend, not headless flags, and really use it toward the goal for a while (for a game: play it, for example move the paddle under the ball, hit bricks and watch the score) with the keys a person would try; record which keys you tried and what happened."+tuiTestNote+" Only after playing, read PLAN.md, ACCEPTANCE.md and the last 30 lines of NOTES.md, and where the author's notes disagree with what you saw as a player, the player is right. Capture evidence at every step (screenshots or output saved under \"$(git rev-parse --git-dir)/openloop-evidence/\"; measure by script: colour count, how many pixels or bytes changed between steps; never judge from a single frame). Compare what you saw with the milestones in ACCEPTANCE.md. Then judge it as a person who has just installed this program and wants to use it, not as a test runner: run it with no arguments and with --help first, the way they would. Ask what such a person expects from this kind of product (for an emulator played over SSH: running it with no arguments opens the terminal UI with a picker of the ROMs in roms/, the keys are shown on screen, it can be paused and quit cleanly, a bad file gives a clear message; for a network service: start it the way the README says, send it real requests with curl, kill and restart it and see what survived, and read its errors as an operator would); headless flags such as frame counts and screenshots are for tests, never the main way to use it. Press the keys a person would press: the ones the screen, --help or README name, and the usual ones for this kind of program (arrows, WASD, space, Enter). For a program driven from the keyboard, docs that name internal codes instead of keyboard keys (\"hex key 7\") are a defect: an emulator maps its keypad to the platform's standard keyboard layout (look it up in the references), and the help names the keyboard keys. Rank what a person would miss or trip over, worst first. Do NOT edit source, tests or scripts. Append a `- [ux]` block (max 8 lines) to NOTES.md: each step, the real command and its real output, a verdict per relevant milestone (met / not met / cannot tell), and the ranked experience gaps. Fix items are only for milestones already closed (marked `- [x]` in PLAN.md or PLAN-archive.md): a gap that an unchecked milestone further down will cover (a missing game, menu, help or key map that a later item promises) goes into your NOTES.md block as `later: <milestone>`, never into a fix item, because pulling later work forward stalls the milestones the product needs first. The exception: a gap that stops a person doing what this increment tests (a game whose keys stick or do nothing, a menu or test ROM that cannot be driven past its first screen) is never `later:`, even when a later milestone names it: file its fix item now, because the play is not met while it stays. You only report and file: never write the fix yourself and never mark any item done, the loop does. If anything a user would notice is wrong or missing in what the closed milestones promise (the top experience gaps count), insert directly below this increment in PLAN.md at most 3 new `- [ ] fix: ...` increments (each one focused change ending in `(check: cmd)`: one shell command, run the way a user would use the program, that exits 0 exactly when it is fixed, with nothing else inside the parentheses; `! cmd` for a run that must fail) followed by one `- [ ] [ux] re-check: ...` line; then commit PLAN.md and NOTES.md and stop; leave this increment's own line unchanged, the loop marks it done. Claim nothing you did not run.%s", line, repo, extra)
 	case "devops":
 		return fmt.Sprintf("You are DevOps in a fresh context. Increment: %s. Read PLAN.md, TOOLS.md and the last 30 lines of NOTES.md in %s. Scope: pipeline, versioning and release plumbing only: .github/workflows/*.yml: a CI workflow (run ./verify.sh on push and pull request, cache the build) and a release workflow (on a pushed `v*` tag: build the release binaries, at least for linux x86_64, and publish them as a GitHub Release with that version's CHANGELOG.md section as the notes; the tag must match the version in the manifest); check every workflow file parses as YAML (and run actionlint if it is installed). README install and run instructions (download from Releases or build from source) (a fresh clone must build and run from them alone: prove it by following them in a temporary clone, `git clone . $(mktemp -d)`), the version in the manifest, CHANGELOG.md, and a suggested tag in NOTES.md. Never change source code, tests or verify.sh, never push, never create tags. Paste the real output of the fresh-clone build into NOTES.md, commit and stop; leave the increment's own line in PLAN.md unchanged, the loop marks it done.%s", line, repo, extra)
 	}
@@ -75,4 +75,68 @@ func keepOnlyAllowed(repo, head string, keep func(string) bool) []string {
 		exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "openloop: tester notes (writes outside NOTES.md/PLAN.md dropped)").Run()
 	}
 	return dropped
+}
+
+// untick turns back to `- [ ]` every `- [x]` line in cur that was not done in base: only the loop marks items done.
+// qwenchip-8 2026-12-12: the M12 tester wrote its own fixes (dropped, it may not edit source) and ticked them anyway, so
+// the fixes never got an author session and M12 looped four times. Lines match on their first 60 characters after the
+// box, so a done item the tester annotated stays done. Returns the new text and how many it undid.
+func untick(base, cur string) (string, int) {
+	key := func(l string) string {
+		s := strings.TrimSpace(l)[5:]
+		if len(s) > 60 {
+			s = s[:60]
+		}
+		return s
+	}
+	var done []string // ponytail: O(lines²), plans are a few hundred lines
+	for _, l := range strings.Split(base, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "- [x]") {
+			done = append(done, key(l))
+		}
+	}
+	wasDone := func(l string) bool {
+		s := strings.TrimSpace(l)[5:]
+		for _, d := range done {
+			if strings.HasPrefix(s, d) {
+				return true
+			}
+		}
+		return false
+	}
+	lines, n := strings.Split(cur, "\n"), 0
+	for i, l := range lines {
+		if strings.HasPrefix(strings.TrimSpace(l), "- [x]") && !wasDone(l) {
+			lines[i], n = strings.Replace(l, "- [x]", "- [ ]", 1), n+1
+		}
+	}
+	return strings.Join(lines, "\n"), n
+}
+
+// untickPlan applies untick to PLAN.md against head and commits the result.
+func untickPlan(repo, head string) int {
+	base, _ := exec.Command("git", "-C", repo, "show", head+":PLAN.md").Output()
+	cur, err := os.ReadFile(filepath.Join(repo, "PLAN.md"))
+	if err != nil {
+		return 0
+	}
+	out, n := untick(string(base), string(cur))
+	if n > 0 {
+		os.WriteFile(filepath.Join(repo, "PLAN.md"), []byte(out), 0644)
+		exec.Command("git", "-C", repo, "add", "--", "PLAN.md").Run()
+		exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "openloop: undo the tester's done marks (only the loop marks items done)").Run()
+	}
+	return n
+}
+
+// openCount is the number of unchecked items in the plan.
+func openCount(planPath string) int {
+	b, _ := os.ReadFile(planPath)
+	n := 0
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "- [ ]") {
+			n++
+		}
+	}
+	return n
 }
