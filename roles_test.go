@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRoles(t *testing.T) {
 	for line, want := range map[string]string{"P3. [ux] run it": "ux", "[devops] CI": "devops", "9a. normal [ux] later": "", "P4. fix ppu": ""} {
@@ -26,5 +29,11 @@ func TestUntick(t *testing.T) {
 	want := "- [x] M9 keypad done — annotated by tester\n- [ ] M12 [ux] play\n- [ ] fix: centre the screen — closed by tester\n- [ ] [ux] re-check: new line\n"
 	if n != 2 || got != want {
 		t.Errorf("untick: n=%d\n%s", n, got)
+	}
+}
+
+func TestRecheckOnlyJudgesItsFixes(t *testing.T) {
+	if !strings.Contains(rolePrompt("ux", "/r", "[ux] re-check: after the fixes", ""), "This is a re-check") || strings.Contains(rolePrompt("ux", "/r", "[ux] play the game", ""), "This is a re-check") {
+		t.Error("re-check rule")
 	}
 }
