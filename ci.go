@@ -1,0 +1,196 @@
+package main
+
+// GitHub Actions status for the loop's pushed branch. qwen8080 2026-12-12: CI failed on every push for ten hours (a pty
+// test that passes on the VM fails on the runner) and the loop never knew: it only pushes. The VM has no gh, and the
+// projects are public, so this reads the public REST API without a token (60 requests an hour per IP; logs need a token,
+// so a failure is reported as its failed job and step names plus the run's URL).
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var ghSlugRe = regexp.MustCompile(`github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$`)
+
+// ghSlug is owner/name of the push remote on GitHub, or "".
+func ghSlug(repo string) string {
+	if pushRemote() == "none" {
+		return ""
+	}
+	out, _ := exec.Command("git", "-C", repo, "remote", "get-url", pushRemote()).Output()
+	if m := ghSlugRe.FindStringSubmatch(strings.TrimSpace(string(out))); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+type ghRun struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	HTMLURL    string `json:"html_url"`
+	JobsURL    string `json:"jobs_url"`
+	HeadSHA    string `json:"head_sha"`
+}
+
+func ghGet(url string, v any) error {
+	c := http.Client{Timeout: 20 * time.Second}
+	resp, err := c.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("%s: %s", url, resp.Status)
+	}
+	return json.NewDecoder(resp.Body).Decode(v)
+}
+
+// ciVerdict sums up the runs of one commit: "none" (no workflow ran), "pending", "green", or the failure.
+func ciVerdict(runs []ghRun, steps func(jobsURL string) string) string {
+	if len(runs) == 0 {
+		return "none"
+	}
+	var bad []string
+	for _, r := range runs {
+		switch {
+		case r.Status != "completed":
+			return "pending"
+		case r.Conclusion != "success" && r.Conclusion != "skipped" && r.Conclusion != "neutral":
+			bad = append(bad, fmt.Sprintf("workflow %q %s (%s)%s", r.Name, r.Conclusion, r.HTMLURL, steps(r.JobsURL)))
+		}
+	}
+	if len(bad) == 0 {
+		return "green"
+	}
+	return strings.Join(bad, "; ")
+}
+
+func failedSteps(jobsURL string) string {
+	var j struct {
+		Jobs []struct {
+			Name       string `json:"name"`
+			Conclusion string `json:"conclusion"`
+			Steps      []struct {
+				Name       string `json:"name"`
+				Conclusion string `json:"conclusion"`
+			} `json:"steps"`
+		} `json:"jobs"`
+	}
+	if ghGet(jobsURL, &j) != nil {
+		return ""
+	}
+	var s []string
+	for _, job := range j.Jobs {
+		for _, st := range job.Steps {
+			if st.Conclusion == "failure" {
+				s = append(s, fmt.Sprintf("job %q step %q", job.Name, st.Name))
+			}
+		}
+	}
+	if len(s) == 0 {
+		return ""
+	}
+	return ": failed " + strings.Join(s, ", ")
+}
+
+// ciState is the CI verdict for sha ("" when the repo is not on GitHub or the API cannot be read).
+func ciState(repo, sha string) string {
+	slug := ghSlug(repo)
+	if slug == "" {
+		return ""
+	}
+	var r struct {
+		Runs []ghRun `json:"workflow_runs"`
+	}
+	if ghGet(fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?head_sha=%s&per_page=20", slug, sha), &r) != nil {
+		return ""
+	}
+	return ciVerdict(r.Runs, failedSteps)
+}
+
+// ciLatest is the CI verdict for the newest commit of the branch with a finished run ("" if none or unreadable).
+func ciLatest(repo string) string {
+	slug := ghSlug(repo)
+	branch, _ := exec.Command("git", "-C", repo, "symbolic-ref", "--short", "HEAD").Output()
+	if slug == "" || len(branch) == 0 {
+		return ""
+	}
+	var r struct {
+		Runs []ghRun `json:"workflow_runs"`
+	}
+	url := fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?branch=%s&status=completed&per_page=1", slug, strings.TrimSpace(string(branch)))
+	if ghGet(url, &r) != nil || len(r.Runs) == 0 {
+		return ""
+	}
+	return ciState(repo, r.Runs[0].HeadSHA)
+}
+
+// ciWait pushes HEAD and waits for its CI verdict: "" if there is no CI to judge (not on GitHub, no workflow started
+// within 3 minutes, unreadable), "green", or the failure. Gives up as "" after 8 minutes (a check times out at 10).
+func ciWait(repo string) string {
+	if ghSlug(repo) == "" {
+		return ""
+	}
+	gitPush(repo)
+	sha, start := gitHead(repo), time.Now()
+	for {
+		v := ciState(repo, sha)
+		switch {
+		case v == "" || v == "green":
+			return v
+		case v == "none" && time.Since(start) > 3*time.Minute, time.Since(start) > 8*time.Minute:
+			return ""
+		case v != "none" && v != "pending":
+			return v
+		}
+		time.Sleep(time.Minute) // ponytail: fixed poll, stays well under the 60/h anonymous API limit
+	}
+}
+
+// runCI is `openloop ci [repo]`: the check of a queued CI item. Exit 0 when CI on the pushed HEAD is green (or there is
+// none to judge).
+func runCI(args []string) {
+	repo := "."
+	if len(args) > 0 {
+		repo = args[0]
+	}
+	v := ciWait(repo)
+	if v == "" || v == "green" {
+		fmt.Println("ci: green" + map[bool]string{true: " (no CI to judge)"}[v == ""])
+		os.Exit(0)
+	}
+	fmt.Println("ci: " + v)
+	os.Exit(1)
+}
+
+// ciItem is the plan item for a red CI.
+func ciItem(why string) string {
+	return fmt.Sprintf("- [ ] regression [ci]: GitHub CI fails on the pushed branch: %s. Read the workflow file, then reproduce the failing step locally the way the runner runs it (a fresh clone in a temp dir, no terminal: stdin from /dev/null, `setsid`, no TERM; only the tools the workflow installs) and fix the cause in the code or tests; never weaken or skip the check in the workflow. (check: `%s ci`)", redact(why), selfExe())
+}
+
+// queueCI queues ciItem when CI is red: wait=true pushes and waits for HEAD's verdict (the DONE gate); wait=false
+// looks at HEAD's runs as they are now, so a closed milestone costs one or two API calls.
+func queueCI(repo, planPath string, wait bool, log *logger) bool {
+	v := ""
+	if wait {
+		v = ciWait(repo)
+	} else {
+		v = ciLatest(repo)
+	}
+	if v == "" || v == "green" || v == "none" || v == "pending" {
+		return false
+	}
+	log.log("CI is red: %s", tail(v, 300))
+	if !queueRegression(planPath, "ci", ciItem(v)) {
+		return false
+	}
+	gitCommit(repo, "openloop: CI fails, fix queued")
+	return true
+}

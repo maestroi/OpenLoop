@@ -47,6 +47,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "firstdiff" {
 		runFirstDiff(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "ci" {
+		runCI(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "png" {
 		runPNG(os.Args[2:])
 	}
@@ -113,8 +116,12 @@ func main() {
 		if _, replan := applyInbox(repo, log); replan {
 			greens = triageEvery // a new ticket: the lead files it into the plan before the next increment
 		}
+		ciDue := checkGreens >= triageEvery // once per closed milestone, with CHECKS.md
 		if maybeRegress(repo, planPath, &checkGreens, log) {
 			greens = triageEvery // a regression is the lead's cue to re-plan
+		}
+		if ciDue && queueCI(repo, planPath, false, log) {
+			greens = triageEvery
 		}
 		maybeTriage(repo, &greens, log)
 		refetchReferences(repo, &refSeen, log) // the lead may have just written or extended REFERENCES.md
@@ -426,6 +433,11 @@ func goalMet(repo string, log *logger) bool {
 			gitCommit(repo, "openloop: goal not met (a check fails)")
 			return false
 		}
+	}
+	if queueCI(repo, repo+"/PLAN.md", true, log) {
+		os.Remove(repo + "/DONE")
+		gitCommit(repo, "openloop: goal not met (CI fails)")
+		return false
 	}
 	log.log("goal met (DONE + verify.sh and every acceptance check green); stopping")
 	logMetric(repo, metricEvent{Kind: "goal-verified"}, log)
