@@ -37,6 +37,32 @@ type ghRun struct {
 	HTMLURL    string `json:"html_url"`
 	JobsURL    string `json:"jobs_url"`
 	HeadSHA    string `json:"head_sha"`
+	HeadRepo   struct {
+		FullName string `json:"full_name"`
+	} `json:"head_repository"`
+}
+
+var unsafeNameRe = regexp.MustCompile(`[^A-Za-z0-9 ._/(),:-]`)
+
+// safeName: workflow, job and step names come from workflow files, which a fork's pull request controls; they end up
+// in a plan item a model reads, so keep plain characters only and cap the length.
+func safeName(s string) string {
+	s = unsafeNameRe.ReplaceAllString(s, "")
+	if len(s) > 60 {
+		s = s[:60]
+	}
+	return s
+}
+
+// ownPushes keeps the runs of pushes to slug itself (not forks, not pull requests).
+func ownPushes(runs []ghRun, slug string) []ghRun {
+	var out []ghRun
+	for _, r := range runs {
+		if r.HeadRepo.FullName == slug {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func ghGet(url string, v any) error {
@@ -54,6 +80,12 @@ func ghGet(url string, v any) error {
 
 // ciVerdict sums up the runs of one commit: "none" (no workflow ran), "pending", "green", or the failure.
 func ciVerdict(runs []ghRun, steps func(jobsURL string) string) string {
+	url := func(u string) string { // only a link to an Actions run, plain characters
+		if !strings.HasPrefix(u, "https://github.com/") || !strings.Contains(u, "/actions/runs/") || unsafeNameRe.MatchString(u) {
+			return "see the Actions tab"
+		}
+		return u
+	}
 	if len(runs) == 0 {
 		return "none"
 	}
@@ -63,7 +95,7 @@ func ciVerdict(runs []ghRun, steps func(jobsURL string) string) string {
 		case r.Status != "completed":
 			return "pending"
 		case r.Conclusion != "success" && r.Conclusion != "skipped" && r.Conclusion != "neutral":
-			bad = append(bad, fmt.Sprintf("workflow %q %s (%s)%s", r.Name, r.Conclusion, r.HTMLURL, steps(r.JobsURL)))
+			bad = append(bad, fmt.Sprintf("workflow %q %s (%s)%s", safeName(r.Name), safeName(r.Conclusion), url(r.HTMLURL), steps(r.JobsURL)))
 		}
 	}
 	if len(bad) == 0 {
@@ -90,7 +122,7 @@ func failedSteps(jobsURL string) string {
 	for _, job := range j.Jobs {
 		for _, st := range job.Steps {
 			if st.Conclusion == "failure" {
-				s = append(s, fmt.Sprintf("job %q step %q", job.Name, st.Name))
+				s = append(s, fmt.Sprintf("job %q step %q", safeName(job.Name), safeName(st.Name)))
 			}
 		}
 	}
@@ -109,10 +141,10 @@ func ciState(repo, sha string) string {
 	var r struct {
 		Runs []ghRun `json:"workflow_runs"`
 	}
-	if ghGet(fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?head_sha=%s&per_page=20", slug, sha), &r) != nil {
+	if ghGet(fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?event=push&head_sha=%s&per_page=20", slug, sha), &r) != nil {
 		return ""
 	}
-	return ciVerdict(r.Runs, failedSteps)
+	return ciVerdict(ownPushes(r.Runs, slug), failedSteps)
 }
 
 // ciLatest is the CI verdict for the newest commit of the branch with a finished run ("" if none or unreadable).
@@ -125,11 +157,14 @@ func ciLatest(repo string) string {
 	var r struct {
 		Runs []ghRun `json:"workflow_runs"`
 	}
-	url := fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?branch=%s&status=completed&per_page=1", slug, strings.TrimSpace(string(branch)))
-	if ghGet(url, &r) != nil || len(r.Runs) == 0 {
+	url := fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?event=push&branch=%s&status=completed&per_page=5", slug, strings.TrimSpace(string(branch)))
+	if ghGet(url, &r) != nil {
 		return ""
 	}
-	return ciState(repo, r.Runs[0].HeadSHA)
+	if own := ownPushes(r.Runs, slug); len(own) > 0 {
+		return ciState(repo, own[0].HeadSHA)
+	}
+	return ""
 }
 
 // ciWait pushes HEAD and waits for its CI verdict: "" if there is no CI to judge (not on GitHub, no workflow started
