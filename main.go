@@ -211,6 +211,9 @@ func main() {
 			gitCommit(repo, "openloop: "+line)            // no-op if the session already committed everything
 			if itemIndex(planPath, line) < 0 && !gitDirty(repo) {
 				logMetric(repo, metricEvent{Kind: "milestone-verified", Milestone: redact(line)}, log)
+				if roleOf(line) == "ux" {
+					logMetric(repo, metricEvent{Kind: "ux-verified", Milestone: redact(line)}, log)
+				}
 			}
 			return false
 		}
@@ -644,6 +647,15 @@ func timeoutFor(name string) time.Duration {
 	return sessionTimeout
 }
 
+// stallErr: a stall while opencode is still retrying a model call is the server not answering (busy slot, hung box),
+// not the increment: it gets the provider. prefix, so the loop waits instead of counting an attempt and splitting.
+func stallErr(pendingRetry string) string {
+	if pendingRetry != "" {
+		return "provider.stalled: no model output for " + stallLimit.String() + " while opencode retried (" + pendingRetry + ")"
+	}
+	return "aborted after no model output for " + stallLimit.String()
+}
+
 // selfAbort: the loop itself killed the session (thrashing, compactions); that is the increment's fault, however fast it happened.
 func selfAbort(err string) bool {
 	return strings.HasPrefix(err, "thrashing") || strings.HasPrefix(err, "aborted after")
@@ -780,7 +792,7 @@ func runSession(repo, name, model, prompt string, log *logger, extra ...string) 
 	os.Remove(gitSub(repo, "openloop-live.json"))
 	lastSessionErr, lastSessionID, lastSessionText, lastSessionCtx = st.lastErr, st.sessionID, st.text, st.lastCtx
 	if stalled.Load() {
-		lastSessionErr = "aborted after no model output for " + stallLimit.String()
+		lastSessionErr = stallErr(st.pendingRetry)
 		log.log("ABORT: %s", lastSessionErr)
 	}
 	err = cmd.Wait()

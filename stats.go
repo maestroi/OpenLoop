@@ -27,6 +27,7 @@ type stats struct {
 	calls                               []string // the last few tool calls, for the live view
 	sessionID, text                     string   // opencode session id; the agent's visible reply text
 	usage                               tokens
+	pendingRetry                        string // a model call opencode is still retrying (cleared when a step finishes)
 	reasoningSteps                      int
 	endReason                           string
 	toolBuckets                         map[string]int
@@ -153,6 +154,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 				stop()
 			}
 		case "retry":
+			st.pendingRetry = e.Error.Type
 			if st.retries++; st.retries == 1 {
 				log.log("WARN model call failing, opencode is retrying: %s: %s", e.Error.Type, tail(e.Error.Message, 120))
 			}
@@ -202,7 +204,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 					edit.Tokens = &atEdit
 				}
 			}
-			st.retries = 0
+			st.retries, st.pendingRetry = 0, ""
 			if st.stepStart > 0 {
 				st.genMs += e.Timestamp - st.stepStart
 			}

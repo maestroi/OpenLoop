@@ -757,3 +757,18 @@ func TestGoalMetRunsWrappedItemChecks(t *testing.T) {
 		t.Fatal("DONE with every check green should count")
 	}
 }
+
+func TestStallWhileRetryingIsAnOutage(t *testing.T) {
+	ev := `{"type":"step_finish","part":{"tokens":{"input":10,"output":5}}}
+{"type":"retry","error":{"type":"provider.transport","message":"Timed out waiting for response headers"}}
+`
+	st := readEvents(strings.NewReader(ev), newLogger(filepath.Join(t.TempDir(), "l")), nil)
+	if e := stallErr(st.pendingRetry); !strings.HasPrefix(e, "provider.") || selfAbort(e) {
+		t.Fatalf("stall during a retried call must be an outage, got %q", e)
+	}
+	st = readEvents(strings.NewReader(ev+`{"type":"step_finish","part":{"tokens":{"input":10,"output":5}}}
+`), newLogger(filepath.Join(t.TempDir(), "l")), nil)
+	if e := stallErr(st.pendingRetry); !selfAbort(e) {
+		t.Fatalf("a stall after the model recovered is the session's own (hung tool), got %q", e)
+	}
+}
