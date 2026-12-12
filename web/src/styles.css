@@ -17,9 +17,10 @@ h3 { font-size: .75rem; margin: .8rem 0 .3rem; color: var(--dim); }
 main { padding: 1rem 1.5rem; }
 .card, .strip { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .8rem 1rem; min-width: 0; }
 .strip { margin-bottom: 1rem; }
-.strip-head { display: flex; align-items: center; gap: .8rem; margin-bottom: .6rem; }
+.strip-head { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .8rem; margin-bottom: .6rem; min-width: 0; }
+.strip-head h1 { min-width: 0; overflow-wrap: anywhere; }
 .ladder { color: var(--dim); font: 12px ui-monospace, monospace; }
-.pill { padding: .1rem .6rem; border-radius: 99px; font-size: 12px; font-weight: 600; background: #232734; }
+.pill { padding: .1rem .6rem; border-radius: 99px; font-size: 12px; font-weight: 600; background: #232734; white-space: nowrap; flex-shrink: 0; }
 .pill.running, .pill.ok { background: #17391f; color: #7fe08f; }
 .pill.stopped, .pill.bad, .pill.failed { background: #3d1b1b; color: var(--bad); }
 .pill.waiting { background: #3d361b; color: var(--warn); }
@@ -107,8 +108,9 @@ pre.raw { white-space: pre-wrap; font: 12px/1.5 ui-monospace, monospace; max-hei
 .settings dl { display: grid; grid-template-columns: 10rem 1fr; gap: .3rem 1rem; }
 .settings dt { color: var(--dim); }
 .settings select { margin-right: .4rem; }
-.controls { margin-left: auto; display: inline-flex; gap: .4rem; align-items: center; }
+.controls { margin-left: auto; display: inline-flex; gap: .4rem; align-items: center; flex-shrink: 0; flex-wrap: wrap; }
 .controls .btn { margin-top: 0; }
+.lbl-short { display: none; }
 .signout { margin-left: auto; }
 main.projects { max-width: 1100px; margin: 0 auto; }
 .plist-head { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
@@ -294,17 +296,31 @@ h2 .more { float: right; text-transform: none; letter-spacing: 0; font-size: 12p
 @media (max-width: 700px) {
   .topbar { padding: .45rem .75rem; flex-wrap: wrap; gap: .45rem; }
   .topbar.global, .topbar.project { padding: .4rem .75rem; }
-  .topbar nav { display: flex; flex-wrap: nowrap; gap: .15rem; overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  .topbar nav { display: flex; flex-wrap: nowrap; gap: .15rem; overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; scrollbar-width: none; }
+  .topbar nav::-webkit-scrollbar { display: none; }
   .topbar nav a { white-space: nowrap; padding: .2rem .55rem; }
-  main { padding: .75rem; }
-  .stats { grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+  main { padding: .75rem; overflow-x: clip; }
+  .stats { grid-template-columns: repeat(2, 1fr); gap: .6rem; }
   .prooflist { grid-template-columns: 1fr; }
   .prooflist .proofrow { min-height: 0; }
   .proofrow .frames figure, .proofrow .diff { width: min(100%, 240px); }
   .proofrow .frames { flex-wrap: wrap; }
   .overview .cols > .card, .overview .cols > .stack { height: auto; max-height: none; }
-  .overview .halves > .card { height: auto; min-height: 14rem; }
-  .controls { flex-wrap: wrap; }
+  .overview .halves > .card { height: auto; min-height: 12rem; }
+  .strip-head .controls { margin-left: 0; width: 100%; }
+  .ladder { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* plan: id above text; long copy clamped until tap */
+  .items li { flex-direction: column; align-items: flex-start; gap: .2rem; margin-left: 0 !important; cursor: pointer; }
+  .items .pid { flex: none; width: auto; max-width: 100%; }
+  .items .ptext { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; width: 100%; }
+  .items li.expanded .ptext { -webkit-line-clamp: unset; display: block; }
+  .items code { overflow-wrap: anywhere; word-break: break-word; }
+  /* logs: short labels, log fits above the fold */
+  .lbl-full { display: none; }
+  .lbl-short { display: inline; }
+  .toolbar { gap: .4rem; }
+  .toolbar .btn { font-size: 12px; padding: .25rem .55rem; }
+  .log.tall { height: min(55vh, calc(100dvh - 14rem)); }
   main.logs, main.planpage, main.files { grid-template-columns: 1fr; }
   .settings dl { grid-template-columns: 1fr; }
   .ev-dlg .ev-panel { width: calc(100vw - 1rem); max-height: 94vh; padding: .85rem; }
@@ -312,4 +328,6 @@ h2 .more { float: right; text-transform: none; letter-spacing: 0; font-size: 12p
   .report-pane pre.report { max-height: 50vh; }
   .create-panel { width: calc(100vw - 1rem); }
   .pgrid { grid-template-columns: 1fr; }
+  .progress { flex-wrap: wrap; gap: .4rem; }
+  .progress .counts { white-space: normal; }
 }

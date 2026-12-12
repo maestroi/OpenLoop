@@ -15,7 +15,7 @@ const ms = computed(() => milestoneShare(props.o.milestones))
       <h1>{{ o.name }}</h1>
       <span class="pill" :class="o.state">{{ o.state }}</span>
       <span class="ladder">{{ o.ladder }}</span>
-      <span v-if="o.endpointUp !== undefined" class="pill" :class="o.endpointUp ? 'running' : 'bad'" title="the model endpoint of the first ladder entry, probed every 30s">{{ o.endpointUp ? '● model online' : '● model offline' }}</span>
+      <span v-if="o.endpointUp !== undefined" class="pill endpoint" :class="o.endpointUp ? 'running' : 'bad'" :title="o.endpointUp ? 'model endpoint up (probed every 30s)' : 'model endpoint down (probed every 30s)'">● {{ o.endpointUp ? 'online' : 'offline' }}</span>
       <slot />
     </div>
     <div class="progress">

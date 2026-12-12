@@ -28,8 +28,8 @@ const copyLast = () => copy(props.lines.slice(-200).join('\n'), 'last 200 lines'
 <template>
   <div class="logview">
     <div class="toolbar">
-      <button class="btn" @click="copySelection">copy selection</button>
-      <button class="btn copy200" @click="copyLast">copy last 200 lines</button>
+      <button class="btn" @click="copySelection"><span class="lbl-full">copy selection</span><span class="lbl-short">copy</span></button>
+      <button class="btn copy200" @click="copyLast"><span class="lbl-full">copy last 200 lines</span><span class="lbl-short">last 200</span></button>
       <a class="btn" :href="projectPath(name, '/log?lines=5000')" download="openloop.log">download</a>
       <span v-if="copied" class="dim">copied {{ copied }}</span>
       <slot />

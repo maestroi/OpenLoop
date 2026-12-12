@@ -23,6 +23,14 @@ describe('HeaderStrip', () => {
     expect(timed[0].attributes('title')).toContain('27m into the run')
     expect(timed[0].attributes('to')).toBe(`/p/${encodeURIComponent(o.name)}/proof?m=M1`)
   })
+  it('shows a compact online/offline pill that does not wrap "model"', () => {
+    const o = { ...base(), endpointUp: true }
+    const w = mount(HeaderStrip, { props: { o } })
+    expect(w.find('.pill.endpoint').text()).toMatch(/●\s*online/)
+    expect(w.find('.pill.endpoint').text()).not.toContain('model')
+    o.endpointUp = false
+    expect(mount(HeaderStrip, { props: { o } }).find('.pill.endpoint').text()).toMatch(/●\s*offline/)
+  })
 })
 
 describe('NowCard', () => {

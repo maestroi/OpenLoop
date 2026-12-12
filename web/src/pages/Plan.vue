@@ -31,6 +31,9 @@ const sections = computed(() => {
   }
   return [...m.values()]
 })
+const expanded = ref<Record<string, boolean>>({})
+const itemKey = (it: PlanItem, i: number) => `${it.id || it.text.slice(0, 24)}:${i}`
+const toggle = (key: string) => { expanded.value = { ...expanded.value, [key]: !expanded.value[key] } }
 
 async function load() {
   try {
@@ -51,7 +54,13 @@ connectEvents(name.value, { onopen: load, onevent: (t) => { if (t === 'plan') lo
       <div v-for="s in sections" :key="s.name" class="psec" :class="{ finished: !s.todo.length }">
         <h3>{{ s.name }} <span class="dim">{{ s.done }}/{{ s.total }}</span></h3>
         <ul v-if="s.todo.length" class="items">
-          <li v-for="(it, i) in s.todo" :key="i" :class="it.state" :style="{ marginLeft: it.depth * 1.2 + 'rem' }"><span class="pid">{{ it.id }}</span><span class="ptext"><Inline :text="it.text" /> <span v-if="it.state !== 'open'" class="tag">{{ it.state }}</span></span></li>
+          <li
+            v-for="(it, i) in s.todo"
+            :key="itemKey(it, i)"
+            :class="[it.state, { expanded: expanded[itemKey(it, i)] }]"
+            :style="{ marginLeft: it.depth * 1.2 + 'rem' }"
+            @click="toggle(itemKey(it, i))"
+          ><span class="pid">{{ it.id }}</span><span class="ptext"><Inline :text="it.text" /> <span v-if="it.state !== 'open'" class="tag">{{ it.state }}</span></span></li>
         </ul>
       </div>
       <details v-if="recent.length" open><summary>{{ recent.length }} recently finished</summary>
