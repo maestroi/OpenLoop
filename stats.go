@@ -19,13 +19,19 @@ type stats struct {
 	peakCtx, lastCtx, outTok            int
 	stepStart                           int64 // ms
 	genMs                               int64
-	lastErr                             string       // last error event or abort reason
-	think, retries                      int          // reasoning tokens; consecutive transport retries
-	lastCall                            string       // tool+input of the previous call
-	repeats, sinceEdit, noEditLimit     int          // identical calls in a row; tool calls since the last edit; abort threshold for the latter
-	ctxCap                              int          // abort once the context passes this many tokens (0 = no cap)
-	calls                               []string     // the last few tool calls, for the live view
-	sessionID, text                     string       // opencode session id; the agent's visible reply text
+	lastErr                             string   // last error event or abort reason
+	think, retries                      int      // reasoning tokens; consecutive transport retries
+	lastCall                            string   // tool+input of the previous call
+	repeats, sinceEdit, noEditLimit     int      // identical calls in a row; tool calls since the last edit; abort threshold for the latter
+	ctxCap                              int      // abort once the context passes this many tokens (0 = no cap)
+	calls                               []string // the last few tool calls, for the live view
+	sessionID, text                     string   // opencode session id; the agent's visible reply text
+	usage                               tokens
+	reasoningSteps                      int
+	endReason                           string
+	toolBuckets                         map[string]int
+	firstSource, firstTest              *editMetric
+	onTool                              func(*stats)
 	onEvent                             func(*stats) // called after each tool call and step (live view)
 }
 
@@ -52,15 +58,17 @@ type event struct {
 	Timestamp int64                          `json:"timestamp"`
 	Error     struct{ Type, Message string } `json:"error"`
 	Part      struct {
-		Tool  string `json:"tool"`
-		Text  string `json:"text"` // a text part's delta
-		State struct {
+		Tool   string `json:"tool"`
+		Reason string `json:"reason"`
+		Text   string `json:"text"` // a text part's delta
+		State  struct {
 			Status string
 			Input  json.RawMessage
 		} `json:"state"`
 		Tokens struct {
-			Input, Output, Reasoning int
-			Cache                    struct{ Read, Write int }
+			Input, Output int
+			Reasoning     *int
+			Cache         struct{ Read, Write int }
 		} `json:"tokens"`
 	} `json:"part"`
 }
@@ -96,7 +104,7 @@ func (s *stats) thrash(tool, input string) string {
 // readEvents consumes opencode's --format json stream. Compactions are logged live
 // (explicit event, or context size dropping by more than half between steps).
 func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *stats {
-	st := &stats{start: time.Now(), noEditLimit: maxNoEditing}
+	st := &stats{start: time.Now(), noEditLimit: maxNoEditing, toolBuckets: map[string]int{}}
 	for _, o := range opts {
 		o(st)
 	}
@@ -107,6 +115,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 		log.log("WARN compaction #%d (ctx %s -> %s)", st.compactions, k(from), k(to))
 		if st.compactions == maxCompactions && stop != nil {
 			log.log("ABORT: %d compactions, the task does not fit the context; stopping session", maxCompactions)
+			st.endReason = "compaction_limit"
 			st.lastErr = fmt.Sprintf("aborted after %d context compactions", maxCompactions)
 			stop()
 		}
@@ -126,6 +135,10 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			st.stepStart = e.Timestamp
 		case "tool_use":
 			st.tools++
+			st.toolBuckets[metricTool(e.Part.Tool)]++
+			if st.onTool != nil {
+				st.onTool(st)
+			}
 			st.calls = append(st.calls, fmtCall(e.Part.Tool, e.Part.State.Input)) // shown on the dashboard: no secrets
 			if len(st.calls) > 8 {
 				st.calls = st.calls[1:]
@@ -134,6 +147,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 				st.toolErrs++
 			}
 			if why := st.thrash(e.Part.Tool, string(e.Part.State.Input)); why != "" && stop != nil {
+				st.endReason = "tool_guard"
 				st.lastErr = why
 				log.log("ABORT: %s", why)
 				stop()
@@ -143,6 +157,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 				log.log("WARN model call failing, opencode is retrying: %s: %s", e.Error.Type, tail(e.Error.Message, 120))
 			}
 			if st.retries >= maxRetries && stop != nil {
+				st.endReason = "provider_retry_limit"
 				st.lastErr = e.Error.Type + ": " + tail(e.Error.Message, 120)
 				log.log("ABORT: %d retries in a row; model unreachable", st.retries)
 				stop()
@@ -150,9 +165,16 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 		case "error":
 			log.log("ERROR event: %s", tail(sc.Text(), 300))
 			st.lastErr = e.Error.Type + ": " + e.Error.Message
+			errKind := strings.ToLower(st.lastErr)
+			if strings.Contains(errKind, "output-limit") || strings.Contains(errKind, "outputlength") || strings.Contains(errKind, "output-length") || strings.Contains(errKind, "max_output_tokens") {
+				st.endReason = "output_limit"
+			}
 		case "compaction":
 			compacted(st.lastCtx, 0)
 		case "step_finish":
+			if e.Part.Reason == "length" || e.Part.Reason == "max_tokens" {
+				st.endReason = "output_limit"
+			}
 			st.steps++
 			t := e.Part.Tokens
 			ctx := t.Input + t.Cache.Read + t.Cache.Write
@@ -162,12 +184,24 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			st.lastCtx = ctx
 			st.peakCtx = max(st.peakCtx, ctx)
 			if st.ctxCap > 0 && ctx > st.ctxCap && stop != nil && !strings.HasPrefix(st.lastErr, "aborted after") {
+				st.endReason = "context_cap"
 				st.lastErr = fmt.Sprintf("aborted after the context passed %s (cap %s): the increment is too big for one session", k(ctx), k(st.ctxCap))
 				log.log("ABORT: %s", st.lastErr)
 				stop()
 			}
 			st.outTok += t.Output
-			st.think += t.Reasoning
+			st.usage.add(tokens{Input: t.Input, CacheRead: t.Cache.Read, CacheWrite: t.Cache.Write, Output: t.Output})
+			if t.Reasoning != nil {
+				st.think += *t.Reasoning
+				st.usage.Reasoning += *t.Reasoning
+				st.reasoningSteps++
+			}
+			for _, edit := range []*editMetric{st.firstSource, st.firstTest} {
+				if edit != nil && edit.Tokens == nil {
+					atEdit := st.usage
+					edit.Tokens = &atEdit
+				}
+			}
 			st.retries = 0
 			if st.stepStart > 0 {
 				st.genMs += e.Timestamp - st.stepStart

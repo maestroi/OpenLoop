@@ -189,6 +189,16 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			writeJSON(w, append([]roleStat{}, sessionStats(strings.Split(readTail(p.Repo+"/openloop.log", logReadMax), "\n"))...))
 		}
 	})
+	mux.HandleFunc("GET /api/projects/{name}/metrics", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := proj(w, r); ok {
+			events, err := readMetrics(p.Repo)
+			if err != nil {
+				http.Error(w, "could not read metrics", http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, summarizeMetrics(events))
+		}
+	})
 	mux.HandleFunc("GET /api/projects/{name}/sessions", func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := proj(w, r); ok {
 			ss, err := listSessions(p.Repo)
