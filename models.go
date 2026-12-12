@@ -76,7 +76,7 @@ func checkLadder(ladder string) error {
 
 const maxAsset = 16 << 20
 
-var assetRe = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9._-]{0,79}\.(gb|gbc|nes|sms|gg|md|sfc|rom|bin|zip)$`)
+var assetRe = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9._-]{0,79}\.(gb|gbc|nes|sms|gg|md|sfc|rom|bin|ch8|zip|gz|json|csv|txt|png|wav)$`)
 
 // excludeLocal hides a pattern via .git/info/exclude, so uploaded files are never committed by the loop.
 func excludeLocal(repo, pattern string) {
@@ -116,7 +116,7 @@ func (c *controller) saveAsset(name, file string, body io.Reader) (map[string]an
 		return nil, apiErr{409, "connect the project first"}
 	}
 	if !assetRe.MatchString(file) {
-		return nil, apiErr{400, "file name must be letters, digits, . _ - with a ROM-like extension (gb gbc nes sms gg md sfc rom bin zip)"}
+		return nil, apiErr{400, "file name must be letters, digits, . _ - with a ROM or data extension (gb gbc nes sms gg md sfc rom bin ch8 zip gz json csv txt png wav)"}
 	}
 	dir := filepath.Join(repo, "roms")
 	if fi, err := os.Lstat(dir); err == nil && !fi.IsDir() { // a symlink (or file) named roms/ in the repo must not redirect the write
