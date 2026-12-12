@@ -126,6 +126,15 @@ func TestLocalProjectLifecycleAndSlots(t *testing.T) {
 	if _, err := c.start("nope"); err == nil {
 		t.Fatal("unknown project")
 	}
+	if _, err := c.archive("beta"); err == nil || !strings.Contains(err.Error(), "stop") {
+		t.Fatalf("a running project must not be archived: %v", err)
+	}
+	if _, err := c.archive("alpha"); err != nil {
+		t.Fatal(err)
+	}
+	if ps := loadProjects(c.projDir()); len(ps) != 1 || ps[0].Name != "beta" || !repoReady(repo) {
+		t.Fatalf("archived project still listed or repo lost: %v", ps)
+	}
 }
 
 func TestRemoteProjectGetsOwnDeployKey(t *testing.T) {

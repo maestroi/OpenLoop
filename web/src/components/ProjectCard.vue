@@ -21,7 +21,8 @@ const rungs = ref([...(props.p.ladder ?? '').split(',').map((s) => s.trim()), ''
 const file = ref<HTMLInputElement | null>(null)
 const nowOpen = ref(false)
 
-async function act(action: 'connect' | 'start' | 'stop') {
+async function act(action: 'connect' | 'start' | 'stop' | 'archive') {
+  if (action === 'archive' && !confirm(`Archive ${props.p.name}? It leaves this list; its repo and files are kept.`)) return
   try { emit('message', (await post<{ message?: string }>(projectPath(props.p.name, `/${action}`))).message ?? 'ok', false); emit('changed') } catch (e: any) { emit('message', String(e.message ?? e), true) }
 }
 async function saveLadder() {
@@ -43,6 +44,7 @@ async function upload() {
         <button v-if="p.state === 'awaiting-key'" class="btn" @click="act('connect')">connect</button>
         <button v-else-if="p.state === 'running'" class="btn stop" @click="act('stop')">stop</button>
         <button v-else class="btn" @click="act('start')">start</button>
+        <button v-if="p.state !== 'running'" class="btn ghost" title="Remove from this list; the repo and files are kept" @click="act('archive')">archive</button>
       </span>
     </div>
     <div class="bar"><i v-if="ms" class="done" :style="{ width: (100 * ms.done) / ms.total + '%' }"></i><template v-else><i class="done" :style="{ width: pct(p.done) + '%' }"></i><i class="blocked" :style="{ width: pct(p.blocked) + '%' }"></i></template></div>

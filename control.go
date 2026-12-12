@@ -314,6 +314,25 @@ func (c *controller) stop(name string) (map[string]any, error) {
 	return map[string]any{"name": name, "state": "stopped", "message": "Stopped. An unfinished attempt is discarded at the next start."}, nil
 }
 
+// archive unregisters a stopped project: its env file moves to projects/archived/, the repo and deploy key stay, so moving
+// the file back restores it. A name in the archive cannot be reused by create (the repo directory still exists).
+func (c *controller) archive(name string) (map[string]any, error) {
+	if _, err := c.readEnv(name); err != nil {
+		return nil, err
+	}
+	if c.isActive(name) {
+		return nil, apiErr{409, "stop the loop first"}
+	}
+	dir := filepath.Join(c.projDir(), "archived")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(c.envPath(name), filepath.Join(dir, name+".env")); err != nil {
+		return nil, err
+	}
+	return map[string]any{"name": name, "state": "archived", "message": "Archived. The repo and its files are kept; move projects/archived/" + name + ".env back to restore it."}, nil
+}
+
 // restart bounces a running loop (an unfinished attempt is discarded); a stopped one is just started.
 func (c *controller) restart(name string) (map[string]any, error) {
 	env, err := c.readEnv(name)
@@ -541,6 +560,7 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 	mux.HandleFunc("POST /api/projects/{name}/connect", wrap("connect", func(n string, _ apiBody) (map[string]any, error) { return c.connect(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/start", wrap("start", func(n string, _ apiBody) (map[string]any, error) { return c.start(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/stop", wrap("stop", func(n string, _ apiBody) (map[string]any, error) { return c.stop(n) }))
+	mux.HandleFunc("POST /api/projects/{name}/archive", wrap("archive", func(n string, _ apiBody) (map[string]any, error) { return c.archive(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/restart", wrap("restart", func(n string, _ apiBody) (map[string]any, error) { return c.restart(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/inbox", wrap("inbox", func(n string, b apiBody) (map[string]any, error) { return c.inbox(n, b) }))
 	mux.HandleFunc("POST /api/projects/{name}/assets", func(w http.ResponseWriter, r *http.Request) {
