@@ -173,8 +173,8 @@ func (c *controller) create(name, brief, remote, ladder string) (map[string]any,
 	switch {
 	case !nameRe.MatchString(name):
 		return nil, apiErr{400, "name must be lowercase letters, digits and dashes (max 40)"}
-	case len(strings.TrimSpace(brief)) < 20 || len(brief) > 8000:
-		return nil, apiErr{400, "brief must be 20 to 8000 characters (goal, stack, what done looks like)"}
+	case len(strings.TrimSpace(brief)) < 20 || len(brief) > 16000:
+		return nil, apiErr{400, "brief must be 20 to 16000 characters (goal, stack, what done looks like)"}
 	case remote != "" && !remoteRe.MatchString(remote):
 		return nil, apiErr{400, "remote must look like git@github.com:owner/repo.git"}
 	case ladder != "" && !ladderRe.MatchString(ladder):
