@@ -96,13 +96,20 @@ func lineClass(l string) string {
 	return ""
 }
 
-const loginCSS = `body{margin:0;font:14px/1.45 system-ui,sans-serif;background:#0f1218;color:#d6d9e0}
-form{max-width:320px;margin:20vh auto;background:#171b25;border:1px solid #232734;border-radius:12px;padding:1.5rem}form h1{margin-top:0}
-input{width:100%;box-sizing:border-box;padding:.6rem;margin:.5rem 0 1rem;border-radius:8px;border:1px solid #2b3148;background:#0f1218;color:#fff}
-button{width:100%;padding:.6rem;border:0;border-radius:8px;background:#3b66d4;color:#fff;font-weight:600;cursor:pointer}.err{color:#f08a8a}`
+const loginCSS = `*{box-sizing:border-box}html{color-scheme:dark}
+body{margin:0;min-height:100dvh;font:16px/1.45 system-ui,sans-serif;background:#0f1218;color:#d6d9e0;
+padding:max(1rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left));
+display:flex;align-items:center;justify-content:center}
+form{width:100%;max-width:360px;margin:0;background:#171b25;border:1px solid #232734;border-radius:12px;padding:1.25rem 1.35rem;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+form h1{margin:0 0 .85rem;font-size:1.35rem;color:#5fd4b0}
+label{display:block;font-size:.8rem;color:#8b93a7;margin-bottom:.35rem}
+input{width:100%;padding:.75rem .8rem;margin:0 0 1rem;border-radius:8px;border:1px solid #2b3148;background:#0f1218;color:#fff;font-size:16px}
+input:focus{outline:2px solid #8fb0ee;outline-offset:1px}
+button{width:100%;min-height:2.75rem;padding:.75rem;border:0;border-radius:8px;background:#3b66d4;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button:active{filter:brightness(1.08)}.err{color:#f08a8a;margin:0 0 .75rem}`
 
-var loginPage = template.Must(template.New("l").Parse(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>openloop</title><style>` + loginCSS + `</style>
-<form method=post action=/login><h1>◯ openloop</h1>{{if .}}<div class=err>Wrong token.</div>{{end}}<input type=password name=token placeholder="Access token" autofocus><button>Sign in</button></form>`))
+var loginPage = template.Must(template.New("l").Parse(`<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>openloop</title><style>` + loginCSS + `</style>
+<form method=post action=/login><h1>◯ openloop</h1>{{if .}}<div class=err>Wrong token.</div>{{end}}<label for=token>Access token</label><input id=token type=password name=token placeholder="paste token" autocomplete=current-password autocapitalize=off autocorrect=off spellcheck=false autofocus><button type=submit>Sign in</button></form></html>`))
 
 func tokenCookie(token string) string {
 	h := sha256.Sum256([]byte("openloop-session:" + token))

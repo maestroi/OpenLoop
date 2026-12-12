@@ -528,12 +528,20 @@ func TestLoginFlow(t *testing.T) {
 	srv := httptest.NewServer(serveHandler([]string{dir}, "tok"))
 	defer srv.Close()
 	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, _ := http.NewRequest("GET", srv.URL, nil)
+	req, _ := http.NewRequest("GET", srv.URL+"/login", nil)
+	r, _ := noFollow.Do(req)
+	body, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	html := string(body)
+	if r.StatusCode != 200 || !strings.Contains(html, "font-size:16px") || !strings.Contains(html, "safe-area-inset") {
+		t.Fatalf("login page should be mobile-safe (16px inputs, safe-area padding): %d %.200s", r.StatusCode, html)
+	}
+	req, _ = http.NewRequest("GET", srv.URL, nil)
 	req.Header.Set("Accept", "text/html")
 	if r, _ := noFollow.Do(req); r.StatusCode != 303 || r.Header.Get("Location") != "/login" {
 		t.Fatalf("browser without cookie should go to /login: %d", r.StatusCode)
 	}
-	r, _ := noFollow.PostForm(srv.URL+"/login", url.Values{"token": {"wrong"}})
+	r, _ = noFollow.PostForm(srv.URL+"/login", url.Values{"token": {"wrong"}})
 	if r.StatusCode != 401 || len(r.Cookies()) != 0 {
 		t.Fatalf("bad token: %d cookies %v", r.StatusCode, r.Cookies())
 	}
