@@ -13,8 +13,9 @@ const router = useRouter()
 const name = computed(() => String(route.params.name))
 const lines = ref<string[]>([])
 const follow = ref(true)
+const phone = typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches
 const errorsOnly = ref(false)
-const lastHour = ref(false)
+const lastHour = ref(phone) // phones: last hour by default so the stream fits a glance
 const sessions = ref<{ id: string; title: string; date: string }[]>([])
 const session = computed(() => String(route.query.session ?? ''))
 const MAX = 5000

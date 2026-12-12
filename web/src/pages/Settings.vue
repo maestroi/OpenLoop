@@ -67,6 +67,7 @@ async function save() {
           <span v-if="consultMsg" class="dim"> · {{ consultMsg }}</span>
         </p>
         <h2>Loop</h2>
+        <p class="dim">Start, stop and restart live here so Overview stays a glance surface (especially on a phone).</p>
         <ProjectControls :name="name" />
       </template>
     </section>

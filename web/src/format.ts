@@ -22,6 +22,15 @@ export function lineClass(l: string): string {
 export function ago(ts: string, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - new Date(ts).getTime()) / 1000))
   if (Number.isNaN(s)) return ''
+  return sinceSecs(s)
+}
+
+/** Relative age from a unix-ms instant (live "updated Xs ago"). */
+export function since(thenMs: number, nowMs: number): string {
+  return sinceSecs(Math.max(0, Math.floor((nowMs - thenMs) / 1000)))
+}
+
+function sinceSecs(s: number): string {
   return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`
 }
 

@@ -40,17 +40,19 @@ export function connectEvents(name: string, h: Handlers): () => void {
 
 // useProject: the project's overview, kept current. The snapshot is fetched on every (re)connect, so after the server
 // restarts (every deploy) the page catches up by itself.
-export function useProject(name: string): { state: Ref<Overview | null>; connected: Ref<boolean>; error: Ref<string> } {
+export function useProject(name: string): { state: Ref<Overview | null>; connected: Ref<boolean>; error: Ref<string>; updatedAt: Ref<number> } {
   const state = ref<Overview | null>(null) as Ref<Overview | null>
   const connected = ref(false)
   const error = ref('')
+  const updatedAt = ref(Date.now())
+  const touch = () => { updatedAt.value = Date.now() }
   const load = async () => {
-    try { state.value = await getJSON<Overview>(projectPath(name)); error.value = '' } catch (e: any) { error.value = String(e.message ?? e) }
+    try { state.value = await getJSON<Overview>(projectPath(name)); error.value = ''; touch() } catch (e: any) { error.value = String(e.message ?? e) }
   }
   connectEvents(name, {
     onopen: () => { connected.value = true; load() },
     onerror: () => { connected.value = false },
-    onevent: (t, data) => { if (state.value) applyEvent(state.value, t, data) },
+    onevent: (t, data) => { if (state.value) { applyEvent(state.value, t, data); touch() } },
   })
-  return { state, connected, error }
+  return { state, connected, error, updatedAt }
 }

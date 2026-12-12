@@ -20,9 +20,11 @@ const ms = computed(() => milestoneShare(props.p.milestones))
 const rungs = ref([...(props.p.ladder ?? '').split(',').map((s) => s.trim()), '', '', ''].slice(0, 3))
 const file = ref<HTMLInputElement | null>(null)
 const nowOpen = ref(false)
+const menu = ref(false)
 
 async function act(action: 'connect' | 'start' | 'stop' | 'archive') {
   if (action === 'archive' && !confirm(`Archive ${props.p.name}? It leaves this list; its repo and files are kept.`)) return
+  menu.value = false
   try { emit('message', (await post<{ message?: string }>(projectPath(props.p.name, `/${action}`))).message ?? 'ok', false); emit('changed') } catch (e: any) { emit('message', String(e.message ?? e), true) }
 }
 async function saveLadder() {
@@ -39,12 +41,17 @@ async function upload() {
   <article class="pcard card">
     <div class="phead">
       <router-link :to="`/p/${encodeURIComponent(p.name)}/overview`" class="pname">{{ p.name }}</router-link>
-      <span class="pill" :class="p.state">{{ p.state }}</span>
+      <span class="pill state-pill" :class="p.state">{{ p.state }}</span>
       <span v-if="isAdmin()" class="pactions">
         <button v-if="p.state === 'awaiting-key'" class="btn" @click="act('connect')">connect</button>
         <button v-else-if="p.state === 'running'" class="btn stop" @click="act('stop')">stop</button>
         <button v-else class="btn" @click="act('start')">start</button>
-        <button v-if="p.state !== 'running'" class="btn ghost" title="Remove from this list; the repo and files are kept" @click="act('archive')">archive</button>
+        <div v-if="p.state !== 'running'" class="more-wrap">
+          <button type="button" class="btn ghost more-btn" :aria-expanded="menu" @click="menu = !menu" aria-label="More actions">⋯</button>
+          <div v-if="menu" class="more-menu">
+            <button type="button" class="btn ghost" @click="act('archive')">archive</button>
+          </div>
+        </div>
       </span>
     </div>
     <div class="bar"><i v-if="ms" class="done" :style="{ width: (100 * ms.done) / ms.total + '%' }"></i><template v-else><i class="done" :style="{ width: pct(p.done) + '%' }"></i><i class="blocked" :style="{ width: pct(p.blocked) + '%' }"></i></template></div>
