@@ -85,7 +85,7 @@ func TestExecutable(t *testing.T) {
 		head string
 		want bool
 	}{{"spec.md", "# CH", false}, {"rom.ch8", "\x00\xe0", false}, {"ref.png", "\x89PNG", false}, {"tool", "\x7fELF", true}, {"setup.exe", "", true},
-		{"x.txt", "MZ\x90\x00", true}, {"run", "#!/b", true}, {"install.sh", "echo", true}, {"opcodes.json", "{\"a\"", false}} {
+		{"x.txt", "MZ\x90\x00", true}, {"run", "#!/b", true}, {"install.sh", "echo", true}, {"opcodes.json", "{\"a\"", false}, {"TST8080.COM", "\xc3\xab\x01", false}} {
 		if executable(c.name, []byte(c.head)) != c.want {
 			t.Errorf("executable(%q, %q) != %v", c.name, c.head, c.want)
 		}

@@ -129,7 +129,7 @@ var refDialer = &net.Dialer{Timeout: 30 * time.Second, Control: func(_, address 
 
 // executable: references are documentation and data only. Refused by name (installers, binaries, scripts) or by content
 // (ELF, Windows PE, Mach-O, a #! script), whatever the name says.
-var execExtRe = regexp.MustCompile(`(?i)\.(exe|dll|so|dylib|msi|deb|rpm|apk|appimage|dmg|pkg|sh|bash|bat|cmd|ps1|vbs|jar|py|pl|rb|js|mjs|bin\.exe|elf|com|scr)$`)
+var execExtRe = regexp.MustCompile(`(?i)\.(exe|dll|so|dylib|msi|deb|rpm|apk|appimage|dmg|pkg|sh|bash|bat|cmd|ps1|vbs|jar|py|pl|rb|js|mjs|bin\.exe|elf|scr)$`) // not .com: CP/M test programs are data for an emulator; a DOS .com cannot run on the Linux hosts, an MZ one is caught by its header
 
 func executable(name string, head []byte) bool {
 	if execExtRe.MatchString(name) {
