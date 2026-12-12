@@ -93,6 +93,7 @@ func main() {
 	if maybeRegress(repo, planPath, &checkGreens, log) {
 		greens = triageEvery
 	}
+	queueCI(repo, planPath, false, log) // the lead below sees it in the plan
 	maybeTriage(repo, &greens, log)
 	if l, _, _ := nextIncrement(planPath); l != "" && planChangedSinceTighten(repo) {
 		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and the last 40 lines of NOTES.md (if present; never the whole file, it holds the full history) in %s. Do not split items: each is a milestone a session works on until its check passes. If several unchecked increments only verify the same test or lock the same ratchet entry, keep just one of them (the last) and delete the others; never fold a verify step into a fix increment. An unchecked increment that only adds a test which fails until a later increment's fix must be merged with that fix into one increment (verify.sh must pass after every increment). Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
