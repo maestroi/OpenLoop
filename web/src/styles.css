@@ -268,3 +268,9 @@ h2 .more { float: right; text-transform: none; letter-spacing: 0; font-size: 12p
 .stats { grid-template-columns: repeat(6, 1fr); }
 .stats .more { font-size: 12px; text-decoration: none; }
 .overview .cols > .card, .overview .cols > .stack { height: 21rem; }
+.metricscard { margin-top: 1rem; }
+.metricscard .mgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .5rem 1rem; margin: .5rem 0; }
+.metricscard dt { color: var(--dim); font-size: .8rem; }
+.metricscard dd { margin: 0; font-size: 1.1rem; }
+.metricscard table { width: 100%; }
+.metricscard td:first-child { max-width: 32rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -11,6 +11,7 @@ import TicketsCard from '../components/TicketsCard.vue'
 import Timeline from '../components/Timeline.vue'
 import LogTail from '../components/LogTail.vue'
 import ProjectControls from '../components/ProjectControls.vue'
+import MetricsCard from '../components/MetricsCard.vue'
 
 const route = useRoute()
 const name = computed(() => String(route.params.name))
@@ -37,6 +38,7 @@ const { state, connected, error } = useProject(name.value)
         <Timeline :name="name" :events="state.timeline" />
         <LogTail :lines="state.logTail" />
       </div>
+      <MetricsCard :name="name" />
     </template>
   </main>
 </template>

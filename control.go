@@ -560,6 +560,20 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 	mux.HandleFunc("POST /api/projects/{name}/connect", wrap("connect", func(n string, _ apiBody) (map[string]any, error) { return c.connect(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/start", wrap("start", func(n string, _ apiBody) (map[string]any, error) { return c.start(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/stop", wrap("stop", func(n string, _ apiBody) (map[string]any, error) { return c.stop(n) }))
+	mux.HandleFunc("POST /api/projects/{name}/playable", wrap("playable", func(n string, _ apiBody) (map[string]any, error) {
+		env, err := c.readEnv(n)
+		if err != nil {
+			return nil, err
+		}
+		events, err := readMetrics(env["REPO"])
+		if err == nil {
+			err = recordPlayable(env["REPO"], events)
+		}
+		if err != nil {
+			return nil, apiErr{409, err.Error()}
+		}
+		return map[string]any{"name": n, "message": "Recorded: a person played it at " + gitHead(env["REPO"])[:7] + "."}, nil
+	}))
 	mux.HandleFunc("POST /api/projects/{name}/archive", wrap("archive", func(n string, _ apiBody) (map[string]any, error) { return c.archive(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/restart", wrap("restart", func(n string, _ apiBody) (map[string]any, error) { return c.restart(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/inbox", wrap("inbox", func(n string, b apiBody) (map[string]any, error) { return c.inbox(n, b) }))

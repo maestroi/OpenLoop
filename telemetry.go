@@ -199,10 +199,7 @@ func metricsCommand(action, repo string) error {
 		return err
 	}
 	if action == "record-playable" {
-		if len(events) == 0 || gitHead(repo) == "" || gitDirty(repo) {
-			return errors.New("record-playable requires a clean committed candidate with run metrics")
-		}
-		if err := recordMetric(repo, metricEvent{Kind: "human-playable"}); err != nil {
+		if err := recordPlayable(repo, events); err != nil {
 			return err
 		}
 		fmt.Println("Recorded human-confirmed play for", gitHead(repo))
@@ -211,6 +208,14 @@ func metricsCommand(action, repo string) error {
 	out := json.NewEncoder(os.Stdout)
 	out.SetIndent("", "  ")
 	return out.Encode(summarizeMetrics(events))
+}
+
+// recordPlayable stamps a person-confirmed play of the current commit (CLI and the Overview's button).
+func recordPlayable(repo string, events []metricEvent) error {
+	if len(events) == 0 || gitHead(repo) == "" {
+		return errors.New("no run metrics yet: the loop records them from its next start")
+	}
+	return recordMetric(repo, metricEvent{Kind: "human-playable"})
 }
 
 func metricMilestone(role, line string) string {
