@@ -30,16 +30,13 @@ async function create() {
 </script>
 
 <template>
-  <section class="card">
-    <h2>New project</h2>
-    <form class="newproject" @submit.prevent="create">
-      <label>Name (letters, digits, dashes)<input v-model="name" placeholder="qwenboy" required pattern="[a-z0-9][a-z0-9\-]{0,39}" /></label>
-      <label>Brief: what to build, language/stack, and what "working" looks like. It becomes GOAL.md.<textarea v-model="brief" rows="6" required></textarea></label>
-      <label class="check"><input v-model="evidence" type="checkbox" /> Add the evidence rule (the agent must build a proof-of-work check first and may not claim what it did not run). Recommended.</label>
-      <label class="check"><input v-model="tdd" type="checkbox" /> Enforce test-first (every code change needs a new test in its own file that fails on the old code). Recommended.</label>
-      <label>GitHub repository over SSH, e.g. git@github.com:you/qwenboy.git (create it empty first; leave blank for a local-only project)<input v-model="remote" placeholder="git@github.com:owner/repo.git" /></label>
-      <div>Models <RungSelect v-model="rungs" :models="models" /></div>
-      <button class="btn">create</button>
-    </form>
-  </section>
+  <form class="newproject" @submit.prevent="create">
+    <label>Name (letters, digits, dashes)<input v-model="name" placeholder="qwenboy" required pattern="[a-z0-9][a-z0-9\-]{0,39}" /></label>
+    <label>Brief: what to build, language/stack, and what "working" looks like. It becomes GOAL.md.<textarea v-model="brief" rows="5" required></textarea></label>
+    <label class="check"><input v-model="evidence" type="checkbox" /> Add the evidence rule (proof-of-work check first; no claims without a run). Recommended.</label>
+    <label class="check"><input v-model="tdd" type="checkbox" /> Enforce test-first (each change needs a failing test first). Recommended.</label>
+    <label>GitHub SSH remote (empty repo; blank = local only)<input v-model="remote" placeholder="git@github.com:owner/repo.git" /></label>
+    <div class="models-row"><span class="dim">Models</span> <RungSelect v-model="rungs" :models="models" /></div>
+    <button class="btn">Create</button>
+  </form>
 </template>

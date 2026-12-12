@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import Projects from './Projects.vue'
 import { resetWhoami } from '../whoami'
 
@@ -18,11 +19,24 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const mountPage = () => mount(Projects, { global: { stubs: { RouterLink: RouterLinkStub } } })
+const mountPage = async (hash = '') => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/projects', component: Projects }],
+  })
+  await router.push(`/projects${hash}`)
+  await router.isReady()
+  return mount(Projects, {
+    global: {
+      plugins: [router],
+      stubs: { RouterLink: RouterLinkStub },
+    },
+  })
+}
 
 describe('Projects', () => {
   it('lists cards with state, progress and now line', async () => {
-    const w = mountPage()
+    const w = await mountPage()
     await flushPromises()
     const cards = w.findAll('.pcard')
     expect(cards).toHaveLength(2)
@@ -33,20 +47,30 @@ describe('Projects', () => {
     expect((cards[0].find('.bar i.done').element as HTMLElement).style.width).toBe('60%')
   })
 
-  it('viewer sees no Start/Stop and no new-project form', async () => {
-    const w = mountPage()
+  it('viewer sees no Start/Stop and no create entry', async () => {
+    const w = await mountPage()
     await flushPromises()
-    expect(w.findAll('button').map((b) => b.text()).filter((t) => /start|stop|connect/i.test(t))).toEqual([])
+    expect(w.findAll('button').map((b) => b.text()).filter((t) => /start|stop|connect|new project/i.test(t))).toEqual([])
     expect(w.find('form.newproject').exists()).toBe(false)
   })
 
-  it('admin sees Stop on a running project, Start on a stopped one, and the new-project form', async () => {
+  it('admin sees Stop/Start and opens create from the header button', async () => {
     role = 'admin'
-    const w = mountPage()
+    const w = await mountPage()
     await flushPromises()
     const cards = w.findAll('.pcard')
     expect(cards[0].findAll('button').map((b) => b.text())).toContain('stop')
     expect(cards[1].findAll('button').map((b) => b.text())).toContain('start')
+    expect(w.find('form.newproject').exists()).toBe(false)
+    await w.find('.plist-head .btn').trigger('click')
+    expect(w.find('form.newproject').exists()).toBe(true)
+    role = 'viewer'
+  })
+
+  it('admin opens create from #new', async () => {
+    role = 'admin'
+    const w = await mountPage('#new')
+    await flushPromises()
     expect(w.find('form.newproject').exists()).toBe(true)
     role = 'viewer'
   })

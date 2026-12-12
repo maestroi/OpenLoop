@@ -19,6 +19,7 @@ const pct = (n: number) => (total.value ? (100 * n) / total.value : 0)
 const ms = computed(() => milestoneShare(props.p.milestones))
 const rungs = ref([...(props.p.ladder ?? '').split(',').map((s) => s.trim()), '', '', ''].slice(0, 3))
 const file = ref<HTMLInputElement | null>(null)
+const nowOpen = ref(false)
 
 async function act(action: 'connect' | 'start' | 'stop') {
   try { emit('message', (await post<{ message?: string }>(projectPath(props.p.name, `/${action}`))).message ?? 'ok', false); emit('changed') } catch (e: any) { emit('message', String(e.message ?? e), true) }
@@ -45,8 +46,9 @@ async function upload() {
       </span>
     </div>
     <div class="bar"><i v-if="ms" class="done" :style="{ width: (100 * ms.done) / ms.total + '%' }"></i><template v-else><i class="done" :style="{ width: pct(p.done) + '%' }"></i><i class="blocked" :style="{ width: pct(p.blocked) + '%' }"></i></template></div>
-    <p class="dim"><template v-if="ms">{{ ms.done }}/{{ ms.total }} milestones · </template>{{ p.done }} done · {{ p.open }} open · {{ p.blocked }} blocked</p>
-    <p class="nowline">{{ p.now }}</p>
+    <p class="counts dim"><template v-if="ms">{{ ms.done }}/{{ ms.total }} milestones · </template>{{ p.done }} done · {{ p.open }} open · {{ p.blocked }} blocked</p>
+    <p v-if="p.now" class="nowline" :title="p.now" :class="{ open: nowOpen }" @click="nowOpen = !nowOpen">{{ p.now }}</p>
+    <p v-else class="nowline idle dim">idle</p>
     <div v-if="isAdmin() && p.pubKey" class="guide">
       <b>Next: give this project write access to {{ p.remote }}</b>
       <ol>
@@ -57,7 +59,7 @@ async function upload() {
       <pre class="key">{{ p.pubKey }}</pre>
       <button class="btn" @click="copyText(p.pubKey!)">copy key</button>
     </div>
-    <details v-if="isAdmin() && p.state !== 'awaiting-key'">
+    <details v-if="isAdmin() && p.state !== 'awaiting-key'" class="pfiles">
       <summary class="dim">Models, ROMs and other files</summary>
       <p class="dim">Models (1st try, then escalate; applies at the next start)</p>
       <RungSelect v-model="rungs" :models="models" /> <button class="btn" @click="saveLadder">save models</button>
