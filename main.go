@@ -255,6 +255,13 @@ func main() {
 				}
 				return checkProved
 			}
+			if role == "ux" {
+				if d := dropOutside(repo, headBefore, uxMayWrite); len(d) > 0 {
+					log.log("ux: dropped the tester's writes outside NOTES.md/PLAN.md: %s", strings.Join(d, ", "))
+					gitCommit(repo, "openloop: drop tester writes outside NOTES.md/PLAN.md")
+					kept = gitHead(repo)
+				}
+			}
 			if contains(changedFiles(repo, headBefore), "verify.sh") {
 				why = "session modified verify.sh, which is not allowed"
 			} else if w := roleGuard(role, changedFiles(repo, headBefore)); w != "" {
