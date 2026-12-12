@@ -8,7 +8,7 @@ interface Totals { sessions: number; sessionMs: number; tokens: Record<string, n
 export interface Metrics extends Totals {
   startedAt?: string; verifiedMilestones: number; tokensPerVerifiedMilestone?: number
   budgetStops: number; budgetStopPct?: number; endReasons: Record<string, number>; toolCallPct: Record<string, number>
-  milestones: Record<string, Totals & { verified: boolean }>; firstHumanPlayableMs?: number; fullAcceptanceMs?: number
+  milestones: Record<string, Totals & { verified: boolean }>; firstHumanPlayableMs?: number; firstPlayTestPassedMs?: number; fullAcceptanceMs?: number
 }
 const props = defineProps<{ name: string }>()
 const { isAdmin } = useWhoami()
@@ -43,7 +43,8 @@ async function playable() {
     <p v-if="!m?.startedAt" class="dim">no metrics yet: the loop records them from its next start on the current binary</p>
     <template v-else>
       <dl class="mgrid">
-        <div><dt>first playable</dt><dd>{{ dur(m.firstHumanPlayableMs) }}</dd></div>
+        <div><dt title="first [ux] item: a blind tester played the real product and it passed">first play-test passed</dt><dd>{{ dur(m.firstPlayTestPassedMs) }}</dd></div>
+        <div><dt title="you pressed 'played it: works'">you played it</dt><dd>{{ dur(m.firstHumanPlayableMs) }}</dd></div>
         <div><dt>all checks green</dt><dd>{{ dur(m.fullAcceptanceMs) }}</dd></div>
         <div><dt>milestones verified</dt><dd>{{ m.verifiedMilestones }}</dd></div>
         <div><dt>sessions</dt><dd>{{ m.sessions }} <span class="dim">({{ dur(m.sessionMs) }} model)</span></dd></div>

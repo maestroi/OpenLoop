@@ -57,3 +57,11 @@ func TestMetricsChargesFailedAndUnclosedWork(t *testing.T) {
 		t.Fatalf("unexpected timeline or counters: %#v", r)
 	}
 }
+
+func TestFirstPlayTestPassed(t *testing.T) {
+	start := time.Unix(1000, 0)
+	r := summarizeMetrics([]metricEvent{{Kind: "run-start", At: start}, {Kind: "ux-verified", At: start.Add(time.Hour)}, {Kind: "ux-verified", At: start.Add(2 * time.Hour)}})
+	if r.FirstUX == nil || *r.FirstUX != time.Hour.Milliseconds() {
+		t.Fatalf("first play-test passed should be the first ux close, got %v", r.FirstUX)
+	}
+}

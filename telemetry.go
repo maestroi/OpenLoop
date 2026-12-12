@@ -130,6 +130,7 @@ type metricsReport struct {
 	ToolPct       map[string]float64           `json:"toolCallPct"`
 	Milestones    map[string]*milestoneMetrics `json:"milestones"`
 	FirstPlayable *int64                       `json:"firstHumanPlayableMs,omitempty"`
+	FirstUX       *int64                       `json:"firstPlayTestPassedMs,omitempty"`
 	Completed     *int64                       `json:"fullAcceptanceMs,omitempty"`
 	Events        []metricEvent                `json:"events"`
 }
@@ -174,6 +175,9 @@ func summarizeMetrics(events []metricEvent) metricsReport {
 		case e.Kind == "human-playable" && r.StartedAt != nil && r.FirstPlayable == nil:
 			ms := e.At.Sub(*r.StartedAt).Milliseconds()
 			r.FirstPlayable = &ms
+		case e.Kind == "ux-verified" && r.StartedAt != nil && r.FirstUX == nil:
+			ms := e.At.Sub(*r.StartedAt).Milliseconds()
+			r.FirstUX = &ms
 		case e.Kind == "goal-verified" && r.StartedAt != nil:
 			ms := e.At.Sub(*r.StartedAt).Milliseconds()
 			r.Completed = &ms
