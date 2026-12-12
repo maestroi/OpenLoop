@@ -1,11 +1,40 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import ProofRow from './ProofRow.vue'
 import ProofList from './ProofList.vue'
+import ProofCard from './ProofCard.vue'
+import EvidenceViewer from './EvidenceViewer.vue'
 import LogView from './LogView.vue'
 import type { ProofRow as Row } from '../types'
 
 const row = (o: Partial<Row>): Row => ({ check: 'c', pass: true, ran: true, ...o })
+
+describe('EvidenceViewer', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows ours, reference, diff, and fetched report text', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('metric 42\n', { status: 200, headers: { 'Content-Type': 'text/plain' } })))
+    const w = mount(EvidenceViewer, {
+      props: { name: 'proj', row: row({ check: 'flags', ours: 'flags.png', ref: 'flags.ref.png', report: 'flags.txt' }) },
+    })
+    expect(w.find('[aria-labelledby="ev-title"]').exists()).toBe(true)
+    expect(w.find('#ev-title').text()).toContain('flags')
+    expect(w.find('img[alt="ours"]').exists()).toBe(true)
+    expect(w.find('img[alt="reference"]').exists()).toBe(true)
+    expect(w.find('.diff').exists()).toBe(true)
+    await flushPromises()
+    expect(w.find('pre.report').text()).toContain('metric 42')
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/evidence?p=proj&f=flags.txt'), expect.anything())
+  })
+
+  it('emits close on Escape and Close button', async () => {
+    const w = mount(EvidenceViewer, { props: { name: 'x', row: row({ ours: 'a.png' }) } })
+    await w.find('button[aria-label="Close"]').trigger('click')
+    expect(w.emitted('close')).toHaveLength(1)
+    await w.find('dialog').trigger('keydown.escape')
+    expect(w.emitted('close')).toHaveLength(2)
+  })
+})
 
 describe('ProofRow', () => {
   it('shows ratchet metric and trend arrow', () => {
@@ -24,6 +53,21 @@ describe('ProofRow', () => {
     await w.find('.head').trigger('click')
     expect(w.find('.diff').exists()).toBe(true)
     expect(w.findAll('.history li')).toHaveLength(3)
+  })
+  it('opens EvidenceViewer when a frame is clicked', async () => {
+    const w = mount(ProofRow, { props: { name: 'x', row: row({ ours: 'c.png', ref: 'c.ref.png' }) } })
+    expect(w.findComponent(EvidenceViewer).exists()).toBe(false)
+    await w.find('.frames').trigger('click')
+    expect(w.findComponent(EvidenceViewer).exists()).toBe(true)
+  })
+})
+
+describe('ProofCard', () => {
+  it('opens EvidenceViewer when a frame is clicked', async () => {
+    const w = mount(ProofCard, { props: { name: 'x', proof: row({ ours: 'c.png' }) } })
+    expect(w.findComponent(EvidenceViewer).exists()).toBe(false)
+    await w.find('.frames').trigger('click')
+    expect(w.findComponent(EvidenceViewer).exists()).toBe(true)
   })
 })
 

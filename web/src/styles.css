@@ -274,3 +274,42 @@ h2 .more { float: right; text-transform: none; letter-spacing: 0; font-size: 12p
 .metricscard dd { margin: 0; font-size: 1.1rem; }
 .metricscard table { width: 100%; }
 .metricscard td:first-child { max-width: 32rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* evidence viewer modal */
+.ev-dlg .ev-panel { width: min(960px, calc(100vw - 1.5rem)); max-height: min(92vh, 900px); }
+.ev-panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .75rem; align-items: start; }
+.ev-pane { margin: 0; min-width: 0; }
+.ev-pane figcaption, .report-pane > .cap { color: var(--dim); font-size: 12px; text-align: center; margin-bottom: .35rem; display: block; }
+.ev-pane img { width: 100%; image-rendering: pixelated; background: #000; display: block; border-radius: 6px; }
+.ev-pane .diff { position: relative; width: 100%; background: #000; border-radius: 6px; overflow: hidden; }
+.ev-pane .diff img { width: 100%; display: block; image-rendering: pixelated; }
+.ev-pane .diff img.over { position: absolute; inset: 0; mix-blend-mode: difference; }
+.report-pane pre.report { margin: 0; max-height: 40vh; overflow: auto; background: #07080b; border-radius: 6px; padding: .6rem .7rem; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; }
+.frames[role=button] { cursor: pointer; }
+.frames[role=button]:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+.open-ev { font-size: 12px; align-self: center; }
+.proofrow .foot .view-ev { margin-left: auto; }
+
+/* phone / narrow */
+@media (max-width: 700px) {
+  .topbar { padding: .45rem .75rem; flex-wrap: wrap; gap: .45rem; }
+  .topbar.global, .topbar.project { padding: .4rem .75rem; }
+  .topbar nav { display: flex; flex-wrap: nowrap; gap: .15rem; overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  .topbar nav a { white-space: nowrap; padding: .2rem .55rem; }
+  main { padding: .75rem; }
+  .stats { grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+  .prooflist { grid-template-columns: 1fr; }
+  .prooflist .proofrow { min-height: 0; }
+  .proofrow .frames figure, .proofrow .diff { width: min(100%, 240px); }
+  .proofrow .frames { flex-wrap: wrap; }
+  .overview .cols > .card, .overview .cols > .stack { height: auto; max-height: none; }
+  .overview .halves > .card { height: auto; min-height: 14rem; }
+  .controls { flex-wrap: wrap; }
+  main.logs, main.planpage, main.files { grid-template-columns: 1fr; }
+  .settings dl { grid-template-columns: 1fr; }
+  .ev-dlg .ev-panel { width: calc(100vw - 1rem); max-height: 94vh; padding: .85rem; }
+  .ev-panes { grid-template-columns: 1fr; }
+  .report-pane pre.report { max-height: 50vh; }
+  .create-panel { width: calc(100vw - 1rem); }
+  .pgrid { grid-template-columns: 1fr; }
+}
