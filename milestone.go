@@ -172,3 +172,30 @@ func restorePlan(repo, head string) {
 	exec.Command("git", "-C", repo, "checkout", head, "--", "PLAN.md").Run()
 	exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "openloop: restore PLAN.md (a session may not edit its own item)").Run()
 }
+
+// itemCheck is the plan item's check, except for a [ux] item: the tester's play is its check, and a check line there
+// (qwenchip-8: "the tester's report in notes/UX.md") asks for files the tester may not write.
+func itemCheck(role, item string) string {
+	if role == "ux" {
+		return ""
+	}
+	return milestoneCheck(item)
+}
+
+// saveAttempt writes everything the session changed since head (commits and the dirty tree, untracked files included) to
+// .git/openloop-attempt.patch and returns its path, or "" if nothing changed. The tree is left as it was. A red ending
+// resets all of it; the next attempt can apply the patch instead of redoing 50 minutes of work.
+func saveAttempt(repo, head string) string {
+	p := repo + "/.git/openloop-attempt.patch"
+	os.Remove(p)
+	if gitHead(repo) == head && !gitDirty(repo) {
+		return ""
+	}
+	exec.Command("git", "-C", repo, "add", "-A").Run()
+	out, _ := exec.Command("git", "-C", repo, "diff", "--binary", "--cached", head).Output()
+	exec.Command("git", "-C", repo, "reset", "-q").Run()
+	if len(out) == 0 || os.WriteFile(p, out, 0644) != nil {
+		return ""
+	}
+	return p
+}

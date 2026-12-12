@@ -175,7 +175,7 @@ func main() {
 			prompt = rolePrompt(role, repo, line, lastFail)
 		}
 		start := time.Now()
-		check := milestoneCheck(planItem) // often on a wrapped line
+		check := itemCheck(role, planItem) // often on a wrapped line
 		if milestoneBase(repo, line, "") == "" {
 			setMilestoneBase(repo, line, headBefore) // under .git: survives restarts, so QA sees the whole milestone
 		}
@@ -236,6 +236,7 @@ func main() {
 				findings = handoff(repo, modelFor("increment", attempts[line]), log) // the session's own summary, before anything is reset
 			}
 		}
+		attemptPatch := saveAttempt(repo, headBefore) // before keepGreen drops a red tail
 		claim := milestoneClaimed(repo)
 		kept := keepGreen(repo, headBefore, line, keepBack) // committed green progress survives a red ending
 		if kept != headBefore {
@@ -301,6 +302,9 @@ func main() {
 				reason += "\nWhat that session found before it was stopped (start from this, do not redo it):\n" + findings
 			}
 			lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
+			if kept == headBefore && attemptPatch != "" {
+				lastFail += "\n\nEverything that attempt changed is saved in " + attemptPatch + " (`git apply --3way` it, or read parts of it): reuse what was right, make it green, and commit each green step with its test."
+			}
 			if contradictionRe.MatchString(reason) {
 				greens = triageEvery // the project files disagree: the lead rules on it before the next attempt
 			}

@@ -305,3 +305,34 @@ func TestTddUnlessProven(t *testing.T) {
 		t.Fatalf("a proving check must skip the gate, got %q", got)
 	}
 }
+
+// qwen8080 M5: two 50-minute sessions ended red and every line of their work was reset; the next attempt gets it as a patch.
+func TestSaveAttemptKeepsRevertedWork(t *testing.T) {
+	dir, commit := gitRepo(t)
+	head := commit(true)
+	commit(true)                                                        // a commit the session made
+	os.WriteFile(filepath.Join(dir, "new.rs"), []byte("dcr fix"), 0644) // and uncommitted work
+	p := saveAttempt(dir, head)
+	data, _ := os.ReadFile(p)
+	if p == "" || !strings.Contains(string(data), "dcr fix") || !strings.Contains(string(data), "fc") {
+		t.Fatalf("patch %q misses the session's work:\n%s", p, data)
+	}
+	if !gitDirty(dir) {
+		t.Fatal("saveAttempt must leave the tree as it was")
+	}
+	gitReset(dir, head)
+	if saveAttempt(dir, head) != "" {
+		t.Fatal("no change since head: no patch")
+	}
+}
+
+// qwenchip-8 [ux]: the plan gave the play-test a check naming a file the tester may not write; four attempts broke the write rule.
+func TestUXItemHasNoCheck(t *testing.T) {
+	item := "- [ ] [ux] Skeleton stage, run like a person (check: the tester's report in `notes/UX.md`)"
+	if got := itemCheck("ux", item); got != "" {
+		t.Fatalf("itemCheck(ux) = %q, want none: the tester's play is the check", got)
+	}
+	if got := itemCheck("", "- [ ] M3 IBM (check: `./checks/m3.sh`)"); got != "./checks/m3.sh" {
+		t.Fatalf("itemCheck(M3) = %q", got)
+	}
+}
