@@ -253,7 +253,11 @@ func (c *controller) connect(name string) (map[string]any, error) {
 	}
 	if _, err := os.Stat(filepath.Join(repo, findGoal(repo))); err != nil {
 		brief, _ := os.ReadFile(filepath.Join(c.projDir(), name+".brief"))
-		os.WriteFile(filepath.Join(repo, "GOAL.md"), []byte("# Goal\n\n"+strings.TrimSpace(string(brief))+"\n"), 0644)
+		goal := strings.TrimSpace(string(brief))
+		if !strings.HasPrefix(goal, "# ") { // a pasted GOAL.md brings its own heading
+			goal = "# Goal\n\n" + goal
+		}
+		os.WriteFile(filepath.Join(repo, "GOAL.md"), []byte(goal+"\n"), 0644)
 	}
 	run(repo, nil, time.Minute, "git", "add", "-A")
 	run(repo, nil, time.Minute, "git", "-c", "user.name=openloop", "-c", "user.email=openloop@localhost", "commit", "-qm", "openloop: project brief")
