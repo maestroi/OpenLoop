@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -123,5 +124,23 @@ func TestPRSummary(t *testing.T) {
 	}
 	if strings.Contains(s, "M3") {
 		t.Error("open item listed")
+	}
+}
+
+func TestNewSinceLeavesOutEarlierGoals(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "main").Run()
+	os.WriteFile(filepath.Join(dir, "PLAN-archive.md"), []byte("- [x] M1 old goal skeleton\n- [x] M2 old goal game\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [ ] M1 new goal boots\n"), 0644)
+	gitCommit(dir, "base")
+	exec.Command("git", "-C", dir, "checkout", "-q", "-b", "openloop/next").Run()
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [x] M1 new goal boots\n- [ ] M2 new goal tools\n"), 0644)
+	gitCommit(dir, "work")
+	var got []string
+	for _, it := range newSince(dir, "main") {
+		got = append(got, it.State+" "+it.ID+" "+it.Text)
+	}
+	if strings.Join(got, "|") != "done M1 new goal boots|open M2 new goal tools" {
+		t.Fatalf("got %q", got)
 	}
 }

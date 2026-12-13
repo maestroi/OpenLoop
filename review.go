@@ -226,7 +226,7 @@ func finish(repo string, log *logger) {
 	if err != nil {
 		return
 	}
-	body := prSummary(planWithArchive(repo), len(strings.Split(subjects, "\n")))
+	body := prSummary(newSince(repo, pushRemote()+"/"+base), len(strings.Split(subjects, "\n")))
 	// readRegular refuses a symlink (a session could point TRY-IT.md at a secrets file and publish it in the PR)
 	if try, ok := readRegular(repo + "/TRY-IT.md"); ok && tryItCurrent(repo) {
 		body += "\n\n## Try it yourself\n" + redactBare(strings.TrimSpace(strings.ToValidUTF8(string(try[:min(len(try), 20000)]), "")))
@@ -247,6 +247,26 @@ func finish(repo string, log *logger) {
 		return
 	}
 	log.log("opened draft PR: %s", url)
+}
+
+// newSince is this branch's plan (with its archive) minus the items already finished at ref: after a goal's PR is
+// merged, the next goal's PR listed every milestone of the earlier goals too (qwen8080 #3 showed two M1..M9 runs).
+func newSince(repo, ref string) []planItem {
+	done := map[string]bool{}
+	for _, f := range []string{"PLAN-archive.md", "PLAN.md"} {
+		for _, it := range parsePlan(gitOut(repo, "show", ref+":"+f)) {
+			if it.State == "done" {
+				done[it.ID+" "+it.Text] = true
+			}
+		}
+	}
+	var out []planItem
+	for _, it := range planWithArchive(repo) {
+		if !(it.State == "done" && done[it.ID+" "+it.Text]) {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 // prSummary is the PR description: the milestones the run closed, one line each, how many fix, play-test and regression
