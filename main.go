@@ -74,6 +74,9 @@ func main() {
 		fmt.Println(br)
 		os.Exit(0)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "look" {
+		runLook(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "png" {
 		runPNG(os.Args[2:])
 	}
