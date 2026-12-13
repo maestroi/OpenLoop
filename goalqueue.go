@@ -33,8 +33,9 @@ func queuedGoals(projDir, name string) []string {
 
 // prMerged reports whether branch's pull request is merged with exactly the commit the repo has checked out, so what
 // starts the next goal is what the person reviewed and merged.
-var prMerged = func(repo, branch string) bool {
-	c := exec.Command("gh", "pr", "view", branch, "--json", "state,headRefOid", "--jq", `.state+" "+.headRefOid`)
+// ghRepo is the GitHub owner/name, taken from the project's .env, never from the repo's own git config.
+var prMerged = func(repo, ghRepo, branch string) bool {
+	c := exec.Command("gh", "pr", "view", branch, "--repo", ghRepo, "--json", "state,headRefOid", "--jq", `.state+" "+.headRefOid`)
 	c.Dir = repo
 	out, err := c.Output()
 	return err == nil && strings.TrimSpace(string(out)) == "MERGED "+gitHead(repo)
@@ -56,10 +57,12 @@ func (c *controller) advanceQueue() {
 		// outside the repo), DONE committed on it, and that branch's PR merged at the checked-out commit.
 		repo := env["REPO"]
 		br := gitOut(repo, "symbolic-ref", "--short", "HEAD")
-		if want := env["OPENLOOP_GOAL_BRANCH"]; want != "" && br != want {
+		// Every piece fails closed: no recorded branch or no GitHub remote in the .env means no automatic start.
+		want, gh := env["OPENLOOP_GOAL_BRANCH"], ghRepoOf(env["PROJECT_REMOTE_URL"])
+		if want == "" || br != want || gh == "" {
 			continue
 		}
-		if br == "" || gitOut(repo, "ls-files", "--", "DONE") == "" || !prMerged(repo, br) {
+		if exec.Command("git", "-C", repo, "cat-file", "-e", "HEAD:DONE").Run() != nil || !prMerged(repo, gh, br) {
 			continue
 		}
 		_, err = c.startGoalDir(p.Name, q[0])
@@ -68,6 +71,19 @@ func (c *controller) advanceQueue() {
 			os.RemoveAll(q[0])
 		}
 	}
+}
+
+// ghRepoOf turns git@github.com:owner/name.git or https://github.com/owner/name(.git) into owner/name; "" otherwise.
+func ghRepoOf(url string) string {
+	for _, p := range []string{"git@github.com:", "https://github.com/", "ssh://git@github.com/"} {
+		if rest, ok := strings.CutPrefix(url, p); ok {
+			rest = strings.TrimSuffix(strings.TrimSuffix(rest, "/"), ".git")
+			if o, n, ok := strings.Cut(rest, "/"); ok && o != "" && n != "" && !strings.Contains(n, "/") {
+				return rest
+			}
+		}
+	}
+	return ""
 }
 
 // runQueue checks the queues now and then every queueEvery.

@@ -12,7 +12,7 @@ func TestGoalQueueAdvance(t *testing.T) {
 	repo, _, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true) // goal met: DONE is committed
 	name := "queuey"
 	os.MkdirAll(c.projDir(), 0755)
-	os.WriteFile(c.envPath(name), []byte("REPO="+repo+"\n"), 0600)
+	os.WriteFile(c.envPath(name), []byte("REPO="+repo+"\nPROJECT_REMOTE_URL=git@github.com:me/emu.git\n"), 0600)
 	q := filepath.Join(c.projDir(), name+".goals")
 	for _, g := range []string{"04-software", "03-z80"} {
 		os.MkdirAll(filepath.Join(q, g), 0755)
@@ -22,8 +22,17 @@ func TestGoalQueueAdvance(t *testing.T) {
 	os.MkdirAll(filepath.Join(q, "notes"), 0755) // no GOAL.md: not a queued goal
 
 	merged := false
-	defer func(old func(string, string) bool) { prMerged = old }(prMerged)
-	prMerged = func(_, br string) bool { return merged && br == "openloop/2026-01-01-r1" }
+	defer func(old func(string, string, string) bool) { prMerged = old }(prMerged)
+	prMerged = func(_, gh, br string) bool { return merged && gh == "me/emu" && br == "openloop/2026-01-01-r1" }
+
+	c.advanceQueue() // no goal branch recorded yet: fails closed even when merged
+	merged = true
+	c.advanceQueue()
+	if f.active[name] {
+		t.Fatal("advanced without a recorded goal branch")
+	}
+	c.setEnv(name, map[string]string{"OPENLOOP_GOAL_BRANCH": "openloop/2026-01-01-r1"})
+	merged = false
 
 	c.advanceQueue() // PR not merged yet: wait
 	if f.active[name] || len(queuedGoals(c.projDir(), name)) != 2 {
@@ -65,5 +74,13 @@ func TestGoalQueueAdvance(t *testing.T) {
 	}
 	if a, _ := os.ReadFile(c.Audit); !strings.Contains(string(a), "loop queue-next-goal 03-z80 queuey ok") {
 		t.Fatalf("audit: %s", a)
+	}
+}
+
+func TestGhRepoOf(t *testing.T) {
+	for in, want := range map[string]string{"git@github.com:maestroi/QwenChip-8.git": "maestroi/QwenChip-8", "https://github.com/a/b": "a/b", "https://github.com/a/b.git/": "a/b", "git@gitlab.com:a/b.git": "", "https://github.com/a": "", "": ""} {
+		if got := ghRepoOf(in); got != want {
+			t.Errorf("ghRepoOf(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
