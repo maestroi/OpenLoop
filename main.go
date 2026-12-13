@@ -50,6 +50,17 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "ci" {
 		runCI(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "gate" { // the DONE gate's checks, all of them: exit 1 if any fails
+		failed := failingChecks(".")
+		for _, c := range failed {
+			fmt.Printf("FAIL %s: %s\n", c.Name, c.Cmd)
+		}
+		if len(failed) > 0 {
+			os.Exit(1)
+		}
+		fmt.Println("gate: every acceptance check passes")
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "png" {
 		runPNG(os.Args[2:])
 	}
@@ -443,14 +454,22 @@ func goalMet(repo string, log *logger) bool {
 		gitCommit(repo, "openloop: goal not met")
 		return false
 	}
-	for _, c := range acceptanceChecks(repo) {
-		if ok, out := runCheckOut(repo, c.Cmd); !ok {
-			log.log("DONE claimed but check %q fails (%s); removing DONE", tail(c.Name, 80), firstLines(tail(out, 300), 2))
-			os.Remove(repo + "/DONE")
-			queueRegression(repo+"/PLAN.md", c.Name, fmt.Sprintf("- [ ] regression [%s]: check `%s` fails at the DONE claim. Make it pass again without weakening the check. (check: `%s`)", tail(c.Name, 80), c.Cmd, c.Cmd))
-			gitCommit(repo, "openloop: goal not met (a check fails)")
-			return false
+	if failed := failingChecks(repo); len(failed) > 0 {
+		// one item for every failing check, closed only when all pass together: one at a time, qwen8080 ping-ponged
+		// between "exactly 13 checks/m*.sh" and a 14th script M8's check needs, each fix breaking the other
+		var list []string
+		for i, c := range failed {
+			if i == 8 {
+				list = append(list, fmt.Sprintf("and %d more", len(failed)-8))
+				break
+			}
+			list = append(list, fmt.Sprintf("`%s`", c.Cmd))
 		}
+		log.log("DONE claimed but %d check(s) fail, first %q; removing DONE", len(failed), tail(failed[0].Name, 80))
+		os.Remove(repo + "/DONE")
+		queueRegression(repo+"/PLAN.md", "done-gate", fmt.Sprintf("- [ ] regression [done-gate]: %d check(s) fail at the DONE claim: %s. Run `%s gate` first: it runs every acceptance check and lists each that fails. Make them all pass together without weakening any; if two contradict (fixing one breaks another), change the outdated one's files or layout so both hold, and say which in NOTES.md. (check: `%s gate`)", len(failed), strings.Join(list, "; "), selfExe(), selfExe()))
+		gitCommit(repo, "openloop: goal not met (checks fail)")
+		return false
 	}
 	if queueCI(repo, repo+"/PLAN.md", true, log) {
 		os.Remove(repo + "/DONE")
@@ -1044,6 +1063,17 @@ func blockAt(lines []string, idx int) string {
 // into PLAN-archive.md) proved a note was written once; re-run at DONE it failed after each rotation and qwen8080
 // claimed DONE over and over, "fixing" one old note at a time.
 var journalCheckRe = regexp.MustCompile(`\b(NOTES|PLAN|LESSONS|DIRECTION)(-archive)?\.md\b`)
+
+// failingChecks runs every acceptance check and returns those that fail.
+func failingChecks(repo string) []check {
+	var failed []check
+	for _, c := range acceptanceChecks(repo) {
+		if !runCheck(repo, c.Cmd) {
+			failed = append(failed, c)
+		}
+	}
+	return failed
+}
 
 func acceptanceChecks(repo string) []check {
 	cs, seen := readChecks(repo), map[string]bool{}

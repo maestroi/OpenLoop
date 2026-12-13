@@ -776,7 +776,7 @@ func TestGoalMetRunsWrappedItemChecks(t *testing.T) {
 	if goalMet(dir, log) {
 		t.Fatal("DONE while a closed item's check fails must not count")
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "PLAN.md")); !strings.Contains(string(b), "- [ ] regression [plan [M1] The workspace builds") {
+	if b, _ := os.ReadFile(filepath.Join(dir, "PLAN.md")); !strings.Contains(string(b), "- [ ] regression [done-gate]: 1 check(s) fail at the DONE claim: `test -f built`") {
 		t.Fatalf("failing check not queued:\n%s", b)
 	}
 	os.WriteFile(filepath.Join(dir, "built"), nil, 0644)
