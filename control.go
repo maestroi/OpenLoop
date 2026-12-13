@@ -389,7 +389,10 @@ func (c *controller) nextGoal(name, brief string) (map[string]any, error) {
 		return nil, apiErr{500, err.Error()}
 	}
 	if _, err := c.start(name); err != nil {
-		return nil, err
+		return map[string]any{
+			"name": name, "branch": br,
+			"message": "Goal archived on " + br + ", but start failed: " + err.Error(),
+		}, nil
 	}
 	return map[string]any{"name": name, "branch": br, "message": "Next goal started on " + br + "."}, nil
 }

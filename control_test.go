@@ -248,4 +248,34 @@ func TestNextGoalAPI(t *testing.T) {
 	if ae, ok := err.(apiErr); !ok || ae.Code != 409 || !strings.Contains(ae.Msg, "stop the loop first") {
 		t.Fatalf("running project: want 409 stop the loop first, got %v", err)
 	}
+
+	// Soft-succeed: archive lands and OPENLOOP_GOAL is set even when systemctl start fails.
+	c2, f2 := newTestCtl(t)
+	repo2, _, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/2", true)
+	name2 := "softy"
+	os.MkdirAll(c2.projDir(), 0755)
+	if err := os.WriteFile(c2.envPath(name2), []byte("REPO="+repo2+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c2.Sys = func(args ...string) (string, error) {
+		if args[0] == "start" {
+			return "unit failed", &exec.ExitError{}
+		}
+		return f2.run(args...)
+	}
+	res, err = c2.nextGoal(name2, nextBrief)
+	if err != nil {
+		t.Fatalf("start failure must soft-succeed: %v", err)
+	}
+	msg, _ = res["message"].(string)
+	if !strings.Contains(msg, "start failed") || !strings.Contains(msg, "openloop/") {
+		t.Fatalf("want soft-start message, got %v", res)
+	}
+	if f2.active[name2] {
+		t.Fatal("unit must not be marked active when start failed")
+	}
+	env, _ = c2.readEnv(name2)
+	if env["OPENLOOP_GOAL"] == "" {
+		t.Fatalf("OPENLOOP_GOAL must be set after archive: %v", env)
+	}
 }

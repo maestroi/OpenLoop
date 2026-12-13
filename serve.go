@@ -301,6 +301,7 @@ func runServe(args []string) {
 	cfg.Projects = func() []project { return static }
 	if projDir != "" {
 		projDir, _ = filepath.Abs(projDir)
+		os.Setenv("OPENLOOP_PROJECTS_DIR", projDir) // overview uses/usedBy and projectEnv share this dir
 		cfg.Projects = func() []project { return append(loadProjects(projDir), static...) }
 		if admin != "" {
 			if len(admin) < 16 {

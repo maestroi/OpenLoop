@@ -110,6 +110,28 @@ func TestReadTailBounded(t *testing.T) {
 	}
 }
 
+func TestOverviewGoalsUsesUsedBy(t *testing.T) {
+	proj := t.TempDir()
+	t.Setenv("OPENLOOP_PROJECTS_DIR", proj)
+	repo := t.TempDir()
+	os.MkdirAll(repo+"/goals/01-i8080", 0755)
+	os.WriteFile(repo+"/goals/01-i8080/RESULT.md", []byte("# Result\n\nFinished: 2026-12-13\nPR: https://example.invalid/pr/1\n"), 0644)
+	os.WriteFile(proj+"/alpha.env", []byte("REPO="+repo+"\nOPENLOOP_USES=chip\n"), 0600)
+	os.WriteFile(proj+"/chip.env", []byte("REPO="+t.TempDir()+"\n"), 0600)
+	os.WriteFile(proj+"/emu.env", []byte("REPO="+t.TempDir()+"\nOPENLOOP_USES=alpha,other\n"), 0600)
+
+	o := overviewOf(project{"alpha", repo})
+	if len(o.Goals) != 1 || o.Goals[0].NN != "01" || o.Goals[0].Slug != "i8080" || o.Goals[0].Finished != "2026-12-13" || o.Goals[0].PR != "https://example.invalid/pr/1" {
+		t.Fatalf("goals: %+v", o.Goals)
+	}
+	if len(o.Uses) != 1 || o.Uses[0] != "chip" {
+		t.Fatalf("uses: %v", o.Uses)
+	}
+	if len(o.UsedBy) != 1 || o.UsedBy[0] != "emu" {
+		t.Fatalf("usedBy: %v", o.UsedBy)
+	}
+}
+
 func TestOverviewStaleLiveIsStopped(t *testing.T) {
 	d := t.TempDir()
 	os.MkdirAll(d+"/.git", 0755)
