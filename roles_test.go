@@ -37,3 +37,12 @@ func TestRecheckOnlyJudgesItsFixes(t *testing.T) {
 		t.Error("re-check rule")
 	}
 }
+
+func TestFixesFirst(t *testing.T) {
+	plan := "- [x] M13 done\n- [ ] M14 [ux] final play\n  wrapped\n- [ ] fix: speed\n  more\n- [ ] fix: score\n- [ ] [ux] re-check: the fixes\n- [ ] later item"
+	got, n := fixesFirst("- [x] M13 done\n- [ ] M14 [ux] final play\n  wrapped\n- [ ] later item", plan, 1)
+	want := "- [x] M13 done\n- [ ] fix: speed\n  more\n- [ ] fix: score\n- [ ] M14 [ux] final play\n  wrapped\n- [ ] later item"
+	if n != 2 || got != want {
+		t.Errorf("n=%d\n%s", n, got)
+	}
+}

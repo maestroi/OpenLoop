@@ -144,3 +144,44 @@ func openCount(planPath string) int {
 	}
 	return n
 }
+
+// fixesFirst moves the unchecked items below the item at idx that are not in base (what its tester filed) to just above it and drops
+// the `[ux] re-check` among them: a play-test milestone re-runs itself after its fixes, so it stays the last milestone
+// and is not ticked while its fixes are still open (qwen8080 2026-12-12: 13/13 milestones shown, a play's fixes still
+// running). Returns the new plan and how many items moved.
+func fixesFirst(base, plan string, idx int) (string, int) {
+	old := map[string]bool{}
+	for _, l := range strings.Split(base, "\n") {
+		old[strings.TrimSpace(l)] = true
+	}
+	lines := strings.Split(plan, "\n")
+	if idx < 0 || idx >= len(lines) {
+		return plan, 0
+	}
+	cont := func(l string) bool {
+		t := strings.TrimSpace(l)
+		return t != "" && l != t && !strings.HasPrefix(t, "- [")
+	}
+	end := idx + 1
+	for end < len(lines) && cont(lines[end]) {
+		end++
+	}
+	var moved []string
+	n, j := 0, end
+	for j < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[j]), "- [ ]") && !old[strings.TrimSpace(lines[j])] {
+		k := j + 1
+		for k < len(lines) && cont(lines[k]) {
+			k++
+		}
+		if !strings.Contains(strings.ToLower(lines[j]), "re-check") {
+			moved = append(moved, lines[j:k]...)
+			n++
+		}
+		j = k
+	}
+	if n == 0 {
+		return plan, 0
+	}
+	out := append(append(append([]string{}, lines[:idx]...), moved...), lines[idx:end]...)
+	return strings.Join(append(out, lines[j:]...), "\n"), n
+}
