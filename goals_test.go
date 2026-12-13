@@ -215,3 +215,90 @@ func TestNextGoalUnmergedBranchesFromRun(t *testing.T) {
 		t.Fatal("old branch should have gained the archive commit")
 	}
 }
+
+func TestProjectVersion(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(d+"/Cargo.toml", []byte("[workspace.package]\nversion = \"0.3.1\"\n"), 0644)
+	if v := projectVersion(d); v != "0.3.1" {
+		t.Fatal(v)
+	}
+	os.Remove(d + "/Cargo.toml")
+	os.WriteFile(d+"/package.json", []byte(`{"version": "1.2.0"}`), 0644)
+	if v := projectVersion(d); v != "1.2.0" {
+		t.Fatal(v)
+	}
+}
+
+func TestTagMergedGoal(t *testing.T) {
+	root := t.TempDir()
+	remote := filepath.Join(root, "remote.git")
+	repo := filepath.Join(root, "repo")
+	branch := "openloop/2026-01-01-r1"
+
+	git := func(d string, args ...string) {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+
+	os.MkdirAll(remote, 0755)
+	os.MkdirAll(repo, 0755)
+	git(remote, "init", "-q", "--bare")
+	git(repo, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(repo, "README"), []byte("init\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "Cargo.toml"), []byte("[package]\nname = \"x\"\nversion = \"0.3.1\"\n"), 0644)
+	git(repo, "add", "-A")
+	git(repo, "commit", "-qm", "init")
+	git(repo, "remote", "add", "origin", remote)
+	git(repo, "push", "-q", "origin", "main")
+	git(repo, "remote", "set-head", "origin", "main")
+
+	git(repo, "checkout", "-qb", branch)
+	os.WriteFile(filepath.Join(repo, "GOAL.md"), []byte("# Goal\n\ndone goal\n"), 0644)
+	git(repo, "add", "-A")
+	git(repo, "commit", "-qm", "goal work")
+	git(repo, "push", "-q", "-u", "origin", branch)
+	// Simulate the PR merge: tip of the run branch lands on main.
+	git(repo, "push", "-q", "origin", branch+":main")
+	mergeSHA := strings.TrimSpace(string(mustOutput(t, "git", "-C", repo, "rev-parse", "HEAD")))
+
+	gh := filepath.Join(root, "gh")
+	script := "#!/bin/sh\n" +
+		"case \" $* \" in\n" +
+		"*[\" \"]pr[\" \"]list[\" \"]*) echo '" + mergeSHA + "' ;;\n" +
+		"*[\" \"]pr[\" \"]view[\" \"]*) echo 'MERGED https://example.invalid/pr/1' ;;\n" +
+		"*) echo 'unexpected gh:' \"$*\" >&2; exit 1 ;;\n" +
+		"esac\n"
+	if err := os.WriteFile(gh, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
+	t.Setenv("OPENLOOP_REMOTE", "origin")
+
+	logPath := filepath.Join(root, "openloop.log")
+	log := newLogger(logPath)
+	defer log.close()
+
+	got := tagMergedGoal(repo, log)
+	if got != "v0.3.1" {
+		t.Fatalf("first call: got %q want v0.3.1", got)
+	}
+	tagSHA := strings.TrimSpace(string(mustOutput(t, "git", "-C", remote, "rev-parse", "refs/tags/v0.3.1")))
+	if tagSHA != mergeSHA {
+		t.Fatalf("tag on origin at %s want %s", tagSHA, mergeSHA)
+	}
+	if got2 := tagMergedGoal(repo, log); got2 != "" {
+		t.Fatalf("second call: got %q want \"\"", got2)
+	}
+}
+
+func mustOutput(t *testing.T, name string, args ...string) []byte {
+	t.Helper()
+	out, err := exec.Command(name, args...).Output()
+	if err != nil {
+		t.Fatalf("%s %v: %v", name, args, err)
+	}
+	return out
+}

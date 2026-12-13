@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -230,6 +231,10 @@ func startNextGoal(repo, goalDir string) (string, error) {
 		}
 	}
 
+	if merged {
+		tagMergedGoal(repo, nil)
+	}
+
 	gitCommit(repo, "goal: archive "+oldSlug)
 	if _, err := os.Stat(folder); err != nil {
 		return "", fmt.Errorf("archive commit did not land: %s missing", folder)
@@ -297,6 +302,89 @@ func checkoutNewGoalBranch(repo, stem, base string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("no free branch name under %s: %w", stem, last)
+}
+
+var cargoVersionRe = regexp.MustCompile(`(?m)^version\s*=\s*"([^"]+)"`)
+
+// projectVersion reads version from Cargo.toml ([package] or [workspace.package]) or package.json; "" when none.
+func projectVersion(repo string) string {
+	if b, err := os.ReadFile(filepath.Join(repo, "Cargo.toml")); err == nil {
+		inPkg := false
+		for _, line := range strings.Split(string(b), "\n") {
+			trim := strings.TrimSpace(line)
+			if strings.HasPrefix(trim, "[") {
+				inPkg = trim == "[package]" || trim == "[workspace.package]"
+				continue
+			}
+			if !inPkg {
+				continue
+			}
+			if m := cargoVersionRe.FindStringSubmatch(line); m != nil {
+				return m[1]
+			}
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(repo, "package.json")); err == nil {
+		var m map[string]interface{}
+		if json.Unmarshal(b, &m) == nil {
+			if v, ok := m["version"].(string); ok {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+// tagMergedGoal tags the merge commit of the current branch's merged PR and pushes it.
+// Returns the tag name pushed, or "" when skipped.
+func tagMergedGoal(repo string, log *logger) string {
+	remote := pushRemote()
+	if remote == "none" {
+		return ""
+	}
+	branch := gitOut(repo, "symbolic-ref", "--short", "HEAD")
+	if branch == "" {
+		return ""
+	}
+	c := exec.Command("gh", "pr", "list", "--state", "merged", "--head", branch, "--json", "mergeCommit", "--jq", ".[0].mergeCommit.oid")
+	c.Dir = repo
+	out, err := c.Output()
+	if err != nil {
+		return ""
+	}
+	mergeSHA := strings.TrimSpace(string(out))
+	if mergeSHA == "" || mergeSHA == "null" {
+		return ""
+	}
+
+	tag := ""
+	if v := projectVersion(repo); v != "" {
+		tag = "v" + v
+	} else {
+		nn := nextGoalNumber(repo) - 1
+		if nn < 1 {
+			nn = 1
+		}
+		tag = fmt.Sprintf("goal-%02d", nn)
+	}
+
+	ls := exec.Command("git", "-C", repo, "ls-remote", "--tags", remote, tag)
+	if existing, _ := ls.Output(); strings.TrimSpace(string(existing)) != "" {
+		return ""
+	}
+
+	if err := gitRun(repo, "tag", tag, mergeSHA); err != nil {
+		return ""
+	}
+	push := exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "push", remote, tag)
+	if err := push.Run(); err != nil {
+		exec.Command("git", "-C", repo, "tag", "-d", tag).Run()
+		return ""
+	}
+	if log != nil {
+		log.log("released %s (goal PR merged)", tag)
+	}
+	return tag
 }
 
 // moveEvidence relocates files sitting directly in .git/openloop-evidence/ into

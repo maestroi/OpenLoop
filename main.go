@@ -106,6 +106,7 @@ func main() {
 	if b := ensureBranch(repo); b != "" {
 		log.log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())
 	}
+	tagMergedGoal(repo, log)
 	logMetric(repo, metricEvent{Kind: "run-start"}, log)
 	ensureGitignore(repo, log)
 	if !preflight(repo, log) {
