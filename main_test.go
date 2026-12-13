@@ -25,7 +25,28 @@ func TestMain(m *testing.M) {
 	for _, k := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
 		os.Setenv(k, "test@example.invalid")
 	}
-	os.Exit(m.Run())
+	home, _ := os.MkdirTemp("", "openloop-home") // backupRepo writes under $HOME
+	os.Setenv("HOME", home)
+	code := m.Run()
+	os.RemoveAll(home)
+	os.Exit(code)
+}
+
+func TestBackupRestore(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "proj")
+	os.MkdirAll(repo, 0755)
+	exec.Command("git", "-C", repo, "init", "-q", "-b", "openloop/x").Run()
+	exec.Command("git", "-C", repo, "remote", "add", "origin", "https://example.invalid/r.git").Run()
+	os.WriteFile(repo+"/PLAN.md", []byte("- [ ] a\n"), 0644)
+	t.Setenv("OPENLOOP_REMOTE", "none") // no real push; the backup still runs
+	gitCommit(repo, "one")
+	os.RemoveAll(repo)
+	restoreBackup(repo)
+	b, _ := exec.Command("git", "-C", repo, "symbolic-ref", "--short", "HEAD").Output()
+	u, _ := exec.Command("git", "-C", repo, "remote", "get-url", "origin").Output()
+	if _, err := os.Stat(repo + "/PLAN.md"); err != nil || strings.TrimSpace(string(b)) != "openloop/x" || strings.TrimSpace(string(u)) != "https://example.invalid/r.git" {
+		t.Fatalf("branch %q url %q err %v", b, u, err)
+	}
 }
 
 func TestEmptyPlanDetection(t *testing.T) {

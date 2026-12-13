@@ -399,7 +399,7 @@ func humanSize(n int64) string {
 type check struct{ Name, Cmd, Milestone string }
 
 var (
-	mdCheckRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s*(?:\\((M\\d+)\\))?\\s*[:|\\-]*\\s*`([^`]+)`")
+	mdCheckRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s*(?:\\((M\\d+)[^)]*\\))?\\s*[:|\\-]*\\s*`([^`]+)`")
 	bulletRe  = regexp.MustCompile(`^[-*]\s+`)
 	refURLRe  = regexp.MustCompile("https?://[^\\s)>\\]`]+")
 	refNameRe = regexp.MustCompile("`([^`]+)`")

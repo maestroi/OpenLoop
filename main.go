@@ -65,6 +65,7 @@ func main() {
 	}
 	repo := os.Args[1]
 	planPath := repo + "/PLAN.md"
+	restoreBackup(repo)
 	excludeLog(repo)
 	log := newLogger(repo + "/openloop.log")
 	defer log.close()
@@ -882,7 +883,46 @@ func gitCommit(repo, msg string) {
 	// hooks off: a session with a shell could plant .git/hooks/pre-commit, which reset --hard never removes
 	commit := exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "commit", "-m", redact(msg))
 	commit.Run()
+	backupRepo(repo)
 	gitPush(repo)
+}
+
+// backupPath is a bare repo outside the project dir: a session's shell once ran `rm -rf pref and cp -r <repo> pref`
+// and deleted a repo that had no remote, losing the whole run.
+func backupPath(repo string) string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local/share/openloop/backup", filepath.Base(filepath.Clean(repo))+".git")
+}
+
+// backupRepo mirrors every branch to backupPath after each commit (local, quick); the remote URL rides along in its config.
+func backupRepo(repo string) {
+	b := backupPath(repo)
+	if _, err := os.Stat(b); err != nil && exec.Command("git", "init", "-q", "--bare", b).Run() != nil {
+		return
+	}
+	if u, err := exec.Command("git", "-C", repo, "remote", "get-url", "origin").Output(); err == nil {
+		exec.Command("git", "--git-dir", b, "config", "openloop.origin", strings.TrimSpace(string(u))).Run()
+	}
+	exec.Command("git", "-C", repo, "push", "-q", "--force", b, "refs/heads/*:refs/heads/*").Run()
+}
+
+// restoreBackup re-clones a repo that is gone (no .git) from its backup, on the newest branch, with its old remote.
+// git clone refuses a non-empty dir, so this never overwrites anything.
+func restoreBackup(repo string) {
+	b := backupPath(repo)
+	if _, err := os.Stat(repo + "/.git"); err == nil {
+		return
+	}
+	if _, err := os.Stat(b); err != nil || exec.Command("git", "clone", "-q", b, repo).Run() != nil {
+		return
+	}
+	newest, _ := exec.Command("git", "--git-dir", b, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(refname:short)", "refs/heads").Output()
+	exec.Command("git", "-C", repo, "checkout", "-q", strings.TrimSpace(string(newest))).Run()
+	exec.Command("git", "-C", repo, "remote", "remove", "origin").Run()
+	if u, err := exec.Command("git", "--git-dir", b, "config", "openloop.origin").Output(); err == nil {
+		exec.Command("git", "-C", repo, "remote", "add", "origin", strings.TrimSpace(string(u))).Run()
+	}
+	fmt.Fprintf(os.Stderr, "repo was gone; restored from %s (run state in .git is lost)\n", b)
 }
 
 // ensureBranch moves work onto openloop/<date> (unless already on an openloop/ branch)
