@@ -497,7 +497,7 @@ func overviewOf(p project) overview {
 	runs := readCheckRuns(repo, 2000)
 	checks := readChecks(repo)
 	// ponytail: reads the whole log on each overview; cache by size if logs grow past tens of MB
-	o.Milestones = addMilestoneTimes(parseMilestones(string(accB), checks, latestRuns(runs)), goalLog(repo), checks, latestRuns(runs))
+	o.Milestones = goalMilestones(repo, string(accB), checks, latestRuns(runs))
 	o.Proof = pickProof(proofRows(repo), o.Milestones, runs)
 	for i := len(lines) - 1; i >= 0 && len(o.LogTail) < 50; i-- {
 		if lines[i] != "" {
@@ -562,25 +562,36 @@ var waitingRe = regexp.MustCompile(`^\[[0-9T:-]{19}\] model unavailable; waiting
 
 // goalLog is openloop.log from the first run started after GOAL.md last changed: a project's next goal reuses milestone
 // names (M1, M2 ...), and the last goal's `green: M1` and `goal met` lines made the new goal show as done.
-func goalLog(repo string) string {
+// cut: an earlier goal's runs were dropped, so CHECKS.md's milestone tags may be that goal's (M3 then is not M3 now).
+func goalLog(repo string) (log string, cut bool) {
 	b, _ := os.ReadFile(repo + "/openloop.log")
-	log := string(b)
+	log = string(b)
 	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%cI", "--", "GOAL.md").Output()
 	if err != nil {
-		return log
+		return log, false
 	}
 	changed, err := time.Parse(time.RFC3339, strings.TrimSpace(string(out)))
 	if err != nil {
-		return log
+		return log, false
 	}
 	changed = changed.Truncate(time.Minute)
-	for _, loc := range startedLineRe.FindAllStringSubmatchIndex(log, -1) {
+	for i, loc := range startedLineRe.FindAllStringSubmatchIndex(log, -1) {
 		t, err := time.ParseInLocation("2006-01-02 15:04", log[loc[2]:loc[3]], time.Local)
 		if err == nil && !t.Before(changed) {
-			return log[loc[0]:]
+			return log[loc[0]:], i > 0
 		}
 	}
-	return log
+	return log, false
+}
+
+// goalMilestones: after a goal change a milestone is done only when the loop closed it in this goal's runs.
+func goalMilestones(repo, acceptance string, checks []check, latest map[string]checkRun) []milestone {
+	log, cut := goalLog(repo)
+	tagged := checks
+	if cut {
+		tagged = nil
+	}
+	return addMilestoneTimes(parseMilestones(acceptance, tagged, latest), log, checks, latest)
 }
 
 var startedLineRe = regexp.MustCompile(`(?m)^.*OPENLOOP  started (\d{4}-\d\d-\d\d \d\d:\d\d)`)

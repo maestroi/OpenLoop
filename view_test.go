@@ -222,8 +222,13 @@ func TestGoalLogStartsAtTheGoalsRun(t *testing.T) {
 	defer func() { time.Local = loc }()
 	log := "  ◯ OPENLOOP  started 2026-12-12 08:00  rev x\n[2026-12-13T09:00:29] goal met\n  ◯ OPENLOOP  started 2026-12-13 09:05  rev y\n[2026-12-13T09:06:16] PLAN.md missing\n"
 	os.WriteFile(d+"/openloop.log", []byte(log), 0644)
-	got := goalLog(d)
-	if strings.Contains(got, "goal met") || !strings.Contains(got, "started 2026-12-13 09:05") {
-		t.Fatalf("%q", got)
+	got, cut := goalLog(d)
+	if !cut || strings.Contains(got, "goal met") || !strings.Contains(got, "started 2026-12-13 09:05") {
+		t.Fatalf("%v %q", cut, got)
+	}
+	os.WriteFile(d+"/CHECKS.md", []byte("- **old** (M3): `true`\n"), 0644)
+	ms := goalMilestones(d, "M1: a\nM3: b\n", readChecks(d), map[string]checkRun{"old": {Pass: true}})
+	if ms[1].State == "done" {
+		t.Fatalf("an earlier goal's M3 check made this goal's M3 done: %+v", ms)
 	}
 }
