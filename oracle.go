@@ -416,9 +416,57 @@ func readFirst(repo string, names ...string) string {
 }
 
 // readChecks parses CHECKS.md: `- **name**: `command“ bullets (or the older `name | command` lines). Headings and prose are ignored.
+// readChecks returns the active checks: every check in CHECKS.md except one retired in favour of another (see retired).
 func readChecks(repo string) []check {
+	all, gone := allChecks(repo), retired(repo)
+	if len(gone) == 0 {
+		return all
+	}
+	var out []check
+	for _, c := range all {
+		if _, ok := gone[c.Name]; !ok {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func allChecks(repo string) []check {
 	_, err := os.Stat(repo + "/CHECKS.md")
 	return parseChecks(readFirst(repo, "CHECKS.md", "CHECKS.txt"), err == nil)
+}
+
+// retireRe: `- **m1** retired (superseded by m11): Esc now returns to the list, as GOAL.md says`.
+var retireRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s+retired\\s*\\(superseded by\\s+[*`]*([^)*`]+?)[*`]*\\)\\s*:?\\s*(.*)$")
+
+// retired maps each retired check to "superseded by <new>: <why>". A retirement holds only while the superseding
+// check is itself an active check whose last run passed, so retiring cannot hide a failure: when <new> fails or
+// goes, the old check runs again. Two checks that contradict each other end this way, not in a deadlock.
+func retired(repo string) map[string]string {
+	text := readFirst(repo, "CHECKS.md")
+	names := map[string]bool{}
+	for _, c := range parseChecks(text, true) {
+		names[c.Name] = true
+	}
+	claims := map[string][2]string{}
+	for _, raw := range strings.Split(text, "\n") {
+		if m := retireRe.FindStringSubmatch(bulletRe.ReplaceAllString(strings.TrimSpace(raw), "")); m != nil {
+			claims[strings.TrimSpace(m[1])] = [2]string{strings.TrimSpace(m[2]), strings.TrimSpace(m[3])}
+		}
+	}
+	if len(claims) == 0 {
+		return nil
+	}
+	latest := latestRuns(readCheckRuns(repo, 2000))
+	out := map[string]string{}
+	for old, c := range claims {
+		by := c[0]
+		if _, byRetired := claims[by]; by == old || byRetired || !names[by] || !names[old] || !latest[by].Pass {
+			continue
+		}
+		out[old] = "superseded by " + by + ": " + c[1]
+	}
+	return out
 }
 
 // parseChecks parses CHECKS.md text (md) or the older CHECKS.txt.
@@ -583,6 +631,20 @@ func maybeRegress(repo, planPath string, greens *int, log *logger) bool {
 		return false
 	}
 	*greens = 0
+	// Checks of the goals before this one run at the DONE gate only: they still guard against regressions there,
+	// without each goal making every milestone's check round slower (qwen8080: 33 of 41 checks were the i8080's).
+	if earlier, _ := goalChange(repo); len(earlier) > 0 {
+		var now []check
+		for _, c := range checks {
+			if !earlier[c.Name] {
+				now = append(now, c)
+			}
+		}
+		if n := len(checks) - len(now); n > 0 {
+			log.log("checks: %d of the earlier goals' checks wait for the DONE gate", n)
+		}
+		checks = now
+	}
 	head := gitHead(repo)
 	state := readCheckState(repo)
 	queued := false

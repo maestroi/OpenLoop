@@ -71,6 +71,14 @@ describe('ProofCard', () => {
   })
 })
 
+describe('ProofRow retired', () => {
+  it('shows a retired check as retired, with what replaced it', () => {
+    const w = mount(ProofRow, { props: { name: 'x', row: row({ check: 'm1', ran: true, pass: false, retired: 'superseded by m11: Esc returns to the list' }) } })
+    expect(w.find('.pill').text()).toBe('retired')
+    expect(w.find('.retired').text()).toContain('superseded by m11')
+  })
+})
+
 describe('ProofList', () => {
   it('folds unlabelled frames behind show (N)', async () => {
     const rows = [row({ check: 'a' }), row({ check: 'u1.png', unlabelled: true, ours: 'u1.png' }), row({ check: 'u2.png', unlabelled: true, ours: 'u2.png' })]

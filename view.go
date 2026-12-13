@@ -359,6 +359,7 @@ type proofRow struct {
 	Ref        string    `json:"ref,omitempty"`
 	Report     string    `json:"report,omitempty"`
 	Unlabelled bool      `json:"unlabelled,omitempty"`
+	Retired    string    `json:"retired,omitempty"`  // "superseded by <new>: <why>" while that retirement holds
 	Group      string    `json:"group,omitempty"`    // the folder an unlabelled file is in, e.g. ux/1213-1540-re-check-b-dir
 	LastPass   string    `json:"lastPass,omitempty"` // no recorded run yet: the commit it last passed at (regression state)
 	Earlier    bool      `json:"earlier,omitempty"`  // from an earlier goal: in CHECKS.md (or written) before GOAL.md last changed
@@ -390,7 +391,7 @@ func checkSlug(name string) string { return strings.Trim(slugRe.ReplaceAllString
 // proofRows joins CHECKS.md, the run log and the evidence files by check slug; evidence that matches no check comes
 // last as unlabelled rows (one per file).
 func proofRows(repo string) []proofRow {
-	checks := readChecks(repo)
+	checks := allChecks(repo) // retired ones too, marked: a person sees what was retired and why
 	runs := readCheckRuns(repo, 2000)
 	ev := listEvidence(repo)
 	byName := map[string]bool{}
@@ -410,8 +411,9 @@ func proofRows(repo string) []proofRow {
 	var rows []proofRow
 	passedAt := readCheckState(repo)
 	earlier, changed := goalChange(repo)
+	gone := retired(repo)
 	for _, c := range checks {
-		r := proofRow{Check: c.Name, Milestone: c.Milestone, Earlier: earlier[c.Name]}
+		r := proofRow{Check: c.Name, Milestone: c.Milestone, Earlier: earlier[c.Name], Retired: gone[c.Name]}
 		s := checkSlug(c.Name)
 		r.Ours, r.Ref, r.Report = pick(s+".png", s+".ppm"), pick(s+".ref.png"), pick(s+".txt")
 		for _, run := range runs {

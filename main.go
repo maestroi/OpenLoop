@@ -501,7 +501,7 @@ func goalMet(repo string, log *logger) bool {
 		}
 		log.log("DONE claimed but %d check(s) fail, first %q; removing DONE", len(failed), tail(failed[0].Name, 80))
 		os.Remove(repo + "/DONE")
-		queueRegression(repo+"/PLAN.md", "done-gate", fmt.Sprintf("- [ ] regression [done-gate]: %d check(s) fail at the DONE claim: %s. Run `%s gate` first: it runs every acceptance check and lists each that fails. Make them all pass together without weakening any; if two contradict (fixing one breaks another), change the outdated one's files or layout so both hold, and say which in NOTES.md. (check: `%s gate`)", len(failed), strings.Join(list, "; "), selfExe(), selfExe()))
+		queueRegression(repo+"/PLAN.md", "done-gate", fmt.Sprintf("- [ ] regression [done-gate]: %d check(s) fail at the DONE claim: %s. Run `%s gate` first: it runs every acceptance check and lists each that fails. Make them all pass together without weakening any; if two contradict (fixing one breaks another), change the outdated one's files or layout so both hold, and say which in NOTES.md; when they cannot both hold and GOAL.md settles which is right, retire the outdated one by adding `- **<old>** retired (superseded by <new>): <why, quoting GOAL.md>` to CHECKS.md (it holds only while <new> passes). (check: `%s gate`)", len(failed), strings.Join(list, "; "), selfExe(), selfExe()))
 		gitCommit(repo, "openloop: goal not met (checks fail)")
 		return false
 	}
@@ -1113,6 +1113,12 @@ func acceptanceChecks(repo string) []check {
 	cs, seen := readChecks(repo), map[string]bool{}
 	for _, c := range cs {
 		seen[c.Cmd] = true
+	}
+	gone := retired(repo)
+	for _, c := range allChecks(repo) { // a finished item whose check is a retired one's command is retired with it
+		if _, ok := gone[c.Name]; ok {
+			seen[c.Cmd] = true
+		}
 	}
 	var files []string
 	for _, d := range goalDirs(repo) {
