@@ -22,8 +22,8 @@ func TestGoalQueueAdvance(t *testing.T) {
 	os.MkdirAll(filepath.Join(q, "notes"), 0755) // no GOAL.md: not a queued goal
 
 	merged := false
-	defer func(old func(string) bool) { prMerged = old }(prMerged)
-	prMerged = func(string) bool { return merged }
+	defer func(old func(string, string) bool) { prMerged = old }(prMerged)
+	prMerged = func(_, br string) bool { return merged && br == "openloop/2026-01-01-r1" }
 
 	c.advanceQueue() // PR not merged yet: wait
 	if f.active[name] || len(queuedGoals(c.projDir(), name)) != 2 {
@@ -46,9 +46,22 @@ func TestGoalQueueAdvance(t *testing.T) {
 		t.Fatalf("queue after start = %v", left)
 	}
 
+	if env, _ := c.readEnv(name); !strings.HasPrefix(env["OPENLOOP_GOAL_BRANCH"], "openloop/") {
+		t.Fatalf("goal branch not recorded: %v", env)
+	}
 	c.advanceQueue() // running: nothing more starts
 	if left := queuedGoals(c.projDir(), name); len(left) != 1 {
 		t.Fatalf("a running project advanced again: %v", left)
+	}
+	// stopped again on a branch other than the recorded one (a session checked out an old merged branch): no start
+	delete(f.active, name)
+	gitRun(repo, "checkout", "-q", "openloop/2026-01-01-r1")
+	os.WriteFile(filepath.Join(repo, "DONE"), []byte("x\n"), 0644)
+	gitRun(repo, "add", "DONE")
+	gitRun(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "done")
+	c.advanceQueue()
+	if f.active[name] || len(queuedGoals(c.projDir(), name)) != 1 {
+		t.Fatal("advanced on a branch that is not the recorded goal branch")
 	}
 	if a, _ := os.ReadFile(c.Audit); !strings.Contains(string(a), "loop queue-next-goal 03-z80 queuey ok") {
 		t.Fatalf("audit: %s", a)

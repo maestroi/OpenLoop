@@ -398,7 +398,7 @@ func (c *controller) startGoalDir(name, dir string) (map[string]any, error) {
 	if err != nil {
 		return nil, apiErr{409, err.Error()}
 	}
-	if err := c.setEnv(name, map[string]string{"OPENLOOP_GOAL": slug}); err != nil {
+	if err := c.setEnv(name, map[string]string{"OPENLOOP_GOAL": slug, "OPENLOOP_GOAL_BRANCH": br}); err != nil {
 		return nil, apiErr{500, err.Error()}
 	}
 	if _, err := c.start(name); err != nil {
