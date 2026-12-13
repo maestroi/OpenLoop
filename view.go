@@ -5,6 +5,7 @@ package main
 import (
 	"io"
 	"os"
+	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
@@ -496,8 +497,7 @@ func overviewOf(p project) overview {
 	runs := readCheckRuns(repo, 2000)
 	checks := readChecks(repo)
 	// ponytail: reads the whole log on each overview; cache by size if logs grow past tens of MB
-	fullLog, _ := os.ReadFile(repo + "/openloop.log")
-	o.Milestones = addMilestoneTimes(parseMilestones(string(accB), checks, latestRuns(runs)), string(fullLog), checks, latestRuns(runs))
+	o.Milestones = addMilestoneTimes(parseMilestones(string(accB), checks, latestRuns(runs)), goalLog(repo), checks, latestRuns(runs))
 	o.Proof = pickProof(proofRows(repo), o.Milestones, runs)
 	for i := len(lines) - 1; i >= 0 && len(o.LogTail) < 50; i-- {
 		if lines[i] != "" {
@@ -559,6 +559,31 @@ var loopPIDOf = loopPID
 // waitingRe: the loop's own "model unavailable" line, not any line that quotes "waiting for" (cargo prints
 // "waiting for other jobs to finish" and the TDD gate logs it)
 var waitingRe = regexp.MustCompile(`^\[[0-9T:-]{19}\] model unavailable; waiting for`)
+
+// goalLog is openloop.log from the first run started after GOAL.md last changed: a project's next goal reuses milestone
+// names (M1, M2 ...), and the last goal's `green: M1` and `goal met` lines made the new goal show as done.
+func goalLog(repo string) string {
+	b, _ := os.ReadFile(repo + "/openloop.log")
+	log := string(b)
+	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%cI", "--", "GOAL.md").Output()
+	if err != nil {
+		return log
+	}
+	changed, err := time.Parse(time.RFC3339, strings.TrimSpace(string(out)))
+	if err != nil {
+		return log
+	}
+	changed = changed.Truncate(time.Minute)
+	for _, loc := range startedLineRe.FindAllStringSubmatchIndex(log, -1) {
+		t, err := time.ParseInLocation("2006-01-02 15:04", log[loc[2]:loc[3]], time.Local)
+		if err == nil && !t.Before(changed) {
+			return log[loc[0]:]
+		}
+	}
+	return log
+}
+
+var startedLineRe = regexp.MustCompile(`(?m)^.*OPENLOOP  started (\d{4}-\d\d-\d\d \d\d:\d\d)`)
 
 func loopState(repo, lastLine string) string {
 	switch {

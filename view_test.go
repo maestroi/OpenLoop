@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -205,5 +206,24 @@ func TestWaitingOnlyForTheModel(t *testing.T) {
 	}
 	if waitingRe.MatchString("[2026-12-11T10:54:08] tdd: red on old source as required (warning: build failed, waiting for other jobs to finish...)") {
 		t.Fatal("cargo output quoted in a log line is not waiting")
+	}
+}
+
+func TestGoalLogStartsAtTheGoalsRun(t *testing.T) {
+	d := t.TempDir()
+	exec.Command("git", "-C", d, "init", "-q").Run()
+	os.WriteFile(d+"/GOAL.md", []byte("g"), 0644)
+	exec.Command("git", "-C", d, "add", "GOAL.md").Run()
+	cmd := exec.Command("git", "-C", d, "commit", "-qm", "goal")
+	cmd.Env = append(os.Environ(), "GIT_COMMITTER_DATE=2026-12-13T09:05:30Z")
+	cmd.Run()
+	loc := time.Local
+	time.Local = time.UTC
+	defer func() { time.Local = loc }()
+	log := "  ◯ OPENLOOP  started 2026-12-12 08:00  rev x\n[2026-12-13T09:00:29] goal met\n  ◯ OPENLOOP  started 2026-12-13 09:05  rev y\n[2026-12-13T09:06:16] PLAN.md missing\n"
+	os.WriteFile(d+"/openloop.log", []byte(log), 0644)
+	got := goalLog(d)
+	if strings.Contains(got, "goal met") || !strings.Contains(got, "started 2026-12-13 09:05") {
+		t.Fatalf("%q", got)
 	}
 }
