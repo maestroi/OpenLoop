@@ -2,7 +2,9 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -34,5 +36,141 @@ func TestAcceptanceChecksReadGoalPlans(t *testing.T) {
 	cs := acceptanceChecks(d)
 	if len(cs) != 1 || cs[0].Cmd != "./checks/m01.sh" {
 		t.Fatalf("%+v", cs)
+	}
+}
+
+// nextGoalFixture builds a temp repo with bare origin, main, and openloop/2026-01-01-r1 carrying an old goal.
+// ghState is printed by the fake gh for `pr view` (e.g. "MERGED https://example.invalid/pr/1").
+func nextGoalFixture(t *testing.T, ghState string, mergeToMain bool) (repo, goalDir, oldBranch string) {
+	t.Helper()
+	root := t.TempDir()
+	remote := filepath.Join(root, "remote.git")
+	repo = filepath.Join(root, "repo")
+	goalDir = filepath.Join(root, "next-goal")
+	oldBranch = "openloop/2026-01-01-r1"
+
+	git := func(d string, args ...string) {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+
+	os.MkdirAll(remote, 0755)
+	os.MkdirAll(repo, 0755)
+	os.MkdirAll(goalDir, 0755)
+	git(remote, "init", "-q", "--bare")
+	git(repo, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(repo, "README"), []byte("init\n"), 0644)
+	git(repo, "add", "-A")
+	git(repo, "commit", "-qm", "init")
+	git(repo, "remote", "add", "origin", remote)
+	git(repo, "push", "-q", "origin", "main")
+	git(repo, "remote", "set-head", "origin", "main")
+
+	git(repo, "checkout", "-qb", oldBranch)
+	os.WriteFile(filepath.Join(repo, "GOAL.md"), []byte("# Goal\n\nold goal\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "PLAN.md"), []byte("- [x] M1 a (check: `true`)\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "PLAN-archive.md"), []byte("- [x] M0 setup (check: `true`)\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "ACCEPTANCE.md"), []byte("M1: a\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "HINTS.md"), []byte("## M1\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "DONE"), []byte("done\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "MILESTONE-MET"), []byte("M1\n"), 0644)
+	git(repo, "add", "-A")
+	git(repo, "commit", "-qm", "old goal")
+	git(repo, "push", "-q", "-u", "origin", oldBranch)
+
+	if mergeToMain {
+		git(repo, "push", "-q", "origin", oldBranch+":main")
+		git(repo, "fetch", "-q", "origin")
+	}
+
+	os.WriteFile(filepath.Join(goalDir, "GOAL.md"), []byte("# Goal\nnew\n"), 0644)
+
+	gh := filepath.Join(root, "gh")
+	script := "#!/bin/sh\n" +
+		"case \" $* \" in\n" +
+		"*[\" \"]pr[\" \"]view[\" \"]*) echo '" + ghState + "' ;;\n" +
+		"*) echo 'unexpected gh:' \"$*\" >&2; exit 1 ;;\n" +
+		"esac\n"
+	if err := os.WriteFile(gh, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
+	t.Setenv("OPENLOOP_REMOTE", "origin")
+	return repo, goalDir, oldBranch
+}
+
+func TestNextGoalMovesTheOldGoal(t *testing.T) {
+	repo, goalDir, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+	ev := filepath.Join(repo, ".git", "openloop-evidence")
+	os.MkdirAll(ev, 0755)
+	os.WriteFile(filepath.Join(ev, "frame.txt"), []byte("old\n"), 0644)
+
+	br, err := startNextGoal(repo, goalDir)
+	if err != nil || !strings.HasPrefix(br, "openloop/") || !strings.HasSuffix(br, "-new") {
+		t.Fatal(br, err)
+	}
+	for _, f := range []string{"GOAL.md", "PLAN.md", "ACCEPTANCE.md", "HINTS.md", "RESULT.md"} {
+		if _, e := os.Stat(repo + "/goals/01-old-goal/" + f); e != nil {
+			t.Error(f, e)
+		}
+	}
+	for _, f := range []string{"DONE", "MILESTONE-MET", "PLAN.md", "ACCEPTANCE.md", "HINTS.md", "PLAN-archive.md"} {
+		if _, e := os.Stat(repo + "/" + f); e == nil {
+			t.Error("left at root:", f)
+		}
+	}
+	if b, _ := os.ReadFile(repo + "/GOAL.md"); !strings.Contains(string(b), "new") {
+		t.Error("new goal not in place")
+	}
+	if gitDirty(repo) {
+		t.Error("not committed")
+	}
+	if _, e := os.Stat(filepath.Join(ev, "frame.txt")); e == nil {
+		t.Error("evidence still at root of openloop-evidence")
+	}
+	if _, e := os.Stat(filepath.Join(ev, "goals", "01-old-goal", "frame.txt")); e != nil {
+		t.Error("evidence not moved under goals/", e)
+	}
+}
+
+func TestNextGoalRefusesDirty(t *testing.T) {
+	repo, goalDir, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+	os.WriteFile(filepath.Join(repo, "dirty.txt"), []byte("x\n"), 0644)
+	br, err := startNextGoal(repo, goalDir)
+	if err == nil {
+		t.Fatal("expected error, got", br)
+	}
+	if _, e := os.Stat(filepath.Join(repo, "goals")); e == nil {
+		t.Error("goals/ should not exist")
+	}
+}
+
+func TestNextGoalUnmergedBranchesFromRun(t *testing.T) {
+	repo, goalDir, oldBranch := nextGoalFixture(t, "OPEN https://example.invalid/pr/1", false)
+	oldHead, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	br, err := startNextGoal(repo, goalDir)
+	if err != nil {
+		t.Fatal(br, err)
+	}
+	// Archive commit lands on the old branch first; new branch is cut from that tip, then one "goal: new" commit.
+	parent, err := exec.Command("git", "-C", repo, "rev-parse", br+"^").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldAfter, err := exec.Command("git", "-C", repo, "rev-parse", oldBranch).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(parent)) != strings.TrimSpace(string(oldAfter)) {
+		t.Fatalf("new branch parent %s != old branch head %s (pre %s)", parent, oldAfter, oldHead)
+	}
+	if strings.TrimSpace(string(oldAfter)) == strings.TrimSpace(string(oldHead)) {
+		t.Fatal("old branch should have gained the archive commit")
 	}
 }

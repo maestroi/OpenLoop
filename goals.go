@@ -1,17 +1,22 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const goalsNote = " goals/ holds this project's finished goals (goals/NN-<name>/GOAL.md, PLAN.md, RESULT.md): grep it when history matters, never read it whole, and never treat its milestones as the current ones."
 
 var goalDirRe = regexp.MustCompile(`^\d{2}-[a-z0-9-]+$`)
+
+var goalFiles = []string{"GOAL.md", "REFERENCES.md", "ACCEPTANCE.md", "PLAN.md", "PLAN-archive.md", "HINTS.md", "DIRECTION.md"}
 
 // goalSlug lowercases s, turns each run of non-[a-z0-9] into one "-", trims "-", cuts to 30 chars; empty → "goal".
 func goalSlug(s string) string {
@@ -67,4 +72,225 @@ func nextGoalNumber(repo string) int {
 		}
 	}
 	return max + 1
+}
+
+// firstGoalLine is the first non-heading, non-empty line of GOAL.md (the title used for the slug).
+func firstGoalLine(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		return line
+	}
+	return ""
+}
+
+func gitRun(repo string, args ...string) error {
+	cmd := exec.Command("git", append([]string{"-C", repo, "-c", "core.hooksPath=/dev/null"}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("git %v: %s", args, out)
+	}
+	return nil
+}
+
+// defaultBranch is the remote's HEAD branch name (same lookup as finish in review.go).
+func defaultBranch(repo string) string {
+	remote := pushRemote()
+	base := strings.TrimPrefix(gitOut(repo, "symbolic-ref", "--short", "refs/remotes/"+remote+"/HEAD"), remote+"/")
+	if base != "" {
+		return base
+	}
+	c := exec.Command("gh", "repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name")
+	c.Dir = repo
+	out, _ := c.Output()
+	return strings.TrimSpace(string(out))
+}
+
+// resultNote builds RESULT.md for an archived goal.
+func resultNote(repo, branch, prURL string) string {
+	if prURL == "" {
+		prURL = "none"
+	}
+	rangeSpec := "HEAD"
+	if remote, def := pushRemote(), defaultBranch(repo); remote != "none" && def != "" {
+		rangeSpec = remote + "/" + def + ".." + branch
+	}
+	subjects := gitOut(repo, "log", "--format=%s", "--reverse", rangeSpec)
+	commits := 0
+	if subjects != "" {
+		commits = len(strings.Split(subjects, "\n"))
+	}
+	return fmt.Sprintf("# Result\n\nFinished: %s\nBranch: %s\nPR: %s\n\n%s",
+		time.Now().Format("2006-01-02"), branch, prURL, prSummary(planWithArchive(repo), commits))
+}
+
+// startNextGoal archives the current goal under goals/NN-slug and starts the next on a new openloop/ branch.
+func startNextGoal(repo, goalDir string) (string, error) {
+	if gitDirty(repo) {
+		return "", fmt.Errorf("repo has uncommitted changes; commit or stash first")
+	}
+	if _, err := os.Stat(runMarker(repo)); err == nil {
+		return "", fmt.Errorf("loop is running; stop it before starting the next goal")
+	}
+	newGoalPath := filepath.Join(goalDir, "GOAL.md")
+	if _, err := os.Stat(newGoalPath); err != nil {
+		return "", fmt.Errorf("missing %s", newGoalPath)
+	}
+
+	oldSlug := goalSlug(firstGoalLine(filepath.Join(repo, "GOAL.md")))
+	nn := nextGoalNumber(repo)
+	folderName := fmt.Sprintf("%02d-%s", nn, oldSlug)
+	folder := filepath.Join(repo, "goals", folderName)
+
+	oldBranch := gitOut(repo, "symbolic-ref", "--short", "HEAD")
+	if oldBranch == "" {
+		return "", fmt.Errorf("not on a branch")
+	}
+
+	remote := pushRemote()
+	if remote != "none" {
+		exec.Command("git", "-C", repo, "fetch", "-q", remote).Run()
+	}
+
+	prURL := ""
+	merged := false
+	{
+		c := exec.Command("gh", "pr", "view", oldBranch, "--json", "state,url", "--jq", `.state+" "+.url`)
+		c.Dir = repo
+		if out, err := c.Output(); err == nil {
+			parts := strings.SplitN(strings.TrimSpace(string(out)), " ", 2)
+			if len(parts) > 0 && parts[0] == "MERGED" {
+				merged = true
+			}
+			if len(parts) > 1 {
+				prURL = parts[1]
+			}
+		}
+	}
+
+	def := defaultBranch(repo)
+	base := oldBranch
+	if merged && def != "" && remote != "none" {
+		base = remote + "/" + def
+	}
+
+	// Capture RESULT.md before moving PLAN files (planWithArchive reads the root).
+	note := resultNote(repo, oldBranch, prURL)
+
+	if err := os.MkdirAll(folder, 0755); err != nil {
+		return "", err
+	}
+	for _, f := range goalFiles {
+		src := filepath.Join(repo, f)
+		if _, err := os.Stat(src); err != nil {
+			continue
+		}
+		if f == "PLAN-archive.md" {
+			arch, _ := os.ReadFile(src)
+			planPath := filepath.Join(folder, "PLAN.md")
+			existing, _ := os.ReadFile(planPath)
+			var combined []byte
+			if len(arch) > 0 {
+				combined = append(combined, arch...)
+				if arch[len(arch)-1] != '\n' {
+					combined = append(combined, '\n')
+				}
+			}
+			combined = append(combined, existing...)
+			if err := os.WriteFile(planPath, combined, 0644); err != nil {
+				return "", err
+			}
+			if err := gitRun(repo, "rm", "-q", "--", f); err != nil {
+				// untracked: just remove
+				os.Remove(src)
+			}
+			continue
+		}
+		if err := gitRun(repo, "mv", "--", f, filepath.Join("goals", folderName, f)); err != nil {
+			// untracked fallback
+			if err := os.Rename(src, filepath.Join(folder, f)); err != nil {
+				return "", err
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(folder, "RESULT.md"), []byte(note), 0644); err != nil {
+		return "", err
+	}
+	for _, f := range []string{"DONE", "MILESTONE-MET"} {
+		if gitOut(repo, "ls-files", "--", f) != "" {
+			gitRun(repo, "rm", "-q", "--", f)
+		} else {
+			os.Remove(filepath.Join(repo, f))
+		}
+	}
+
+	gitCommit(repo, "goal: archive "+oldSlug)
+
+	newSlug := goalSlug(firstGoalLine(newGoalPath))
+	newBranch := "openloop/" + time.Now().Format("2006-01-02") + "-" + newSlug
+	if err := gitRun(repo, "checkout", "-b", newBranch, base); err != nil {
+		return "", err
+	}
+	if merged && def != "" && remote != "none" {
+		// Branch from default: bring the archive tree over from the old run branch.
+		// origin/<default> still has the pre-archive root goal files; drop them.
+		if err := gitRun(repo, "checkout", oldBranch, "--", "goals/"); err != nil {
+			return "", err
+		}
+		for _, f := range append(append([]string{}, goalFiles...), "DONE", "MILESTONE-MET", "RESULT.md") {
+			if gitOut(repo, "ls-files", "--", f) != "" {
+				gitRun(repo, "rm", "-qf", "--", f)
+			} else {
+				os.Remove(filepath.Join(repo, f))
+			}
+		}
+	}
+
+	for _, f := range []string{"GOAL.md", "REFERENCES.md", "LICENSES.md"} {
+		src := filepath.Join(goalDir, f)
+		if _, err := os.Stat(src); err != nil {
+			continue
+		}
+		b, err := os.ReadFile(src)
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(repo, f), b, 0644); err != nil {
+			return "", err
+		}
+	}
+	gitCommit(repo, "goal: "+newSlug)
+
+	moveEvidence(repo, folderName)
+	return newBranch, nil
+}
+
+// moveEvidence relocates files sitting directly in .git/openloop-evidence/ into
+// .git/openloop-evidence/goals/NN-slug/ so the new goal starts with an empty evidence folder.
+func moveEvidence(repo, folderName string) {
+	ev := gitSub(repo, "openloop-evidence")
+	ents, err := os.ReadDir(ev)
+	if err != nil {
+		return
+	}
+	dest := filepath.Join(ev, "goals", folderName)
+	moved := false
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		if !moved {
+			if err := os.MkdirAll(dest, 0755); err != nil {
+				return
+			}
+			moved = true
+		}
+		_ = os.Rename(filepath.Join(ev, e.Name()), filepath.Join(dest, e.Name()))
+	}
 }

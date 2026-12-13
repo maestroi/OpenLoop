@@ -61,6 +61,19 @@ func main() {
 		fmt.Println("gate: every acceptance check passes")
 		os.Exit(0)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "next-goal" {
+		if len(os.Args) != 4 {
+			fmt.Fprintln(os.Stderr, "usage: openloop next-goal <repo> <goal-dir>")
+			os.Exit(2)
+		}
+		br, err := startNextGoal(os.Args[2], os.Args[3])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(br)
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "png" {
 		runPNG(os.Args[2:])
 	}
