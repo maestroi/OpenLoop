@@ -1,11 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func usesFixture(t *testing.T, ghScript string) (repo, downloadCount string, log *logger) {
@@ -183,5 +185,127 @@ func TestRefreshToolsKeepsPriorOnFailedUpgrade(t *testing.T) {
 	ver, _ := os.ReadFile(filepath.Join(dir, "VERSION"))
 	if strings.TrimSpace(string(ver)) != "v0.1.0" {
 		t.Fatalf("VERSION should stay on prior good tag, got %q", ver)
+	}
+}
+
+// upstreamFixture makes repos a and b; chip.env points REPO at b; OPENLOOP_USES=chip.
+func upstreamFixture(t *testing.T) (a, b, logPath string, log *logger) {
+	t.Helper()
+	root := t.TempDir()
+	a = filepath.Join(root, "a")
+	b = filepath.Join(root, "b")
+	proj := filepath.Join(root, "projects")
+	os.MkdirAll(a, 0755)
+	os.MkdirAll(b, 0755)
+	os.MkdirAll(proj, 0755)
+
+	gitInit := func(repo string) {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"}, "init", "-q", "-b", "openloop/2026-01-01-r1")...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git init %s: %s", repo, out)
+		}
+		os.WriteFile(filepath.Join(repo, "README"), []byte("init\n"), 0644)
+		out, err = exec.Command("git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", "add", "-A").CombinedOutput()
+		if err != nil {
+			t.Fatalf("git add %s: %s", repo, out)
+		}
+		out, err = exec.Command("git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "init").CombinedOutput()
+		if err != nil {
+			t.Fatalf("git commit %s: %s", repo, out)
+		}
+	}
+	gitInit(a)
+	gitInit(b)
+
+	os.WriteFile(filepath.Join(proj, "chip.env"), []byte("REPO="+b+"\n"), 0600)
+	t.Setenv("OPENLOOP_PROJECTS_DIR", proj)
+	t.Setenv("OPENLOOP_USES", "chip")
+	t.Setenv("OPENLOOP_REMOTE", "none")
+
+	logPath = filepath.Join(root, "openloop.log")
+	log = newLogger(logPath)
+	t.Cleanup(func() { log.close() })
+	return a, b, logPath, log
+}
+
+func TestFileUpstream(t *testing.T) {
+	a, b, _, log := upstreamFixture(t)
+	line := "- [ ] chip: 8XY6 shifts wrong | repro: chip8 t.ch8 | expected: V0=2 | got: V0=4\n"
+	os.WriteFile(filepath.Join(a, "UPSTREAM.md"), []byte(line), 0644)
+
+	if n := fileUpstream(a, log); n != 1 {
+		t.Fatal(n)
+	}
+	ents, err := os.ReadDir(b + "/.git/openloop-inbox")
+	if err != nil || len(ents) != 1 {
+		t.Fatalf("inbox ents=%v err=%v", ents, err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(b, ".git/openloop-inbox", ents[0].Name()))
+	var it inboxItem
+	if err := json.Unmarshal(raw, &it); err != nil {
+		t.Fatal(err)
+	}
+	if it.Kind != "bug" || it.ID != "normal" {
+		t.Fatalf("kind/id: %+v", it)
+	}
+	if !strings.HasPrefix(it.Text, "from project a: 8XY6 shifts wrong") {
+		t.Fatalf("text: %q", it.Text)
+	}
+
+	up, _ := os.ReadFile(filepath.Join(a, "UPSTREAM.md"))
+	s := strings.TrimSpace(string(up))
+	if !strings.HasPrefix(s, "- [~] chip:") {
+		t.Fatalf("expected [~] mark: %q", s)
+	}
+	today := time.Now().Format("2006-01-02")
+	if !strings.HasSuffix(s, "-> filed "+today) {
+		t.Fatalf("expected filed date suffix: %q", s)
+	}
+
+	if n := fileUpstream(a, log); n != 0 {
+		t.Fatalf("second call should file nothing, got %d", n)
+	}
+}
+
+func TestFileUpstreamUnknownProject(t *testing.T) {
+	a, _, logPath, log := upstreamFixture(t)
+	line := "- [ ] other: x | repro: r | expected: e | got: g\n"
+	os.WriteFile(filepath.Join(a, "UPSTREAM.md"), []byte(line), 0644)
+
+	if n := fileUpstream(a, log); n != 0 {
+		t.Fatal(n)
+	}
+	up, _ := os.ReadFile(filepath.Join(a, "UPSTREAM.md"))
+	if string(up) != line {
+		t.Fatalf("line should be unchanged: %q", up)
+	}
+	lb, _ := os.ReadFile(logPath)
+	if !strings.Contains(string(lb), "other") {
+		t.Fatalf("expected a log line about unknown project, got %q", lb)
+	}
+}
+
+func TestFileUpstreamCap(t *testing.T) {
+	a, b, _, log := upstreamFixture(t)
+	body := "" +
+		"- [~] chip: one | repro: r | expected: e | got: g -> filed 2026-01-01\n" +
+		"- [~] chip: two | repro: r | expected: e | got: g -> filed 2026-01-02\n" +
+		"- [~] chip: three | repro: r | expected: e | got: g -> filed 2026-01-03\n" +
+		"- [ ] chip: four | repro: r | expected: e | got: g\n"
+	os.WriteFile(filepath.Join(a, "UPSTREAM.md"), []byte(body), 0644)
+
+	if n := fileUpstream(a, log); n != 0 {
+		t.Fatal(n)
+	}
+	if _, err := os.Stat(b + "/.git/openloop-inbox"); err == nil {
+		ents, _ := os.ReadDir(b + "/.git/openloop-inbox")
+		if len(ents) != 0 {
+			t.Fatalf("cap should block filing: %v", ents)
+		}
+	}
+	up, _ := os.ReadFile(filepath.Join(a, "UPSTREAM.md"))
+	if !strings.Contains(string(up), "- [ ] chip: four") {
+		t.Fatalf("open line must stay: %q", up)
 	}
 }

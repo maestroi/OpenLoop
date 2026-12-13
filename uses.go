@@ -6,13 +6,17 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var usedNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
+var upstreamOpenRe = regexp.MustCompile(`^- \[ \] ([a-z0-9-]+): (.+)$`)
 
 const (
 	toolsBegin = "<!-- openloop:uses -->"
 	toolsEnd   = "<!-- /openloop:uses -->"
+
+	upstreamNote = " If a tool from a used project (TOOLS.md, .git/openloop-tools/) behaves wrongly, do not work around it silently: add one line to UPSTREAM.md: `- [ ] <project>: <title> | repro: <command> | expected: ... | got: ...`, park the blocked work as `later:` in NOTES.md and go on. Never edit the other project."
 )
 
 // projectsDir is where <name>.env files live.
@@ -263,4 +267,137 @@ func rewriteToolsMD(repo, block string) bool {
 	}
 	os.WriteFile(path, []byte(next), 0644)
 	return true
+}
+
+// upstreamTitle is the part before " |" in a UPSTREAM.md rest-of-line, or the whole rest.
+func upstreamTitle(rest string) string {
+	if i := strings.Index(rest, " |"); i >= 0 {
+		return rest[:i]
+	}
+	return rest
+}
+
+// fileUpstream queues open UPSTREAM.md lines onto used projects' inboxes.
+// Returns how many were filed. At most 3 open ([~]) filings per project; titles already
+// present on any other line are skipped. Does not start other loops.
+func fileUpstream(repo string, log *logger) int {
+	path := filepath.Join(repo, "UPSTREAM.md")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	used := map[string]bool{}
+	for _, p := range usedProjects() {
+		used[p] = true
+	}
+	lines := strings.Split(string(data), "\n")
+	// Count open [~] filings per project (cap of 3).
+	openByProj := map[string]int{}
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if !strings.HasPrefix(t, "- [~] ") {
+			continue
+		}
+		rest := t[len("- [~] "):]
+		if i := strings.Index(rest, ":"); i > 0 {
+			openByProj[rest[:i]]++
+		}
+	}
+
+	from := projectName(repo)
+	today := time.Now().Format("2006-01-02")
+	filed := 0
+	changed := false
+	for i, raw := range lines {
+		m := upstreamOpenRe.FindStringSubmatch(strings.TrimSpace(raw))
+		if m == nil {
+			continue
+		}
+		p, rest := m[1], m[2]
+		title := upstreamTitle(rest)
+
+		if !used[p] {
+			if log != nil {
+				log.log("upstream: %s not in OPENLOOP_USES, leaving line", p)
+			}
+			continue
+		}
+		if openByProj[p] >= 3 {
+			continue
+		}
+		// Title already on another line (including this one's peers / filed / done).
+		// The current open line's title is in titles; require a second occurrence elsewhere.
+		if titleSeenElsewhere(lines, i, title) {
+			continue
+		}
+		env := projectEnv(p)
+		other := env["REPO"]
+		if other == "" {
+			if log != nil {
+				log.log("upstream: %s has no REPO, leaving line", p)
+			}
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(other, ".git")); err != nil {
+			if log != nil {
+				log.log("upstream: %s REPO has no .git, leaving line", p)
+			}
+			continue
+		}
+		text := "from project " + from + ": " + rest
+		if len(text) > 4000 {
+			text = text[:4000]
+		}
+		if err := queueInbox(other, inboxItem{Kind: "bug", ID: "normal", Text: text}); err != nil {
+			if log != nil {
+				log.log("upstream: queue %s: %v", p, err)
+			}
+			continue
+		}
+		// Mark filed: "- [~] <p>: <rest> -> filed <date>"
+		prefix := ""
+		if n := len(raw) - len(strings.TrimLeft(raw, " \t")); n > 0 {
+			prefix = raw[:n]
+		}
+		lines[i] = prefix + "- [~] " + p + ": " + rest + " -> filed " + today
+		openByProj[p]++
+		filed++
+		changed = true
+		if log != nil {
+			if _, err := os.Stat(runMarker(other)); err != nil {
+				log.log("filed on %s; start its loop to fix it", p)
+			} else {
+				log.log("filed on %s", p)
+			}
+		}
+	}
+	if !changed {
+		return 0
+	}
+	out := strings.Join(lines, "\n")
+	os.WriteFile(path, []byte(out), 0644)
+	gitCommit(repo, "openloop: filed upstream ticket(s)")
+	return filed
+}
+
+// titleSeenElsewhere is true if title appears in any UPSTREAM.md line other than at idx.
+func titleSeenElsewhere(lines []string, idx int, title string) bool {
+	for j, l := range lines {
+		if j == idx {
+			continue
+		}
+		t := strings.TrimSpace(l)
+		if !(strings.HasPrefix(t, "- [ ] ") || strings.HasPrefix(t, "- [~] ") || strings.HasPrefix(t, "- [x] ")) {
+			continue
+		}
+		rest := t[len("- [?] "):]
+		colon := strings.Index(rest, ": ")
+		if colon < 0 {
+			continue
+		}
+		if upstreamTitle(rest[colon+2:]) == title {
+			return true
+		}
+	}
+	return false
 }
