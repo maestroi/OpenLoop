@@ -98,6 +98,24 @@ main.planpage { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; align-
 .items li.blocked { color: var(--bad); }
 .items.done { color: var(--dim); }
 .tickets pre { white-space: pre-wrap; margin: .2rem 0 .5rem; font: 12px/1.4 ui-monospace, monospace; color: var(--dim); }
+.ticket-list .tickets li { padding: .35rem 0; border-bottom: 1px solid var(--line); }
+.ticket-list .tickets li.done, .ticket-list .tickets li.wontfix { opacity: .55; }
+.ticket-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .4rem; width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; padding: 0; cursor: pointer; }
+.ticket-list .ttext { margin: .25rem 0 .2rem; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; color: var(--dim); }
+.ticket-list .plan-ids { display: flex; flex-wrap: wrap; gap: .25rem; margin: .2rem 0; }
+.ticket-list .plan-chip { cursor: pointer; background: #1a2233; }
+.ticket-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin: .25rem 0; }
+.ticket-actions .btn { margin-top: 0; }
+.ticket-action-form { display: flex; flex-direction: column; gap: .35rem; margin: .3rem 0 .2rem; }
+.ticket-action-form.row { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.ticket-form, .ticket-action-form textarea, .ticket-action-form select, .ticket-form textarea, .ticket-form select {
+  background: #0f1218; color: var(--fg); border: 1px solid #2b3148; border-radius: 6px; padding: .4rem; font: inherit;
+}
+.ticket-form { display: flex; flex-direction: column; gap: .4rem; margin: 0 0 .6rem; }
+.ticket-form .btn { margin-top: 0; align-self: start; }
+.ticket-more { margin: .4rem 0 0; font-size: 12px; }
+.ticket-more a { color: var(--blue); text-decoration: none; }
+.items li.flash { outline: 1px solid var(--blue); background: #1a2233; }
 .steer { display: flex; flex-direction: column; gap: .5rem; }
 .steer textarea, .steer input, .steer select, .settings select { background: #0f1218; color: var(--fg); border: 1px solid #2b3148; border-radius: 6px; padding: .4rem; font: inherit; }
 main.files { display: grid; grid-template-columns: 220px 1fr; gap: 1rem; }
@@ -262,10 +280,7 @@ h2 .right { float: right; text-transform: none; letter-spacing: 0; color: var(--
 .overview .proof .frames figure { flex: 0 0 auto; width: 96px; }
 .overview .proof .frames figcaption { display: none; }
 h2 .more { float: right; text-transform: none; letter-spacing: 0; font-size: 12px; text-decoration: none; }
-.ticketscard .tickets { list-style: none; padding: 0; margin: 0; }
-.ticketscard .tickets li { padding: .3rem 0; border-bottom: 1px solid var(--line); }
-.ticketscard .tickets li.closed { opacity: .5; }
-.ticketscard .steer { margin: 0 0 .6rem; }
+.overview .ticket-list { overflow: auto; }
 .clamp1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plan ol.next { padding-left: 0; list-style: none; margin: .3rem 0 0; }
 .plan ol.next li { padding: .15rem 0; }
