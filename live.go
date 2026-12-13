@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -49,38 +48,6 @@ func readLive(repo string) (liveState, bool) {
 	return ls, time.Since(time.Unix(ls.Updated, 0)) < 3*time.Minute // stale = no session running
 }
 
-// ---- evidence: files a repo's verify/evidence script drops in .git/openloop-evidence/ (png, ppm, txt) ----
-
-var evidenceNameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,60}\.(png|ppm|txt)$`)
-
-type evidenceFile struct {
-	Name, Text, Age string
-	Image           bool
-	Mod             time.Time `json:"-"`
-}
-
-func listEvidence(repo string) []evidenceFile {
-	ents, _ := os.ReadDir(gitSub(repo, "openloop-evidence"))
-	var out []evidenceFile
-	for _, e := range ents {
-		if !evidenceNameRe.MatchString(e.Name()) {
-			continue
-		}
-		fi, err := e.Info()
-		if err != nil || !fi.Mode().IsRegular() {
-			continue
-		}
-		f := evidenceFile{Name: e.Name(), Image: !strings.HasSuffix(e.Name(), ".txt"), Age: time.Since(fi.ModTime()).Round(time.Minute).String(), Mod: fi.ModTime()}
-		if !f.Image {
-			b, _ := os.ReadFile(filepath.Join(gitSub(repo, "openloop-evidence"), e.Name()))
-			f.Text = tail(string(b), 1500)
-		}
-		out = append(out, f)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
-}
-
 // ppmToPNG converts a binary P6 image (what nes-cli --screenshot writes) so browsers can show it.
 func ppmToPNG(r io.Reader, w io.Writer) error {
 	var wd, ht, maxv int
@@ -99,11 +66,11 @@ func ppmToPNG(r io.Reader, w io.Writer) error {
 }
 
 func serveEvidence(w http.ResponseWriter, repo, name string) {
-	if !evidenceNameRe.MatchString(name) {
+	p := evidencePath(repo, name)
+	if p == "" {
 		http.NotFound(w, nil)
 		return
 	}
-	p := filepath.Join(gitSub(repo, "openloop-evidence"), name)
 	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() { // a symlink here could point anywhere the service user can read
 		http.NotFound(w, nil)
 		return

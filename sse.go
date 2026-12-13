@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"strings"
@@ -40,12 +41,7 @@ func mtimeOf(p string) int64 {
 // proofStamp changes when any evidence file or the check-run log changes.
 func proofStamp(repo string) int64 {
 	n := mtimeOf(checkRunsPath(repo))
-	ents, _ := os.ReadDir(gitSub(repo, "openloop-evidence"))
-	for _, e := range ents {
-		if fi, err := e.Info(); err == nil {
-			n += fi.ModTime().UnixNano() + fi.Size()
-		}
-	}
+	walkEvidence(repo, func(_ string, fi fs.FileInfo) { n += fi.ModTime().UnixNano() + fi.Size() })
 	return n
 }
 

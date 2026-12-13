@@ -150,6 +150,7 @@ func main() {
 				exe = stampExe()
 			}
 		}
+		trimEvidence(repo, log)
 		if _, replan := applyInbox(repo, log); replan {
 			greens = triageEvery // a new ticket: the lead files it into the plan before the next increment
 		}

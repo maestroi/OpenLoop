@@ -57,7 +57,7 @@ func TestPPMToPNGAndEvidenceNames(t *testing.T) {
 	if ppmToPNG(strings.NewReader("P6\n99999 1\n255\n"), io.Discard) == nil || ppmToPNG(strings.NewReader("junk"), io.Discard) == nil {
 		t.Fatal("bad ppm must be refused")
 	}
-	for _, bad := range []string{"../x.txt", "a/b.txt", "x.sh", ".png", "x.txt.sh", ""} {
+	for _, bad := range []string{"../x.txt", "a/../b.txt", ".git/b.txt", "a/b/c/d.txt", "x.sh", ".png", "x.txt.sh", ""} {
 		if evidenceNameRe.MatchString(bad) {
 			t.Errorf("%q must not be servable", bad)
 		}

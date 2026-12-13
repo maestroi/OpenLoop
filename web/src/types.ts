@@ -10,6 +10,7 @@ export interface NowView {
 export interface ProofRow {
   check: string; milestone?: string; pass: boolean; ran: boolean; metric?: number; trend?: number[]
   when?: number; ours?: string; ref?: string; report?: string; unlabelled?: boolean; lastPass?: string; earlier?: boolean
+  group?: string // folder of a [ux] session's numbered screenshots
 }
 export interface GoalView { nn: string; slug: string; finished: string; pr: string }
 export interface Overview {

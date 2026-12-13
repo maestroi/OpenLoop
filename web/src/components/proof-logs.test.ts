@@ -81,6 +81,18 @@ describe('ProofList', () => {
     await btn.trigger('click')
     expect(w.findAll('.proofrow')).toHaveLength(3)
   })
+
+  it('shows each play-test folder as its own section, newest first and open', () => {
+    const shot = (g: string, c: string) => row({ check: c, unlabelled: true, group: g, report: `${g}/${c}` })
+    const rows = [shot('ux/1213-1100-a', '01-start.txt'), shot('ux/1213-1500-b', '01-start.txt'), shot('ux/1213-1500-b', '02-dir.txt')]
+    const w = mount(ProofList, { props: { name: 'x', rows } })
+    const s = w.findAll('details.session')
+    expect(s).toHaveLength(2)
+    expect(s[0].find('summary').text()).toBe('play test · 1213-1500-b · 2 screenshots')
+    expect(s[0].attributes('open')).toBeDefined()
+    expect(s[1].attributes('open')).toBeUndefined()
+    expect(w.find('button.fold').exists()).toBe(false)
+  })
 })
 
 describe('LogView', () => {

@@ -359,6 +359,7 @@ type proofRow struct {
 	Ref        string    `json:"ref,omitempty"`
 	Report     string    `json:"report,omitempty"`
 	Unlabelled bool      `json:"unlabelled,omitempty"`
+	Group      string    `json:"group,omitempty"`    // the folder an unlabelled file is in, e.g. ux/1213-1540-re-check-b-dir
 	LastPass   string    `json:"lastPass,omitempty"` // no recorded run yet: the commit it last passed at (regression state)
 	Earlier    bool      `json:"earlier,omitempty"`  // from an earlier goal: in CHECKS.md (or written) before GOAL.md last changed
 }
@@ -379,6 +380,8 @@ func goalChange(repo string) (earlier map[string]bool, at time.Time) {
 	}
 	return earlier, at
 }
+
+var milestoneTagRe = regexp.MustCompile(`\bM\d+\b`)
 
 var slugRe = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
@@ -433,7 +436,12 @@ func proofRows(repo string) []proofRow {
 	}
 	for _, e := range ev {
 		if !used[e.Name] {
-			rows = append(rows, proofRow{Check: e.Name, Unlabelled: true, Report: pick2(e.Name, ".txt"), Ours: pick2(e.Name, ".png", ".ppm"), Earlier: e.Mod.Before(changed)})
+			r := proofRow{Check: e.Name, Unlabelled: true, Report: pick2(e.Name, ".txt"), Ours: pick2(e.Name, ".png", ".ppm"), Earlier: e.Mod.Before(changed)}
+			if i := strings.LastIndex(e.Name, "/"); i >= 0 { // a [ux] session's numbered screenshots: one group per folder
+				r.Group, r.Check = e.Name[:i], e.Name[i+1:]
+				r.Milestone = milestoneTagRe.FindString(r.Group)
+			}
+			rows = append(rows, r)
 		}
 	}
 	return rows
