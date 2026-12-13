@@ -84,6 +84,21 @@ func refreshTools(repo string, log *logger) {
 	}
 }
 
+func toolsMDLine(p, tag, bin string) string {
+	return "- " + p + " " + tag + ": .git/openloop-tools/" + p + "/" + bin +
+		" (its README is next to it; report its bugs in UPSTREAM.md)"
+}
+
+// keepPriorToolLine keeps an older binary's TOOLS.md line when a newer download fails.
+func keepPriorToolLine(p, dir string, prevVer []byte) (string, bool) {
+	bin := toolsBinaryName(dir)
+	old := strings.TrimSpace(string(prevVer))
+	if bin == "" || old == "" {
+		return "", false
+	}
+	return toolsMDLine(p, old, bin), true
+}
+
 func refreshOneTool(repo, p string, log *logger) string {
 	env := projectEnv(p)
 	slug := slugFromRemoteURL(env["PROJECT_REMOTE_URL"])
@@ -98,29 +113,85 @@ func refreshOneTool(repo, p string, log *logger) string {
 	if err != nil || tag == "" {
 		return "- " + p + ": no release yet"
 	}
-	dir := filepath.Join(repo, ".git", "openloop-tools", p)
+	toolsRoot := filepath.Join(repo, ".git", "openloop-tools")
+	dir := filepath.Join(toolsRoot, p)
 	verPath := filepath.Join(dir, "VERSION")
 	prev, _ := os.ReadFile(verPath)
-	if strings.TrimSpace(string(prev)) != tag {
-		os.MkdirAll(dir, 0755)
-		cmd := exec.Command("gh", "release", "download", "-R", slug,
-			"--pattern", "*linux*", "--pattern", "README*",
-			"-D", dir, "--clobber")
-		if err := cmd.Run(); err != nil {
-			if log != nil {
-				log.log("tools: %s: download %s failed: %v", p, tag, err)
-			}
-			return "- " + p + ": no release yet"
+	if strings.TrimSpace(string(prev)) == tag {
+		if bin := toolsBinaryName(dir); bin != "" {
+			return toolsMDLine(p, tag, bin)
 		}
-		chmodToolsBinaries(dir)
-		os.WriteFile(verPath, []byte(tag+"\n"), 0644)
+		// VERSION pinned without a binary: retry download below.
 	}
-	bin := toolsBinaryName(dir)
-	if bin == "" {
-		return "- " + p + ": no release yet"
+
+	os.MkdirAll(toolsRoot, 0755)
+	tmp, err := os.MkdirTemp(toolsRoot, p+".tmp-")
+	if err != nil {
+		if log != nil {
+			log.log("tools: %s: temp dir: %v", p, err)
+		}
+		if line, ok := keepPriorToolLine(p, dir, prev); ok {
+			return line
+		}
+		return "- " + p + " " + tag + ": download failed (no linux binary)"
 	}
-	return "- " + p + " " + tag + ": .git/openloop-tools/" + p + "/" + bin +
-		" (its README is next to it; report its bugs in UPSTREAM.md)"
+	cmd := exec.Command("gh", "release", "download", "-R", slug,
+		"--pattern", "*linux*", "--pattern", "README*",
+		"-D", tmp, "--clobber")
+	dlErr := cmd.Run()
+	chmodToolsBinaries(tmp)
+	bin := toolsBinaryName(tmp)
+	if dlErr != nil || bin == "" {
+		os.RemoveAll(tmp)
+		if log != nil {
+			if dlErr != nil {
+				log.log("tools: %s: download %s failed: %v", p, tag, dlErr)
+			} else {
+				log.log("tools: %s: download %s: no linux binary", p, tag)
+			}
+		}
+		if line, ok := keepPriorToolLine(p, dir, prev); ok {
+			return line
+		}
+		return "- " + p + " " + tag + ": download failed (no linux binary)"
+	}
+	if err := installToolsDir(dir, tmp); err != nil {
+		os.RemoveAll(tmp)
+		if log != nil {
+			log.log("tools: %s: install %s failed: %v", p, tag, err)
+		}
+		if line, ok := keepPriorToolLine(p, dir, prev); ok {
+			return line
+		}
+		return "- " + p + " " + tag + ": download failed (no linux binary)"
+	}
+	os.WriteFile(filepath.Join(dir, "VERSION"), []byte(tag+"\n"), 0644)
+	return toolsMDLine(p, tag, bin)
+}
+
+// installToolsDir replaces dest with the contents of srcDir (a completed download).
+// On failure it leaves dest untouched when possible.
+func installToolsDir(dest, srcDir string) error {
+	newPath := dest + ".new"
+	oldPath := dest + ".old"
+	os.RemoveAll(newPath)
+	os.RemoveAll(oldPath)
+	if err := os.Rename(srcDir, newPath); err != nil {
+		return err
+	}
+	if _, err := os.Stat(dest); err == nil {
+		if err := os.Rename(dest, oldPath); err != nil {
+			os.RemoveAll(newPath)
+			return err
+		}
+	}
+	if err := os.Rename(newPath, dest); err != nil {
+		os.Rename(oldPath, dest)
+		os.RemoveAll(newPath)
+		return err
+	}
+	os.RemoveAll(oldPath)
+	return nil
 }
 
 func chmodToolsBinaries(dir string) {

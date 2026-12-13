@@ -103,3 +103,85 @@ func TestRefreshToolsDownloads(t *testing.T) {
 		t.Fatalf("second call should skip download; count=%d (%q)", n, c2)
 	}
 }
+
+func TestRefreshToolsNoLinuxBinary(t *testing.T) {
+	repo, countPath, log := usesFixture(t, "")
+	script := "#!/bin/sh\n" +
+		"case \" $* \" in\n" +
+		"*\" release view \"*) echo 'v0.3.0' ;;\n" +
+		"*\" release download \"*)\n" +
+		"  dir=\"\"\n" +
+		"  prev=\"\"\n" +
+		"  for a in \"$@\"; do\n" +
+		"    if [ \"$prev\" = \"-D\" ]; then dir=\"$a\"; fi\n" +
+		"    prev=\"$a\"\n" +
+		"  done\n" +
+		"  mkdir -p \"$dir\"\n" +
+		"  printf 'readme' > \"$dir/README.md\"\n" +
+		"  echo 1 >> '" + countPath + "'\n" +
+		"  ;;\n" +
+		"*) echo 'unexpected gh:' \"$*\" >&2; exit 1 ;;\n" +
+		"esac\n"
+	gh := filepath.Join(filepath.Dir(countPath), "gh")
+	if err := os.WriteFile(gh, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	refreshTools(repo, log)
+	b, _ := os.ReadFile(repo + "/TOOLS.md")
+	if !strings.Contains(string(b), "chip v0.3.0: download failed (no linux binary)") {
+		t.Fatal(string(b))
+	}
+	if strings.Contains(string(b), "no release yet") {
+		t.Fatal("must not say no release yet when a tag exists:", string(b))
+	}
+	ver := filepath.Join(repo, ".git/openloop-tools/chip/VERSION")
+	if _, err := os.Stat(ver); err == nil {
+		t.Fatal("VERSION must not be written without a linux binary")
+	}
+
+	refreshTools(repo, log)
+	c, _ := os.ReadFile(countPath)
+	if n := strings.Count(string(c), "1"); n != 2 {
+		t.Fatalf("should retry download when VERSION was not pinned; count=%d", n)
+	}
+}
+
+func TestRefreshToolsKeepsPriorOnFailedUpgrade(t *testing.T) {
+	repo, countPath, log := usesFixture(t, "")
+	dir := filepath.Join(repo, ".git/openloop-tools/chip")
+	os.MkdirAll(dir, 0755)
+	os.WriteFile(filepath.Join(dir, "VERSION"), []byte("v0.1.0\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "chip-linux-x86_64"), []byte("old\n"), 0755)
+
+	script := "#!/bin/sh\n" +
+		"case \" $* \" in\n" +
+		"*\" release view \"*) echo 'v0.2.0' ;;\n" +
+		"*\" release download \"*)\n" +
+		"  dir=\"\"\n" +
+		"  prev=\"\"\n" +
+		"  for a in \"$@\"; do\n" +
+		"    if [ \"$prev\" = \"-D\" ]; then dir=\"$a\"; fi\n" +
+		"    prev=\"$a\"\n" +
+		"  done\n" +
+		"  mkdir -p \"$dir\"\n" +
+		"  printf 'readme' > \"$dir/README.md\"\n" +
+		"  echo 1 >> '" + countPath + "'\n" +
+		"  ;;\n" +
+		"*) echo 'unexpected gh:' \"$*\" >&2; exit 1 ;;\n" +
+		"esac\n"
+	gh := filepath.Join(filepath.Dir(countPath), "gh")
+	if err := os.WriteFile(gh, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	refreshTools(repo, log)
+	b, _ := os.ReadFile(repo + "/TOOLS.md")
+	if !strings.Contains(string(b), "chip v0.1.0: .git/openloop-tools/chip/chip-linux-x86_64") {
+		t.Fatal(string(b))
+	}
+	ver, _ := os.ReadFile(filepath.Join(dir, "VERSION"))
+	if strings.TrimSpace(string(ver)) != "v0.1.0" {
+		t.Fatalf("VERSION should stay on prior good tag, got %q", ver)
+	}
+}
