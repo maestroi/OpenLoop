@@ -70,6 +70,13 @@ describe('Overview goals', () => {
     expect(w.find('form.next-goal button').text()).toMatch(/Start next goal/i)
   })
 
+  it('links the repository and the current goal pull request', async () => {
+    body = snap({ repo: 'https://github.com/o/r', pr: 'https://github.com/o/r/pulls?q=is%3Apr+head%3Ab' })
+    const w = await mountOverview()
+    const links = w.findAll('.repo-links a').map((a) => a.attributes('href'))
+    expect(links).toEqual(['https://github.com/o/r', 'https://github.com/o/r/pulls?q=is%3Apr+head%3Ab'])
+  })
+
   it('lists queued goals in order', async () => {
     body = snap({ queued: ['03-z80', '04-z80-software'] })
     const w = await mountOverview()

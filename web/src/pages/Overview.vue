@@ -96,6 +96,10 @@ async function startNext() {
       </details>
       <section class="card goal-meta">
         <h2>Goals</h2>
+        <p v-if="state.repo" class="repo-links">
+          <a :href="state.repo" target="_blank" rel="noopener">Repository</a>
+          <a v-if="state.pr" :href="state.pr" target="_blank" rel="noopener">Current goal's pull request</a>
+        </p>
         <ul v-if="state.goals?.length" class="goal-list">
           <li v-for="g in state.goals" :key="g.nn + '-' + g.slug">
             <span class="goal-id">{{ g.nn }}-{{ g.slug }}</span>

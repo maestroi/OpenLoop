@@ -4,6 +4,7 @@ package main
 
 import (
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -508,7 +509,9 @@ type overview struct {
 	Goals      []goalView      `json:"goals"`
 	Uses       []string        `json:"uses"`
 	UsedBy     []string        `json:"usedBy"`
-	Queued     []string        `json:"queued"` // queued goal folders, next first
+	Queued     []string        `json:"queued"`         // queued goal folders, next first
+	Repo       string          `json:"repo,omitempty"` // https://github.com/owner/name from PROJECT_REMOTE_URL
+	PR         string          `json:"pr,omitempty"`   // the pull requests of the current goal branch
 }
 
 const overviewLogBytes = 1 << 20 // the tail is enough for the header; the whole log can be many MB
@@ -587,6 +590,12 @@ func overviewOf(p project) overview {
 	o.Goals = goalViewsOf(repo)
 	o.Uses = usesOf(p.Name)
 	o.UsedBy = usedByOf(p.Name)
+	if env := projectEnv(p.Name); ghRepoOf(env["PROJECT_REMOTE_URL"]) != "" {
+		o.Repo = "https://github.com/" + ghRepoOf(env["PROJECT_REMOTE_URL"])
+		if br := env["OPENLOOP_GOAL_BRANCH"]; br != "" {
+			o.PR = o.Repo + "/pulls?q=" + url.QueryEscape("is:pr head:"+br)
+		}
+	}
 	o.Queued = []string{}
 	for _, d := range queuedGoals(projectsDir(), p.Name) {
 		o.Queued = append(o.Queued, filepath.Base(d))

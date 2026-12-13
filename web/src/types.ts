@@ -27,5 +27,7 @@ export interface Overview {
   goals: GoalView[]
   uses: string[]
   usedBy: string[]
+  repo?: string // https://github.com/owner/name
+  pr?: string // pull requests of the current goal branch
   queued?: string[] // queued goal folders, next first; started when this goal's PR is merged
 }

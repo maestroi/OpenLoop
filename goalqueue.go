@@ -13,7 +13,7 @@ import (
 // LICENSES.md), in name order. They live beside the project's .env, outside the repo, so no session can edit them.
 // When a project's goal is met and its pull request is merged, the web server starts the first queued goal.
 
-const queueEvery = 10 * time.Minute
+const queueEvery = time.Minute // cheap: GitHub is asked only once a stopped project has DONE on its goal branch
 
 // queuedGoals returns the queued goal folders of a project, first one next.
 func queuedGoals(projDir, name string) []string {
