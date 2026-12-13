@@ -3,6 +3,9 @@ import { useRoute } from 'vue-router'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useProject } from '../store'
 import { since } from '../format'
+import { getJSON, post, projectPath } from '../api'
+import { useWhoami } from '../whoami'
+import type { Overview as OverviewState } from '../types'
 import TopBar from '../components/TopBar.vue'
 import HeaderStrip from '../components/HeaderStrip.vue'
 import NowCard from '../components/NowCard.vue'
@@ -16,6 +19,7 @@ import MetricsCard from '../components/MetricsCard.vue'
 const route = useRoute()
 const name = computed(() => String(route.params.name))
 const { state, connected, error, updatedAt } = useProject(name.value)
+const { isAdmin } = useWhoami()
 const tick = ref(Date.now())
 const timer = setInterval(() => (tick.value = Date.now()), 1000)
 onBeforeUnmount(() => clearInterval(timer))
@@ -31,6 +35,25 @@ onMounted(() => {
 onBeforeUnmount(() => mq?.removeEventListener('change', onMq))
 
 const fresh = computed(() => since(updatedAt.value, tick.value))
+const canNextGoal = computed(() => !!state.value && state.value.state !== 'running' && state.value.state !== 'waiting')
+
+const brief = ref('')
+const nextMsg = ref('')
+const nextBusy = ref(false)
+async function startNext() {
+  nextBusy.value = true
+  nextMsg.value = ''
+  try {
+    const r = await post<{ message?: string }>(projectPath(name.value, '/next-goal'), { brief: brief.value })
+    nextMsg.value = r.message ?? 'started'
+    brief.value = ''
+    state.value = await getJSON<OverviewState>(projectPath(name.value))
+  } catch (e: any) {
+    nextMsg.value = String(e.message ?? e)
+  } finally {
+    nextBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -71,6 +94,38 @@ const fresh = computed(() => since(updatedAt.value, tick.value))
         <summary class="phone-only">Metrics</summary>
         <MetricsCard :name="name" />
       </details>
+      <section class="card goal-meta">
+        <h2>Goals</h2>
+        <ul v-if="state.goals?.length" class="goal-list">
+          <li v-for="g in state.goals" :key="g.nn + '-' + g.slug">
+            <span class="goal-id">{{ g.nn }}-{{ g.slug }}</span>
+            <span v-if="g.finished" class="dim"> finished {{ g.finished }}</span>
+            <a v-if="g.pr && g.pr !== 'none'" :href="g.pr" target="_blank" rel="noopener">PR</a>
+          </li>
+        </ul>
+        <p v-else class="dim">No finished goals yet.</p>
+        <p class="uses-row">
+          <span class="dim">Uses:</span>
+          <template v-if="state.uses?.length">
+            <router-link v-for="u in state.uses" :key="'uses-' + u" :to="`/p/${encodeURIComponent(u)}/overview`">{{ u }}</router-link>
+          </template>
+          <span v-else class="dim">none</span>
+        </p>
+        <p class="uses-row">
+          <span class="dim">Used by:</span>
+          <template v-if="state.usedBy?.length">
+            <router-link v-for="u in state.usedBy" :key="'usedby-' + u" :to="`/p/${encodeURIComponent(u)}/overview`">{{ u }}</router-link>
+          </template>
+          <span v-else class="dim">none</span>
+        </p>
+        <form v-if="isAdmin() && canNextGoal" class="next-goal" @submit.prevent="startNext">
+          <h3>Start next goal</h3>
+          <p class="dim">Archives the current goal under goals/ and starts the loop on a new brief. Stop the loop first.</p>
+          <textarea v-model="brief" rows="4" required minlength="20" maxlength="16000" placeholder="What to build next, stack, and what done looks like"></textarea>
+          <button class="btn" :disabled="nextBusy || brief.trim().length < 20">Start next goal</button>
+          <p v-if="nextMsg" class="dim">{{ nextMsg }}</p>
+        </form>
+      </section>
       <p v-if="narrow" class="dim glance-hint">Loop start/stop lives under <router-link :to="`/p/${encodeURIComponent(name)}/settings`">Settings</router-link>.</p>
     </template>
   </main>

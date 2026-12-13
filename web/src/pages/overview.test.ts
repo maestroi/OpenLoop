@@ -1,0 +1,78 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import Overview from './Overview.vue'
+import { resetWhoami } from '../whoami'
+import type { Overview as OverviewState } from '../types'
+
+const snap = (over: Partial<OverviewState> = {}): OverviewState => ({
+  name: 'alpha', state: 'stopped', ladder: 'p/m', rev: '', uptime: '', done: 1, open: 0, blocked: 0, milestones: null,
+  stats: { greens: 0, capAborts: 0, medianCtx: '' }, now: null, next: [], tickets: [], proof: null, timeline: [], logTail: [],
+  goals: [{ nn: '01', slug: 'i8080', finished: '2026-12-13', pr: 'https://example.invalid/pr/1' }],
+  uses: ['chip'], usedBy: ['emu'],
+  ...over,
+})
+
+let role = 'admin'
+let body = snap()
+
+beforeEach(() => {
+  resetWhoami()
+  role = 'admin'
+  body = snap()
+  vi.stubGlobal('matchMedia', vi.fn(() => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  })))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/whoami') return new Response(JSON.stringify({ role }), { status: 200 })
+    if (String(url).includes('/events')) return new Response('', { status: 200 })
+    return new Response(JSON.stringify(body), { status: 200 })
+  }))
+  vi.stubGlobal('EventSource', class {
+    onopen: (() => void) | null = null
+    onerror: (() => void) | null = null
+    addEventListener() {}
+    close() {}
+    constructor() { queueMicrotask(() => this.onopen?.()) }
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+async function mountOverview() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/p/:name/overview', component: Overview },
+      { path: '/p/:name/settings', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/p/alpha/overview')
+  await router.isReady()
+  const w = mount(Overview, { global: { plugins: [router], stubs: { RouterLink: RouterLinkStub } } })
+  await flushPromises()
+  return w
+}
+
+describe('Overview goals', () => {
+  it('lists goal history and uses / used-by links', async () => {
+    const w = await mountOverview()
+    expect(w.text()).toContain('01-i8080')
+    expect(w.text()).toContain('finished 2026-12-13')
+    expect(w.text()).toContain('chip')
+    expect(w.text()).toContain('emu')
+  })
+
+  it('shows start-next-goal form when stopped for admin', async () => {
+    const w = await mountOverview()
+    expect(w.find('form.next-goal').exists()).toBe(true)
+    expect(w.find('form.next-goal button').text()).toMatch(/Start next goal/i)
+  })
+
+  it('hides start-next-goal form while running', async () => {
+    body = snap({ state: 'running' })
+    const w = await mountOverview()
+    expect(w.find('form.next-goal').exists()).toBe(false)
+  })
+})

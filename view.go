@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -468,6 +469,13 @@ type overviewStats struct {
 	MedianCtx string `json:"medianCtx"`
 }
 
+type goalView struct {
+	NN       string `json:"nn"`
+	Slug     string `json:"slug"`
+	Finished string `json:"finished"`
+	PR       string `json:"pr"`
+}
+
 type overview struct {
 	Name       string          `json:"name"`
 	State      string          `json:"state"` // running | stopped | done | waiting
@@ -487,6 +495,9 @@ type overview struct {
 	Proof      *proofRow       `json:"proof"`
 	Timeline   []timelineEvent `json:"timeline"`
 	LogTail    []string        `json:"logTail"`
+	Goals      []goalView      `json:"goals"`
+	Uses       []string        `json:"uses"`
+	UsedBy     []string        `json:"usedBy"`
 }
 
 const overviewLogBytes = 1 << 20 // the tail is enough for the header; the whole log can be many MB
@@ -562,6 +573,18 @@ func overviewOf(p project) overview {
 	if o.Next == nil {
 		o.Next = []planItem{}
 	}
+	o.Goals = goalViewsOf(repo)
+	o.Uses = usesOf(p.Name)
+	o.UsedBy = usedByOf(p.Name)
+	if o.Goals == nil {
+		o.Goals = []goalView{}
+	}
+	if o.Uses == nil {
+		o.Uses = []string{}
+	}
+	if o.UsedBy == nil {
+		o.UsedBy = []string{}
+	}
 	if o.State == "running" || o.State == "waiting" {
 		if !started.IsZero() {
 			o.Uptime = fmtDur(time.Since(started))
@@ -569,6 +592,64 @@ func overviewOf(p project) overview {
 		o.Now = nowOf(repo, o.Timeline)
 	}
 	return o
+}
+
+// goalViewsOf reads goals/*/RESULT.md into overview rows (NN/slug from the folder name).
+func goalViewsOf(repo string) []goalView {
+	var out []goalView
+	for _, d := range goalDirs(repo) {
+		base := filepath.Base(d)
+		nn, slug, _ := strings.Cut(base, "-")
+		gv := goalView{NN: nn, Slug: slug}
+		b, err := os.ReadFile(filepath.Join(d, "RESULT.md"))
+		if err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				if v, ok := strings.CutPrefix(l, "Finished: "); ok {
+					gv.Finished = strings.TrimSpace(v)
+				} else if v, ok := strings.CutPrefix(l, "PR: "); ok {
+					gv.PR = strings.TrimSpace(v)
+				}
+			}
+		}
+		out = append(out, gv)
+	}
+	return out
+}
+
+// usesOf lists OPENLOOP_USES from the project's env file.
+func usesOf(name string) []string {
+	raw := projectEnv(name)["OPENLOOP_USES"]
+	if raw == "" {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range strings.Split(raw, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" || !usedNameRe.MatchString(p) || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+// usedByOf lists other projects whose OPENLOOP_USES includes name.
+func usedByOf(name string) []string {
+	var out []string
+	for _, p := range loadProjects(projectsDir()) {
+		if p.Name == name {
+			continue
+		}
+		for _, u := range usesOf(p.Name) {
+			if u == name {
+				out = append(out, p.Name)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // loopPIDOf is loopPID, replaceable in tests (there is no real loop process to find).

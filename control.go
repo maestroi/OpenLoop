@@ -352,6 +352,48 @@ func (c *controller) restart(name string) (map[string]any, error) {
 	return map[string]any{"name": name, "state": "running", "message": "Restarted. The unfinished attempt was discarded."}, nil
 }
 
+// nextGoal archives the current goal and starts the loop on a new brief. The project must be stopped and the repo clean.
+func (c *controller) nextGoal(name, brief string) (map[string]any, error) {
+	env, err := c.readEnv(name)
+	if err != nil {
+		return nil, err
+	}
+	if c.isActive(name) {
+		return nil, apiErr{409, "stop the loop first"}
+	}
+	if len(strings.TrimSpace(brief)) < 20 || len(brief) > 16000 {
+		return nil, apiErr{400, "brief must be 20 to 16000 characters (goal, stack, what done looks like)"}
+	}
+	repo := env["REPO"]
+	if !repoReady(repo) {
+		return nil, apiErr{409, "project has no repo yet"}
+	}
+	goal := strings.TrimSpace(brief)
+	if !strings.HasPrefix(goal, "# ") {
+		goal = "# Goal\n\n" + goal
+	}
+	tmp, err := os.MkdirTemp("", "openloop-next-goal-*")
+	if err != nil {
+		return nil, apiErr{500, err.Error()}
+	}
+	defer os.RemoveAll(tmp)
+	if err := os.WriteFile(filepath.Join(tmp, "GOAL.md"), []byte(goal+"\n"), 0644); err != nil {
+		return nil, apiErr{500, err.Error()}
+	}
+	slug := goalSlug(firstGoalLine(filepath.Join(tmp, "GOAL.md")))
+	br, err := startNextGoal(repo, tmp)
+	if err != nil {
+		return nil, apiErr{409, err.Error()}
+	}
+	if err := c.setEnv(name, map[string]string{"OPENLOOP_GOAL": slug}); err != nil {
+		return nil, apiErr{500, err.Error()}
+	}
+	if _, err := c.start(name); err != nil {
+		return nil, err
+	}
+	return map[string]any{"name": name, "branch": br, "message": "Next goal started on " + br + "."}, nil
+}
+
 // inbox queues a hint / plan edit; the loop applies it between increments.
 func (c *controller) inbox(name string, b apiBody) (map[string]any, error) {
 	env, err := c.readEnv(name)
@@ -581,6 +623,9 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 	mux.HandleFunc("POST /api/projects/{name}/archive", wrap("archive", func(n string, _ apiBody) (map[string]any, error) { return c.archive(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/restart", wrap("restart", func(n string, _ apiBody) (map[string]any, error) { return c.restart(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/inbox", wrap("inbox", func(n string, b apiBody) (map[string]any, error) { return c.inbox(n, b) }))
+	mux.HandleFunc("POST /api/projects/{name}/next-goal", wrap("next-goal", func(n string, b apiBody) (map[string]any, error) {
+		return c.nextGoal(n, b.Brief)
+	}))
 	mux.HandleFunc("POST /api/projects/{name}/assets", func(w http.ResponseWriter, r *http.Request) {
 		if !gate(w, r) {
 			return

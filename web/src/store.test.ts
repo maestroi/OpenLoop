@@ -6,6 +6,7 @@ import type { Overview } from './types'
 const snapshot = (): Overview => ({
   name: 'x', state: 'running', ladder: '', rev: '', uptime: '', done: 1, open: 1, blocked: 0, milestones: null,
   stats: { greens: 0, capAborts: 0, medianCtx: '' }, now: null, next: [], tickets: [], proof: null, timeline: [], logTail: [],
+  goals: [], uses: [], usedBy: [],
 })
 
 class MockES {

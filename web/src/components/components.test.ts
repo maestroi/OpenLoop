@@ -7,6 +7,7 @@ import type { Overview } from '../types'
 const base = (): Overview => ({
   name: 'x', state: 'running', ladder: 'a,b', rev: '', uptime: '1h', done: 2, open: 3, blocked: 1, milestones: null,
   stats: { greens: 4, capAborts: 1, medianCtx: '31k' }, now: null, next: [], tickets: [], proof: null, timeline: [], logTail: [],
+  goals: [], uses: [], usedBy: [],
 })
 
 describe('HeaderStrip', () => {

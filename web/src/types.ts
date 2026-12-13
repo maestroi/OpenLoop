@@ -11,6 +11,7 @@ export interface ProofRow {
   check: string; milestone?: string; pass: boolean; ran: boolean; metric?: number; trend?: number[]
   when?: number; ours?: string; ref?: string; report?: string; unlabelled?: boolean; lastPass?: string; earlier?: boolean
 }
+export interface GoalView { nn: string; slug: string; finished: string; pr: string }
 export interface Overview {
   name: string
   state: 'running' | 'stopped' | 'done' | 'waiting' | 'awaiting-key' | 'failed'
@@ -22,4 +23,7 @@ export interface Overview {
   next: PlanItem[]; tickets: Ticket[]
   proof: ProofRow | null
   timeline: TimelineEvent[]; logTail: string[]
+  goals: GoalView[]
+  uses: string[]
+  usedBy: string[]
 }

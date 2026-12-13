@@ -217,3 +217,35 @@ func TestAPIGates(t *testing.T) {
 		t.Fatalf("viewer in URL: %d", r.StatusCode)
 	}
 }
+
+func TestNextGoalAPI(t *testing.T) {
+	c, f := newTestCtl(t)
+	repo, _, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+	name := "nexty"
+	os.MkdirAll(c.projDir(), 0755)
+	if err := os.WriteFile(c.envPath(name), []byte("REPO="+repo+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	nextBrief := "Build the next thing for this project with clear acceptance."
+
+	res, err := c.nextGoal(name, nextBrief)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, _ := res["message"].(string)
+	if !strings.Contains(msg, "openloop/") {
+		t.Fatalf("message should contain the new branch: %v", res)
+	}
+	if !f.active[name] {
+		t.Fatal("expected start openloop@" + name)
+	}
+	env, _ := c.readEnv(name)
+	if env["OPENLOOP_GOAL"] == "" {
+		t.Fatalf("OPENLOOP_GOAL not set: %v", env)
+	}
+
+	_, err = c.nextGoal(name, nextBrief)
+	if ae, ok := err.(apiErr); !ok || ae.Code != 409 || !strings.Contains(ae.Msg, "stop the loop first") {
+		t.Fatalf("running project: want 409 stop the loop first, got %v", err)
+	}
+}
