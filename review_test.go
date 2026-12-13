@@ -112,3 +112,16 @@ func TestUndoChecker(t *testing.T) {
 		t.Fatalf("not restored: plan %q head %s", plan, gitHead(repo))
 	}
 }
+
+func TestPRSummary(t *testing.T) {
+	items := parsePlan("- [x] M1 Workspace builds. More detail here (check: x)\n- [x] fix: a thing\n- [x] [ux] play it\n- [x] regression [ci]: CI red\n- [!] M2 stuck item\n- [ ] M3 open")
+	s := prSummary(items, 7)
+	for _, want := range []string{"- **M1** Workspace builds\n", "7 commits; besides the milestones, 1 fix items, 1 play tests and 1 regression", "## Blocked\n- M2 stuck item"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q in\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "M3") {
+		t.Error("open item listed")
+	}
+}

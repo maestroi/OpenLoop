@@ -219,22 +219,7 @@ func finish(repo string, log *logger) {
 	if err != nil {
 		return
 	}
-	var done, blocked []string
-	for _, s := range strings.Split(subjects, "\n") {
-		if strings.HasPrefix(s, "openloop: ") && !strings.HasPrefix(s, "openloop: note") && !strings.HasPrefix(s, "openloop: tighten") {
-			done = append(done, "- "+s)
-		}
-	}
-	plan, _ := os.ReadFile(repo + "/PLAN.md")
-	for _, l := range strings.Split(string(plan), "\n") {
-		if strings.Contains(l, "- [!]") {
-			blocked = append(blocked, l)
-		}
-	}
-	body := "Written by openloop at the end of a run. Review before merging; nothing was merged automatically.\n\n## Commits\n" + strings.Join(done, "\n")
-	if len(blocked) > 0 {
-		body += "\n\n## Blocked increments\n" + strings.Join(blocked, "\n")
-	}
+	body := prSummary(planWithArchive(repo), len(strings.Split(subjects, "\n")))
 	if n != "0" { // a PR someone opened by hand (qwen8080 #1): fill in its description only if it has none
 		if cur, err := gh("pr", "view", branch, "--json", "body", "--jq", ".body"); err == nil && cur == "" {
 			if out, err := gh("pr", "edit", branch, "--body", redact(body)); err != nil {
@@ -251,6 +236,50 @@ func finish(repo string, log *logger) {
 		return
 	}
 	log.log("opened draft PR: %s", url)
+}
+
+// prSummary is the PR description: the milestones the run closed, one line each, how many fix, play-test and regression
+// items it took, and what is blocked. A list of every commit was a few hundred lines on a long run.
+func prSummary(items []planItem, commits int) string {
+	short := func(t string) string {
+		if i := strings.Index(t, ". "); i > 0 {
+			t = t[:i]
+		}
+		if i := strings.Index(t, " (check:"); i > 0 {
+			t = t[:i]
+		}
+		if len(t) > 140 {
+			t = t[:140] + "…"
+		}
+		return t
+	}
+	var ms, blocked []string
+	fixes, plays, regress := 0, 0, 0
+	for _, it := range items {
+		switch {
+		case it.State == "blocked":
+			blocked = append(blocked, "- "+strings.TrimSpace(it.ID+" "+short(it.Text)))
+		case it.State != "done":
+		case planMilestoneRe.MatchString(it.ID + " " + it.Text):
+			ms = append(ms, "- **"+it.ID+"** "+short(it.Text))
+		case roleOf(it.ID+" "+it.Text) == "ux" || strings.HasPrefix(it.Text, "[ux]"):
+			plays++
+		case strings.HasPrefix(it.Text, "regression") || strings.HasPrefix(it.ID, "regression"):
+			regress++
+		default:
+			fixes++
+		}
+	}
+	b := "Written by openloop at the end of a run. Review before merging; nothing was merged automatically.\n\n## Milestones\n"
+	if len(ms) == 0 {
+		b += "- none closed\n"
+	}
+	b += strings.Join(ms, "\n")
+	b += fmt.Sprintf("\n\n## How it got there\n%d commits; besides the milestones, %d fix items, %d play tests and %d regression fixes.", commits, fixes, plays, regress)
+	if len(blocked) > 0 {
+		b += "\n\n## Blocked\n" + strings.Join(blocked, "\n")
+	}
+	return b
 }
 
 // analyze runs a long investigation on a stubborn increment: the top rung writes a hint section (root cause, exact edit,
