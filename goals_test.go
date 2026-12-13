@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGoalSlug(t *testing.T) {
@@ -145,6 +146,46 @@ func TestNextGoalRefusesDirty(t *testing.T) {
 	}
 	if _, e := os.Stat(filepath.Join(repo, "goals")); e == nil {
 		t.Error("goals/ should not exist")
+	}
+}
+
+func TestNextGoalRefusesRunning(t *testing.T) {
+	repo, goalDir, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+	if err := os.WriteFile(runMarker(repo), []byte("1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	br, err := startNextGoal(repo, goalDir)
+	if err == nil {
+		t.Fatal("expected error, got", br)
+	}
+	if _, e := os.Stat(filepath.Join(repo, "goals")); e == nil {
+		t.Error("goals/ should not exist")
+	}
+}
+
+func TestNextGoalDisambiguatesBranch(t *testing.T) {
+	repo, goalDir, oldBranch := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+	collide := "openloop/" + time.Now().Format("2006-01-02") + "-new"
+	out, err := exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "branch", collide).CombinedOutput()
+	if err != nil {
+		t.Fatalf("create collide branch: %s", out)
+	}
+	// stay on the old run branch
+	if out, err := exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "checkout", "-q", oldBranch).CombinedOutput(); err != nil {
+		t.Fatalf("checkout old: %s", out)
+	}
+	br, err := startNextGoal(repo, goalDir)
+	if err != nil {
+		t.Fatal(br, err)
+	}
+	if !strings.HasPrefix(br, "openloop/") || !strings.HasSuffix(br, "-new-2") {
+		t.Fatalf("want disambiguated branch ending -new-2, got %q", br)
+	}
+	if b, _ := os.ReadFile(repo + "/GOAL.md"); !strings.Contains(string(b), "new") {
+		t.Error("new goal not in place")
+	}
+	if gitDirty(repo) {
+		t.Error("not committed")
 	}
 }
 

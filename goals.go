@@ -231,17 +231,28 @@ func startNextGoal(repo, goalDir string) (string, error) {
 	}
 
 	gitCommit(repo, "goal: archive "+oldSlug)
+	if _, err := os.Stat(folder); err != nil {
+		return "", fmt.Errorf("archive commit did not land: %s missing", folder)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "GOAL.md")); err == nil {
+		return "", fmt.Errorf("archive commit did not land: GOAL.md still at repo root")
+	}
+
+	archived := func(err error) error {
+		return fmt.Errorf("archive commit already landed; %w", err)
+	}
 
 	newSlug := goalSlug(firstGoalLine(newGoalPath))
-	newBranch := "openloop/" + time.Now().Format("2006-01-02") + "-" + newSlug
-	if err := gitRun(repo, "checkout", "-b", newBranch, base); err != nil {
-		return "", err
+	stem := "openloop/" + time.Now().Format("2006-01-02") + "-" + newSlug
+	newBranch, err := checkoutNewGoalBranch(repo, stem, base)
+	if err != nil {
+		return "", archived(err)
 	}
 	if merged && def != "" && remote != "none" {
 		// Branch from default: bring the archive tree over from the old run branch.
 		// origin/<default> still has the pre-archive root goal files; drop them.
 		if err := gitRun(repo, "checkout", oldBranch, "--", "goals/"); err != nil {
-			return "", err
+			return "", archived(err)
 		}
 		for _, f := range append(append([]string{}, goalFiles...), "DONE", "MILESTONE-MET", "RESULT.md") {
 			if gitOut(repo, "ls-files", "--", f) != "" {
@@ -259,16 +270,33 @@ func startNextGoal(repo, goalDir string) (string, error) {
 		}
 		b, err := os.ReadFile(src)
 		if err != nil {
-			return "", err
+			return "", archived(err)
 		}
 		if err := os.WriteFile(filepath.Join(repo, f), b, 0644); err != nil {
-			return "", err
+			return "", archived(err)
 		}
 	}
 	gitCommit(repo, "goal: "+newSlug)
 
 	moveEvidence(repo, folderName)
 	return newBranch, nil
+}
+
+// checkoutNewGoalBranch creates openloop/<date>-<slug>, or -<n> if that name is taken (cap 50).
+func checkoutNewGoalBranch(repo, stem, base string) (string, error) {
+	var last error
+	for n := 1; n <= 50; n++ {
+		name := stem
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d", stem, n)
+		}
+		if err := gitRun(repo, "checkout", "-b", name, base); err == nil {
+			return name, nil
+		} else {
+			last = err
+		}
+	}
+	return "", fmt.Errorf("no free branch name under %s: %w", stem, last)
 }
 
 // moveEvidence relocates files sitting directly in .git/openloop-evidence/ into
