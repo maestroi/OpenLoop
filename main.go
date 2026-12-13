@@ -375,7 +375,7 @@ func main() {
 		bad = 0
 		o := capContinue(sessionOutcome(kept, headBefore, check, claim, checkErr), continues[line])
 		if o == failItem && kept != headBefore { // capped: progress, but no milestone after maxContinues sessions
-			reason = fmt.Sprintf("%d sessions kept progress on this item without meeting its check", maxContinues)
+			reason = fmt.Sprintf("%d sessions kept progress on this item without meeting its check", maxContinues+1)
 			continues[line] = 0
 		}
 		switch o {

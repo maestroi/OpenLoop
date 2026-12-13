@@ -93,9 +93,10 @@ func sessionOutcome(kept, headBefore, check, claim string, checkErr error) outco
 	return continueItem
 }
 
-// maxContinues: sessions (continues and QA reopens) one milestone may take before it counts as a failure and goes to the
-// ladder (stronger rung, split, block): progress that never reaches the check must not run forever on the cheapest model.
-const maxContinues = 8
+// maxContinues: sessions after the first (continues and QA reopens) one milestone may take before it counts as a failure
+// and goes to the ladder (stronger rung, split, block): two sessions, then split. At 8, qwenchip-8's M10 (a whole game:
+// title, walking, firing, doors) could take 8 sessions of ~an hour each, every one ending in a context abort.
+const maxContinues = 1
 
 func capContinue(o outcome, continues int) outcome {
 	if o == continueItem && continues >= maxContinues {
