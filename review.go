@@ -227,6 +227,9 @@ func finish(repo string, log *logger) {
 		return
 	}
 	body := prSummary(planWithArchive(repo), len(strings.Split(subjects, "\n")))
+	if try, err := os.ReadFile(repo + "/TRY-IT.md"); err == nil && tryItCurrent(repo) {
+		body += "\n\n## Try it yourself\n" + strings.TrimSpace(string(try))
+	}
 	if n != "0" { // describe a PR opened by hand (qwen8080 #1) if it has no description; keep ours current; never touch a human's text
 		if cur, err := gh("pr", "view", branch, "--json", "body", "--jq", ".body"); err == nil && (cur == "" || strings.HasPrefix(cur, prIntro) && cur != redact(body)) {
 			if out, err := gh("pr", "edit", branch, "--body", redact(body)); err != nil {

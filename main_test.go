@@ -247,9 +247,27 @@ func TestGoalMetTrustsDoneOnlyIfVerifyPasses(t *testing.T) {
 		t.Fatal("false DONE should be removed")
 	}
 	os.WriteFile(filepath.Join(dir, "verify.sh"), []byte("exit 0\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("# Goal\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("# Plan\n"), 0644)
+	gitCommit(dir, "goal")
+	os.WriteFile(filepath.Join(dir, "DONE"), []byte("ok"), 0644)
+	if goalMet(dir, log) {
+		t.Fatal("DONE without a TRY-IT.md for the person must not count")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "PLAN.md")); !strings.Contains(string(b), "regression [try-it]: write TRY-IT.md") {
+		t.Fatalf("no TRY-IT.md item queued: %s", b)
+	}
+	os.WriteFile(filepath.Join(dir, "TRY-IT.md"), []byte("1. run it\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("# Plan\n"), 0644)
+	gitCommit(dir, "try it")
 	os.WriteFile(filepath.Join(dir, "DONE"), []byte("ok"), 0644)
 	if !goalMet(dir, log) {
-		t.Fatal("DONE with passing verify should count")
+		t.Fatal("DONE with passing verify and a current TRY-IT.md should count")
+	}
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("# Next goal\n"), 0644)
+	gitCommit(dir, "next goal")
+	if tryItCurrent(dir) {
+		t.Fatal("a TRY-IT.md older than GOAL.md is the last goal's")
 	}
 }
 
@@ -781,6 +799,8 @@ func TestGoalMetRunsWrappedItemChecks(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "built"), nil, 0644)
 	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(plan), 0644)
+	os.WriteFile(filepath.Join(dir, "TRY-IT.md"), []byte("1. run it\n"), 0644)
+	gitCommit(dir, "try it")
 	os.WriteFile(filepath.Join(dir, "DONE"), []byte("ok"), 0644)
 	if !goalMet(dir, log) {
 		t.Fatal("DONE with every check green should count")

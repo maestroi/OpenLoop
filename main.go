@@ -508,6 +508,13 @@ func goalMet(repo string, log *logger) bool {
 		gitCommit(repo, "openloop: goal not met (checks fail)")
 		return false
 	}
+	if !tryItCurrent(repo) {
+		log.log("DONE claimed but TRY-IT.md is missing or older than GOAL.md; removing DONE")
+		os.Remove(repo + "/DONE")
+		queueRegression(repo+"/PLAN.md", "try-it", "- [ ] regression [try-it]: write TRY-IT.md, the guide a person follows to check this goal themselves: what to install or build, then numbered steps, each with the exact command or keys to type and what they should see (quote the real output or name the screenshot from .git/openloop-evidence it should match), ending with how to quit. Take every step from what the play tests and checks actually ran (their evidence), never from memory, and cover each outcome in GOAL.md's \"Success looks like\". Run each command yourself before writing it down. (check: `test -s TRY-IT.md`)")
+		gitCommit(repo, "openloop: goal not met (TRY-IT.md)")
+		return false
+	}
 	if queueCI(repo, repo+"/PLAN.md", true, log) {
 		os.Remove(repo + "/DONE")
 		gitCommit(repo, "openloop: goal not met (CI fails)")
@@ -1201,3 +1208,13 @@ func planChangedSinceTighten(repo string) bool {
 }
 
 func rememberTighten(repo string) { os.WriteFile(tightenPath(repo), []byte(planHash(repo)), 0644) }
+
+// tryItCurrent: TRY-IT.md, the person's own walkthrough of the goal, exists and was committed after the goal's GOAL.md.
+func tryItCurrent(repo string) bool {
+	try := gitOut(repo, "log", "-1", "--format=%H", "--", "TRY-IT.md")
+	if try == "" {
+		return false
+	}
+	goal := gitOut(repo, "log", "-1", "--format=%H", "--", "GOAL.md")
+	return goal == "" || goal == try || exec.Command("git", "-C", repo, "merge-base", "--is-ancestor", goal, try).Run() == nil
+}
