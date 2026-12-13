@@ -309,3 +309,51 @@ func TestFileUpstreamCap(t *testing.T) {
 		t.Fatalf("open line must stay: %q", up)
 	}
 }
+
+func TestFileUpstreamTitleDedupePerProject(t *testing.T) {
+	a, chipRepo, _, log := upstreamFixture(t)
+	root := filepath.Dir(a)
+	emu := filepath.Join(root, "emu")
+	os.MkdirAll(emu, 0755)
+	out, err := exec.Command("git", "-C", emu, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", "init", "-q", "-b", "openloop/2026-01-01-r1").CombinedOutput()
+	if err != nil {
+		t.Fatalf("git init emu: %s", out)
+	}
+	os.WriteFile(filepath.Join(emu, "README"), []byte("init\n"), 0644)
+	exec.Command("git", "-C", emu, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", "add", "-A").Run()
+	exec.Command("git", "-C", emu, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "init").Run()
+
+	proj := os.Getenv("OPENLOOP_PROJECTS_DIR")
+	os.WriteFile(filepath.Join(proj, "emu.env"), []byte("REPO="+emu+"\n"), 0600)
+	t.Setenv("OPENLOOP_USES", "chip,emu")
+
+	body := "" +
+		"- [~] chip: same title | repro: r | expected: e | got: g -> filed 2026-01-01\n" +
+		"- [ ] emu: same title | repro: r | expected: e | got: g\n"
+	os.WriteFile(filepath.Join(a, "UPSTREAM.md"), []byte(body), 0644)
+
+	if n := fileUpstream(a, log); n < 1 {
+		t.Fatalf("same title on a different used project must file, got %d", n)
+	}
+	ents, err := os.ReadDir(emu + "/.git/openloop-inbox")
+	if err != nil || len(ents) != 1 {
+		t.Fatalf("emu inbox: ents=%v err=%v", ents, err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(emu, ".git/openloop-inbox", ents[0].Name()))
+	var it inboxItem
+	if err := json.Unmarshal(raw, &it); err != nil {
+		t.Fatal(err)
+	}
+	if it.Kind != "bug" || !strings.Contains(it.Text, "same title") {
+		t.Fatalf("emu inbox item: %+v", it)
+	}
+	if _, err := os.Stat(chipRepo + "/.git/openloop-inbox"); err == nil {
+		if c, _ := os.ReadDir(chipRepo + "/.git/openloop-inbox"); len(c) != 0 {
+			t.Fatalf("chip must not get a new filing: %v", c)
+		}
+	}
+	up, _ := os.ReadFile(filepath.Join(a, "UPSTREAM.md"))
+	if !strings.Contains(string(up), "- [~] emu: same title") {
+		t.Fatalf("emu line should be marked filed: %q", up)
+	}
+}

@@ -278,8 +278,8 @@ func upstreamTitle(rest string) string {
 }
 
 // fileUpstream queues open UPSTREAM.md lines onto used projects' inboxes.
-// Returns how many were filed. At most 3 open ([~]) filings per project; titles already
-// present on any other line are skipped. Does not start other loops.
+// Returns how many were filed. At most 3 open ([~]) filings per project; a title already
+// present on another line for the same project is skipped. Does not start other loops.
 func fileUpstream(repo string, log *logger) int {
 	path := filepath.Join(repo, "UPSTREAM.md")
 	data, err := os.ReadFile(path)
@@ -325,9 +325,8 @@ func fileUpstream(repo string, log *logger) int {
 		if openByProj[p] >= 3 {
 			continue
 		}
-		// Title already on another line (including this one's peers / filed / done).
-		// The current open line's title is in titles; require a second occurrence elsewhere.
-		if titleSeenElsewhere(lines, i, title) {
+		// Same title already on another line for this project (any checkbox state).
+		if titleSeenElsewhere(lines, i, p, title) {
 			continue
 		}
 		env := projectEnv(p)
@@ -375,13 +374,18 @@ func fileUpstream(repo string, log *logger) int {
 		return 0
 	}
 	out := strings.Join(lines, "\n")
-	os.WriteFile(path, []byte(out), 0644)
+	if err := os.WriteFile(path, []byte(out), 0644); err != nil {
+		if log != nil {
+			log.log("upstream: write UPSTREAM.md: %v", err)
+		}
+		return 0 // marks not persisted; inbox may already have been queued
+	}
 	gitCommit(repo, "openloop: filed upstream ticket(s)")
 	return filed
 }
 
-// titleSeenElsewhere is true if title appears in any UPSTREAM.md line other than at idx.
-func titleSeenElsewhere(lines []string, idx int, title string) bool {
+// titleSeenElsewhere is true if title appears on another UPSTREAM.md line for the same project.
+func titleSeenElsewhere(lines []string, idx int, project, title string) bool {
 	for j, l := range lines {
 		if j == idx {
 			continue
@@ -393,6 +397,9 @@ func titleSeenElsewhere(lines []string, idx int, title string) bool {
 		rest := t[len("- [?] "):]
 		colon := strings.Index(rest, ": ")
 		if colon < 0 {
+			continue
+		}
+		if rest[:colon] != project {
 			continue
 		}
 		if upstreamTitle(rest[colon+2:]) == title {
