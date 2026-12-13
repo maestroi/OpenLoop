@@ -31,7 +31,7 @@ func TestParseTickets(t *testing.T) {
 	if g := got[0]; g.ID != "T1" || g.Kind != "bug" || g.Urgency != "urgent" || g.When != "2026-12-10 12:00" || g.State != "open" || g.Text != "first line\nsecond line" {
 		t.Fatalf("%+v", g)
 	}
-	if g := got[1]; g.State != "planned" || g.Kind != "feature" || !strings.Contains(g.Text, "add flags") || !strings.Contains(g.Text, "3a, 3b") {
+	if g := got[1]; g.State != "planned" || g.Kind != "feature" || g.Text != "add flags" || len(g.PlanIDs) != 2 || g.PlanIDs[0] != "3a" || g.PlanIDs[1] != "3b" {
 		t.Fatalf("%+v", g)
 	}
 	if got[2].State != "done" || got[2].Kind != "goal change" {

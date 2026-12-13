@@ -78,12 +78,13 @@ func parsePlan(plan string) []planItem {
 // ---- tickets (the format applyInbox writes) ----
 
 type ticket struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Urgency string `json:"urgency"`
-	When    string `json:"when"`
-	State   string `json:"state"` // open | planned | done | wontfix
-	Text    string `json:"text"`
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"`
+	Urgency string   `json:"urgency"`
+	When    string   `json:"when"`
+	State   string   `json:"state"` // open | planned | done | wontfix
+	Text    string   `json:"text"`
+	PlanIDs []string `json:"planIds,omitempty"` // from `- [~] Tn ... -> 3a, 3b`
 }
 
 var ticketRe = regexp.MustCompile(`^- \[([ ~xX])\] (T\d+)(.*)$`)
@@ -92,25 +93,27 @@ func parseTickets(s string) []ticket {
 	var out []ticket
 	for _, l := range strings.Split(s, "\n") {
 		if m := ticketRe.FindStringSubmatch(l); m != nil {
-			t := ticket{ID: m[2], State: map[string]string{" ": "open", "~": "planned", "x": "done", "X": "done"}[m[1]]}
+			t := ticket{ID: m[2], State: map[string]string{" ": "open", "~": "planned", "x": "done", "X": "done"}[m[1]], PlanIDs: []string{}}
 			head, arrow, hasArrow := strings.Cut(m[3], "->")
 			f := strings.Split(head, "·")
-			if strings.Contains(head, "wontfix") {
+			if strings.Contains(strings.ToLower(head), "wontfix") {
 				t.State = "wontfix"
 			}
 			if len(f) >= 4 {
 				t.Kind, t.Urgency, t.When = strings.TrimSpace(f[1]), strings.TrimSpace(f[2]), strings.TrimSpace(f[3])
 			}
 			if hasArrow {
-				t.Text = "-> " + strings.TrimSpace(arrow)
+				for _, id := range strings.Split(arrow, ",") {
+					if id = strings.TrimSpace(id); id != "" {
+						t.PlanIDs = append(t.PlanIDs, id)
+					}
+				}
 			}
 			out = append(out, t)
 		} else if len(out) > 0 && strings.HasPrefix(l, "  ") && strings.TrimSpace(l) != "" { // body line of the last ticket
 			t := &out[len(out)-1]
 			body := redactBare(strings.TrimSpace(l))
-			if strings.HasPrefix(t.Text, "-> ") { // keep the body before the plan ids
-				t.Text = body + "\n" + t.Text
-			} else if t.Text == "" {
+			if t.Text == "" {
 				t.Text = body
 			} else {
 				t.Text += "\n" + body

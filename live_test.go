@@ -173,6 +173,38 @@ func TestInboxValidationAndApply(t *testing.T) {
 			t.Fatalf("%v must be rejected", bad)
 		}
 	}
+	// follow-ups: note, urgency, wontfix on an existing ticket; bad ids rejected
+	for _, bad := range []inboxItem{{"note", "B1", "x"}, {"urgency", "T1", "asap"}, {"wontfix", "T99", ""}, {"note", "T1", ""}} {
+		if queueInbox(repo, bad) == nil {
+			t.Fatalf("%v must be rejected", bad)
+		}
+	}
+	if err := queueInbox(repo, inboxItem{"note", "T1", "also on FX65"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := queueInbox(repo, inboxItem{"urgency", "T2", "urgent"}); err != nil {
+		t.Fatal(err)
+	}
+	if !first(applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l")))) {
+		t.Fatal("note/urgency not applied")
+	}
+	tk, _ = os.ReadFile(repo + "/TICKETS.md")
+	if !strings.Contains(string(tk), "\n  also on FX65") || !strings.Contains(string(tk), "T2 · feature · urgent ·") {
+		t.Fatalf("note/urgency wrong:\n%s", tk)
+	}
+	if openTickets(repo) != 2 {
+		t.Fatal("note/urgency must leave tickets open")
+	}
+	if err := queueInbox(repo, inboxItem{"wontfix", "T1", "out of scope"}); err != nil {
+		t.Fatal(err)
+	}
+	if !first(applyInbox(repo, newLogger(filepath.Join(t.TempDir(), "l")))) {
+		t.Fatal("wontfix not applied")
+	}
+	tk, _ = os.ReadFile(repo + "/TICKETS.md")
+	if !strings.Contains(string(tk), "- [x] T1 · bug · urgent ·") || !strings.Contains(string(tk), "wontfix: out of scope") || openTickets(repo) != 1 {
+		t.Fatalf("wontfix wrong:\n%s", tk)
+	}
 }
 
 func first(a, _ bool) bool { return a }

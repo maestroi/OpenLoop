@@ -70,6 +70,10 @@ had, and a project cannot use or report to another.
   linux binary of each used project (`gh release download` from its `PROJECT_REMOTE_URL`) into
   `.git/openloop-tools/<project>/` and writes a TOOLS.md line: name, version, path, `--help` first lines.
   Released versions only, never a branch build.
+- Releases come from the loop (decided 2026-12-13): when a goal is finished and its PR is merged (seen at the next
+  next-goal, or by the loop finding the PR merged after goal met), the loop tags `v<Cargo/package version>` (or
+  `goal-NN` when the project has no version) on the merge commit and pushes the tag; the project's release workflow
+  publishes the binaries. A project without a release has no tool yet, and the user project's TOOLS.md says so.
 - Sessions read the used project's README (fetched with the release) for how to use it. They never write to its repo.
 
 ### 4. Cross-project tickets

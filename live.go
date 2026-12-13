@@ -136,12 +136,13 @@ func serveEvidence(w http.ResponseWriter, repo, name string) {
 // ---- inbox: the UI queues hints/plan edits; the driver applies them between increments (never mid-attempt) ----
 
 type inboxItem struct {
-	Kind string `json:"kind"` // hint | add | skip | bug | feature | goal
-	ID   string `json:"id"`   // increment id such as "P14b.2" (hint, skip); urgency for a ticket (bug, feature, goal): low, normal or urgent
-	Text string `json:"text"` // hint body, or the new increment (add)
+	Kind string `json:"kind"` // hint | add | skip | bug | feature | goal | note | urgency | wontfix
+	ID   string `json:"id"`   // increment id (hint, skip); urgency for new tickets; ticket id Tn for note/urgency/wontfix
+	Text string `json:"text"` // hint/ticket body, new increment, note, urgency value, or wontfix reason
 }
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9.]{1,30}$`)
+var ticketIDRe = regexp.MustCompile(`^T\d+$`)
 
 func queueInbox(repo string, it inboxItem) error {
 	it.Text = strings.TrimSpace(it.Text)
@@ -150,8 +151,11 @@ func queueInbox(repo string, it inboxItem) error {
 	case it.Kind == "add" && it.Text != "" && len(it.Text) <= 600 && !strings.Contains(it.Text, "\n"):
 	case it.Kind == "skip" && idRe.MatchString(it.ID):
 	case request[it.Kind] != "" && it.Text != "" && len(it.Text) <= 4000 && (it.ID == "" || it.ID == "low" || it.ID == "normal" || it.ID == "urgent"):
+	case it.Kind == "note" && ticketIDRe.MatchString(it.ID) && it.Text != "" && len(it.Text) <= 4000:
+	case it.Kind == "urgency" && ticketIDRe.MatchString(it.ID) && (it.Text == "low" || it.Text == "normal" || it.Text == "urgent"):
+	case it.Kind == "wontfix" && ticketIDRe.MatchString(it.ID) && it.Text != "" && len(it.Text) <= 4000:
 	default:
-		return apiErr{400, "need kind hint (id + text), add (one-line text), skip (id), or bug/feature/goal (text)"}
+		return apiErr{400, "need kind hint/add/skip, bug/feature/goal, or note/urgency/wontfix (ticket id Tn)"}
 	}
 	dir := gitSub(repo, "openloop-inbox")
 	os.MkdirAll(dir, 0755)
@@ -177,6 +181,77 @@ func openTickets(repo string) int {
 		}
 	}
 	return n
+}
+
+// editTicket applies a human follow-up on an existing TICKETS.md row (note / urgency / wontfix).
+// Missing or already-closed tickets are skipped (logged); open and planned tickets are updated in place.
+func editTicket(repo, kind, id, text string, log *logger) bool {
+	path := repo + "/TICKETS.md"
+	b, err := os.ReadFile(path)
+	if err != nil {
+		log.log("inbox: %s %s: no TICKETS.md", kind, id)
+		return false
+	}
+	lines := strings.Split(string(b), "\n")
+	head := -1
+	for i, l := range lines {
+		if m := ticketRe.FindStringSubmatch(l); m != nil && m[2] == id {
+			head = i
+			break
+		}
+	}
+	if head < 0 {
+		log.log("inbox: %s %s: ticket not found", kind, id)
+		return false
+	}
+	m := ticketRe.FindStringSubmatch(lines[head])
+	state := m[1]
+	if state == "x" || state == "X" {
+		log.log("inbox: %s %s: already closed", kind, id)
+		return false
+	}
+	switch kind {
+	case "note":
+		body := "  " + strings.ReplaceAll(strings.TrimSpace(redact(text)), "\n", "\n  ")
+		next := len(lines)
+		for i := head + 1; i < len(lines); i++ {
+			if ticketRe.MatchString(lines[i]) {
+				next = i
+				break
+			}
+		}
+		ins := next
+		for ins > head+1 && strings.TrimSpace(lines[ins-1]) == "" {
+			ins--
+		}
+		lines = append(lines[:ins], append([]string{body}, lines[ins:]...)...)
+	case "urgency":
+		parts := strings.Split(lines[head], "·")
+		if len(parts) < 4 {
+			log.log("inbox: urgency %s: malformed header", id)
+			return false
+		}
+		parts[2] = " " + text + " "
+		lines[head] = strings.Join(parts, "·")
+	case "wontfix":
+		reason := strings.ReplaceAll(strings.TrimSpace(redact(text)), "\n", " ")
+		line := lines[head]
+		line = strings.Replace(line, "- [ ]", "- [x]", 1)
+		line = strings.Replace(line, "- [~]", "- [x]", 1)
+		if i := strings.Index(line, "->"); i >= 0 {
+			line = strings.TrimRight(line[:i], " ")
+		}
+		if !strings.Contains(strings.ToLower(line), "wontfix") {
+			line += " wontfix: " + reason
+		}
+		lines[head] = line
+	default:
+		return false
+	}
+	if os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0644) != nil {
+		return false
+	}
+	return true
 }
 
 // insertTop puts an increment above the first unchecked one (or at the end).
@@ -237,6 +312,10 @@ func applyInbox(repo string, log *logger) (changed, replan bool) {
 			}
 			os.Remove(repo + "/DONE") // new work: the goal is not met any more
 			changed, replan = true, true
+		case "note", "urgency", "wontfix":
+			if editTicket(repo, it.Kind, it.ID, it.Text, log) {
+				changed = true
+			}
 		case "skip":
 			for i, l := range lines {
 				if t := strings.TrimSpace(l); strings.HasPrefix(t, "- [ ] "+it.ID+".") || strings.HasPrefix(t, "- [ ] "+it.ID+" ") {

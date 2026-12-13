@@ -6,6 +6,7 @@ import { connectEvents } from '../store'
 import type { PlanItem, Ticket } from '../types'
 import TopBar from '../components/TopBar.vue'
 import SteerForm from '../components/SteerForm.vue'
+import TicketList from '../components/TicketList.vue'
 import Inline from '../components/Inline.vue'
 import { useWhoami } from '../whoami'
 
@@ -58,6 +59,7 @@ connectEvents(name.value, { onopen: load, onevent: (t) => { if (t === 'plan') lo
             v-for="(it, i) in s.todo"
             :key="itemKey(it, i)"
             :class="[it.state, { expanded: expanded[itemKey(it, i)] }]"
+            :data-plan-id="it.id || undefined"
             :style="{ marginLeft: it.depth * 1.2 + 'rem' }"
             @click="toggle(itemKey(it, i))"
           ><span class="pid">{{ it.id }}</span><span class="ptext"><Inline :text="it.text" /> <span v-if="it.state !== 'open'" class="tag">{{ it.state }}</span></span></li>
@@ -71,13 +73,7 @@ connectEvents(name.value, { onopen: load, onevent: (t) => { if (t === 'plan') lo
       </details>
     </section>
     <div>
-      <section class="card">
-        <h2>Tickets</h2>
-        <ul class="tickets">
-          <li v-for="t in tickets" :key="t.id" :class="t.state"><b>{{ t.id }}</b> <span class="tag">{{ t.kind }}</span> <span class="tag" :class="t.urgency">{{ t.urgency }}</span> {{ t.state }} <span class="dim">{{ t.when }}</span><p class="ttext"><Inline :text="t.text" /></p></li>
-          <li v-if="!tickets.length" class="dim">no tickets</li>
-        </ul>
-      </section>
+      <TicketList :name="name" :tickets="tickets" mode="full" />
       <section v-if="isAdmin()" class="card"><SteerForm :name="name" /></section>
     </div>
   </main>
