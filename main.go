@@ -107,6 +107,7 @@ func main() {
 		log.log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())
 	}
 	tagMergedGoal(repo, log)
+	refreshTools(repo, log)
 	logMetric(repo, metricEvent{Kind: "run-start"}, log)
 	ensureGitignore(repo, log)
 	if !preflight(repo, log) {
@@ -149,6 +150,7 @@ func main() {
 		}
 		if ciDue {
 			finish(repo, log) // a closed milestone opens the PR (or refreshes its summary), not only the end of the run
+			refreshTools(repo, log)
 		}
 		if ciDue && queueCI(repo, planPath, false, log) {
 			greens = triageEvery
