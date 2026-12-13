@@ -12,7 +12,7 @@ func TestTrimEvidence(t *testing.T) {
 	repo := t.TempDir()
 	ev := filepath.Join(repo, ".git", "openloop-evidence")
 	os.MkdirAll(filepath.Join(ev, "ux", "s1"), 0755)
-	raw := strings.Repeat("\x1b[2J\x1b[1;1Hframe\r\n", 40000) + "LAST LINE\n" // ~0.7 MB of escape codes
+	raw := strings.Repeat("\x1b[2J\x1b[1;1H⣿⠀frame\r\n", 40000) + "LAST LINE\n" // ~0.7 MB of escape codes
 	os.WriteFile(filepath.Join(ev, "m10.txt"), []byte(raw), 0644)
 	os.WriteFile(filepath.Join(ev, "dump.bin"), make([]byte, 300<<10), 0644)
 	os.WriteFile(filepath.Join(ev, "small.txt"), []byte("ok\n"), 0644)
@@ -24,7 +24,7 @@ func TestTrimEvidence(t *testing.T) {
 	}
 	trimEvidence(repo, nil)
 	b, _ := os.ReadFile(filepath.Join(ev, "m10.txt"))
-	if len(b) > evidenceTextKeep+200 || strings.Contains(string(b), "\x1b") || !strings.HasSuffix(string(b), "LAST LINE\n") || !strings.HasPrefix(string(b), "[openloop: cut from") {
+	if len(b) > evidenceTextKeep+200 || strings.Contains(string(b), "\x1b") || !strings.HasSuffix(string(b), "LAST LINE\n") || !strings.HasPrefix(string(b), "[openloop: cut from") || !strings.Contains(string(b), "removed]\n⣿⠀frame\n") {
 		t.Errorf("m10.txt not cut to a readable tail: %d bytes, %q", len(b), string(b[:min(80, len(b))]))
 	}
 	if _, err := os.Stat(filepath.Join(ev, "dump.bin")); err == nil {

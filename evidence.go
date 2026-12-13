@@ -118,6 +118,9 @@ func trimEvidence(repo string, log *logger) {
 				t := strings.ReplaceAll(termCodeRe.ReplaceAllString(string(b), ""), "\r", "")
 				if len(t) > evidenceTextKeep {
 					t = t[len(t)-evidenceTextKeep:]
+					if i := strings.IndexByte(t, '\n'); i >= 0 { // start on a whole line, not mid-character
+						t = t[i+1:]
+					}
 				}
 				t = fmt.Sprintf("[openloop: cut from %d bytes to the last %d, escape codes removed]\n", size, len(t)) + t
 				if os.WriteFile(p, []byte(t), fi.Mode().Perm()) == nil {
