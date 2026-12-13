@@ -227,8 +227,9 @@ func finish(repo string, log *logger) {
 		return
 	}
 	body := prSummary(planWithArchive(repo), len(strings.Split(subjects, "\n")))
-	if try, err := os.ReadFile(repo + "/TRY-IT.md"); err == nil && tryItCurrent(repo) {
-		body += "\n\n## Try it yourself\n" + strings.TrimSpace(string(try))
+	// readRegular refuses a symlink (a session could point TRY-IT.md at a secrets file and publish it in the PR)
+	if try, ok := readRegular(repo + "/TRY-IT.md"); ok && tryItCurrent(repo) {
+		body += "\n\n## Try it yourself\n" + redactBare(strings.TrimSpace(strings.ToValidUTF8(string(try[:min(len(try), 20000)]), "")))
 	}
 	if n != "0" { // describe a PR opened by hand (qwen8080 #1) if it has no description; keep ours current; never touch a human's text
 		if cur, err := gh("pr", "view", branch, "--json", "body", "--jq", ".body"); err == nil && (cur == "" || strings.HasPrefix(cur, prIntro) && cur != redact(body)) {
