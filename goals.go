@@ -361,7 +361,11 @@ func tagMergedGoal(repo string, log *logger) string {
 	if v := projectVersion(repo); v != "" {
 		tag = "v" + v
 	} else {
-		nn := nextGoalNumber(repo) - 1
+		nn := nextGoalNumber(repo)
+		// Mid-startNextGoal the current goal is already under goals/, so nn is one past it.
+		if _, err := os.Stat(filepath.Join(repo, "GOAL.md")); err != nil {
+			nn--
+		}
 		if nn < 1 {
 			nn = 1
 		}

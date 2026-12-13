@@ -294,6 +294,63 @@ func TestTagMergedGoal(t *testing.T) {
 	}
 }
 
+func TestTagMergedGoalNumberAtLoopStart(t *testing.T) {
+	root := t.TempDir()
+	remote := filepath.Join(root, "remote.git")
+	repo := filepath.Join(root, "repo")
+	branch := "openloop/2026-01-01-r2"
+
+	git := func(d string, args ...string) {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+
+	os.MkdirAll(remote, 0755)
+	os.MkdirAll(repo, 0755)
+	git(remote, "init", "-q", "--bare")
+	git(repo, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(repo, "README"), []byte("init\n"), 0644)
+	os.MkdirAll(filepath.Join(repo, "goals", "01-old"), 0755)
+	os.WriteFile(filepath.Join(repo, "goals", "01-old", "GOAL.md"), []byte("# Goal\nold\n"), 0644)
+	git(repo, "add", "-A")
+	git(repo, "commit", "-qm", "init")
+	git(repo, "remote", "add", "origin", remote)
+	git(repo, "push", "-q", "origin", "main")
+	git(repo, "remote", "set-head", "origin", "main")
+
+	git(repo, "checkout", "-qb", branch)
+	os.WriteFile(filepath.Join(repo, "GOAL.md"), []byte("# Goal\n\nsecond goal\n"), 0644)
+	git(repo, "add", "-A")
+	git(repo, "commit", "-qm", "second goal")
+	git(repo, "push", "-q", "-u", "origin", branch)
+	git(repo, "push", "-q", "origin", branch+":main")
+	mergeSHA := strings.TrimSpace(string(mustOutput(t, "git", "-C", repo, "rev-parse", "HEAD")))
+
+	gh := filepath.Join(root, "gh")
+	script := "#!/bin/sh\n" +
+		"case \" $* \" in\n" +
+		"*[\" \"]pr[\" \"]list[\" \"]*) echo '" + mergeSHA + "' ;;\n" +
+		"*) echo 'unexpected gh:' \"$*\" >&2; exit 1 ;;\n" +
+		"esac\n"
+	if err := os.WriteFile(gh, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
+	t.Setenv("OPENLOOP_REMOTE", "origin")
+
+	got := tagMergedGoal(repo, nil)
+	if got != "goal-02" {
+		t.Fatalf("got %q want goal-02", got)
+	}
+	tagSHA := strings.TrimSpace(string(mustOutput(t, "git", "-C", remote, "rev-parse", "refs/tags/goal-02")))
+	if tagSHA != mergeSHA {
+		t.Fatalf("tag on origin at %s want %s", tagSHA, mergeSHA)
+	}
+}
+
 func mustOutput(t *testing.T, name string, args ...string) []byte {
 	t.Helper()
 	out, err := exec.Command(name, args...).Output()
