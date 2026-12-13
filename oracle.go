@@ -399,7 +399,7 @@ func humanSize(n int64) string {
 type check struct{ Name, Cmd, Milestone string }
 
 var (
-	mdCheckRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s*(?:\\((M\\d+)[^)]*\\))?\\s*[:|\\-]*\\s*`([^`]+)`")
+	mdCheckRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s*(?:\\(([^)]*)\\))?\\s*[:|\\-]*\\s*`([^`]+)`") // any (tag); its first M<n> is the milestone
 	bulletRe  = regexp.MustCompile(`^[-*]\s+`)
 	refURLRe  = regexp.MustCompile("https?://[^\\s)>\\]`]+")
 	refNameRe = regexp.MustCompile("`([^`]+)`")
@@ -430,8 +430,8 @@ func parseChecks(text string, md bool) []check {
 			continue
 		}
 		if m := mdCheckRe.FindStringSubmatch(l); m != nil {
-			out = append(out, check{strings.TrimSpace(m[1]), strings.TrimSpace(m[3]), m[2]})
-		} else if name, cmd, ok := strings.Cut(l, "|"); ok && (!md || bulletRe.MatchString(raw)) && // in CHECKS.md only a top-level bullet: wrapped prose quoting `a | b` is not a check
+			out = append(out, check{strings.TrimSpace(m[1]), strings.TrimSpace(m[3]), milestoneTagRe.FindString(m[2])})
+		} else if name, cmd, ok := strings.Cut(l, "|"); ok && (!md || bulletRe.MatchString(raw) && !strings.HasPrefix(l, "**")) && // a **name** bullet without a command right after is prose // in CHECKS.md only a top-level bullet: wrapped prose quoting `a | b` is not a check
 			strings.TrimSpace(name) != "" && strings.TrimSpace(cmd) != "" {
 			out = append(out, check{strings.Trim(strings.TrimSpace(name), "*`"), strings.Trim(strings.TrimSpace(cmd), "`"), ""})
 		}
@@ -545,10 +545,37 @@ func queueRegression(planPath, name, line string) bool {
 	return os.WriteFile(planPath, []byte(strings.Join(lines, "\n")), 0644) == nil
 }
 
+// runNewChecks runs, between items, the checks CHECKS.md gained since the last full run, so the Proof page shows
+// their result now instead of "pending" until the milestone closes.
+func runNewChecks(repo string, log *logger) {
+	latest := latestRuns(readCheckRuns(repo, 2000))
+	head := ""
+	for _, c := range readChecks(repo) {
+		if _, ran := latest[c.Name]; ran {
+			continue
+		}
+		if head == "" {
+			head = gitHead(repo)
+		}
+		ok, out := runCheckOut(repo, c.Cmd)
+		appendCheckRun(repo, checkRun{Check: c.Name, Commit: head, Time: time.Now().Unix(), Pass: ok, Metric: parseMetric(out), Tail: redact(out)})
+		if ok {
+			st := readCheckState(repo)
+			st[c.Name] = head
+			writeCheckState(repo, st)
+		}
+		log.log("new check %q: pass=%v", c.Name, ok)
+	}
+}
+
 // maybeRegress runs CHECKS.md every triageEvery greens (and once at start). A check that passed at some commit and fails
 // now is bisected to the commit that broke it and queued as a regression increment. It never reverts anything.
 func maybeRegress(repo, planPath string, greens *int, log *logger) bool {
-	if os.Getenv("OPENLOOP_CHECKS") == "off" || *greens < triageEvery {
+	if os.Getenv("OPENLOOP_CHECKS") == "off" {
+		return false
+	}
+	if *greens < triageEvery {
+		runNewChecks(repo, log)
 		return false
 	}
 	checks := readChecks(repo)

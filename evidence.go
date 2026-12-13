@@ -160,14 +160,31 @@ func trimEvidence(repo string, log *logger) {
 	}
 }
 
+// openMilestone is the first unchecked PLAN.md item's milestone (`- [ ] M6 ...`), or "".
+func openMilestone(repo string) string {
+	b, _ := os.ReadFile(filepath.Join(repo, "PLAN.md"))
+	for _, l := range strings.Split(string(b), "\n") {
+		if m := openMilestoneRe.FindStringSubmatch(l); m != nil {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+var openMilestoneRe = regexp.MustCompile(`^\s*- \[ \]\s+\**(M\d+)\b`)
+
 // uxEvidenceDir is the folder a [ux] session saves its screenshots in, relative to the evidence folder:
-// ux/<MMDD-HHMM>-<a few words of the item>.
-func uxEvidenceDir(line string, now time.Time) string {
+// ux/<milestone>-<MMDD-HHMM>-<a few words of the item>, the milestone being the one open in PLAN.md.
+func uxEvidenceDir(repo, line string, now time.Time) string {
 	words := strings.Fields(checkSlugWords(line))
 	if len(words) > 5 {
 		words = words[:5]
 	}
-	return "ux/" + now.Format("0102-1504") + "-" + strings.Join(words, "-")
+	dir := now.Format("0102-1504") + "-" + strings.Join(words, "-")
+	if m := openMilestone(repo); m != "" {
+		dir = m + "-" + dir
+	}
+	return "ux/" + dir
 }
 
 var notWordRe = regexp.MustCompile(`[^A-Za-z0-9]+`)

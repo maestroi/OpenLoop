@@ -257,3 +257,19 @@ func TestTextifyRefHostileInput(t *testing.T) {
 		t.Fatal("followed a symlink")
 	}
 }
+
+func TestReadChecksAnyTag(t *testing.T) {
+	text := "- **verify-gate** (pre-M1): `./verify.sh` — gate\n" +
+		"- **m1** (harness part 1): `./checks/m1.sh` — end to end\n" +
+		"- **fixb** (fix: `B:` with no disk): `cargo test fixb` — ok\n" +
+		"- **pair** (M10/M11 fix): `x` — y\n" +
+		"- **m1-conflict** (M11 note): m1.sh legs 5–6 | prose, not a check\n"
+	var got []string
+	for _, c := range parseChecks(text, true) {
+		got = append(got, c.Name+"|"+c.Milestone+"|"+c.Cmd)
+	}
+	want := "verify-gate|M1|./verify.sh,m1||./checks/m1.sh,fixb||cargo test fixb,pair|M10|x"
+	if strings.Join(got, ",") != want {
+		t.Errorf("got  %s\nwant %s", strings.Join(got, ","), want)
+	}
+}

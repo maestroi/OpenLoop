@@ -62,8 +62,13 @@ func TestEvidencePath(t *testing.T) {
 
 func TestUxEvidenceDir(t *testing.T) {
 	at := time.Date(2026, 12, 13, 15, 4, 0, 0, time.UTC)
-	got := uxEvidenceDir("[ux] re-check: fresh blind tester in tmux, boot one image (check: x)", at)
-	if got != "ux/1213-1504-re-check-fresh-blind-tester" || !evidenceNameRe.MatchString(got+"/01-start.txt") {
+	repo := t.TempDir()
+	line := "[ux] re-check: fresh blind tester in tmux, boot one image (check: x)"
+	if got := uxEvidenceDir(repo, line, at); got != "ux/1213-1504-re-check-fresh-blind-tester" || !evidenceNameRe.MatchString(got+"/01-start.txt") {
+		t.Errorf("no PLAN.md: uxEvidenceDir = %q", got)
+	}
+	os.WriteFile(filepath.Join(repo, "PLAN.md"), []byte("- [x] M5 done\n- [ ] [ux] play it\n- [ ] M6 CP/M tools (check: x)\n- [ ] M7 next\n"), 0644)
+	if got := uxEvidenceDir(repo, line, at); got != "ux/M6-1213-1504-re-check-fresh-blind-tester" || milestoneTagRe.FindString(got) != "M6" {
 		t.Errorf("uxEvidenceDir = %q", got)
 	}
 }

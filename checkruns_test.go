@@ -62,4 +62,13 @@ func TestMaybeRegressRecordsRuns(t *testing.T) {
 	if !strings.HasPrefix(string(st), "ok\t"+gitHead(d)) {
 		t.Fatal(string(st))
 	}
+	// mid-milestone (not due): only a check added since runs, once
+	os.WriteFile(d+"/CHECKS.md", []byte("- **ok**: `echo metric: 7`\n- **added** (M2): `true`\n"), 0644)
+	n = 0
+	maybeRegress(d, d+"/PLAN.md", &n, newLogger(d+"/log"))
+	maybeRegress(d, d+"/PLAN.md", &n, newLogger(d+"/log"))
+	runs = readCheckRuns(d, 10)
+	if len(runs) != 2 || runs[1].Check != "added" || !runs[1].Pass {
+		t.Fatalf("new check not run exactly once: %+v", runs)
+	}
 }
