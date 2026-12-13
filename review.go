@@ -201,10 +201,17 @@ func finish(repo string, log *logger) {
 		return
 	}
 	base := strings.TrimPrefix(git("symbolic-ref", "--short", "refs/remotes/"+pushRemote()+"/HEAD"), pushRemote()+"/")
-	if base == "" {
-		base = "main"
+	if base == "" { // origin/HEAD is unset in clones made with init+fetch: ask GitHub (QwenChip-8 has no main)
+		c := exec.Command("gh", "repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name")
+		c.Dir = repo
+		out, _ := c.Output()
+		base = strings.TrimSpace(string(out))
 	}
-	subjects := git("log", "--format=%s", "--reverse", base+".."+branch)
+	if base == "" || base == branch {
+		return
+	}
+	git("fetch", "-q", pushRemote(), base)
+	subjects := git("log", "--format=%s", "--reverse", pushRemote()+"/"+base+".."+branch)
 	if subjects == "" {
 		return
 	}
