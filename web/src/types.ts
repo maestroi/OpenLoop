@@ -27,4 +27,5 @@ export interface Overview {
   goals: GoalView[]
   uses: string[]
   usedBy: string[]
+  queued?: string[] // queued goal folders, next first; started when this goal's PR is merged
 }

@@ -380,8 +380,21 @@ func (c *controller) nextGoal(name, brief string) (map[string]any, error) {
 	if err := os.WriteFile(filepath.Join(tmp, "GOAL.md"), []byte(goal+"\n"), 0644); err != nil {
 		return nil, apiErr{500, err.Error()}
 	}
-	slug := goalSlug(firstGoalLine(filepath.Join(tmp, "GOAL.md")))
-	br, err := startNextGoal(repo, tmp)
+	return c.startGoalDir(name, tmp)
+}
+
+// startGoalDir archives the current goal and starts the loop on the goal in dir (GOAL.md, REFERENCES.md, LICENSES.md).
+func (c *controller) startGoalDir(name, dir string) (map[string]any, error) {
+	env, err := c.readEnv(name)
+	if err != nil {
+		return nil, err
+	}
+	if c.isActive(name) {
+		return nil, apiErr{409, "stop the loop first"}
+	}
+	repo := env["REPO"]
+	slug := goalSlug(firstGoalLine(filepath.Join(dir, "GOAL.md")))
+	br, err := startNextGoal(repo, dir)
 	if err != nil {
 		return nil, apiErr{409, err.Error()}
 	}
@@ -476,12 +489,15 @@ func (c *controller) audit(r *http.Request, action, name string, err error) {
 	if c.Audit == "" {
 		return
 	}
-	res := "ok"
+	res, from := "ok", "loop"
 	if err != nil {
 		res = "error: " + err.Error()
 	}
+	if r != nil {
+		from = r.RemoteAddr
+	}
 	if f, e := os.OpenFile(c.Audit, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); e == nil {
-		fmt.Fprintf(f, "%s %s %s %s %s\n", time.Now().Format(time.RFC3339), r.RemoteAddr, action, name, redact(res))
+		fmt.Fprintf(f, "%s %s %s %s %s\n", time.Now().Format(time.RFC3339), from, action, name, redact(res))
 		f.Close()
 	}
 }

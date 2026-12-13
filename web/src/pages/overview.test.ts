@@ -70,6 +70,13 @@ describe('Overview goals', () => {
     expect(w.find('form.next-goal button').text()).toMatch(/Start next goal/i)
   })
 
+  it('lists queued goals in order', async () => {
+    body = snap({ queued: ['03-z80', '04-z80-software'] })
+    const w = await mountOverview()
+    expect(w.find('.queued').text()).toContain('1. 03-z80')
+    expect(w.find('.queued').text()).toContain('2. 04-z80-software')
+  })
+
   it('hides start-next-goal form while running', async () => {
     body = snap({ state: 'running' })
     const w = await mountOverview()

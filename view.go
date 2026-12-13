@@ -506,6 +506,7 @@ type overview struct {
 	Goals      []goalView      `json:"goals"`
 	Uses       []string        `json:"uses"`
 	UsedBy     []string        `json:"usedBy"`
+	Queued     []string        `json:"queued"` // queued goal folders, next first
 }
 
 const overviewLogBytes = 1 << 20 // the tail is enough for the header; the whole log can be many MB
@@ -584,6 +585,10 @@ func overviewOf(p project) overview {
 	o.Goals = goalViewsOf(repo)
 	o.Uses = usesOf(p.Name)
 	o.UsedBy = usedByOf(p.Name)
+	o.Queued = []string{}
+	for _, d := range queuedGoals(projectsDir(), p.Name) {
+		o.Queued = append(o.Queued, filepath.Base(d))
+	}
 	if o.Goals == nil {
 		o.Goals = []goalView{}
 	}

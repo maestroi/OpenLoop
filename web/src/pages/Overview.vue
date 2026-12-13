@@ -104,6 +104,10 @@ async function startNext() {
           </li>
         </ul>
         <p v-else class="dim">No finished goals yet.</p>
+        <p v-if="state.queued?.length" class="queued">
+          <span class="dim">Queued (next starts when this goal's PR is merged):</span>
+          <span v-for="(g, i) in state.queued" :key="'q-' + g" class="goal-id">{{ i + 1 }}. {{ g }}</span>
+        </p>
         <p class="uses-row">
           <span class="dim">Uses:</span>
           <template v-if="state.uses?.length">
