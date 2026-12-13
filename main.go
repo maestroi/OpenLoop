@@ -903,7 +903,7 @@ func backupRepo(repo string) {
 	if u, err := exec.Command("git", "-C", repo, "remote", "get-url", "origin").Output(); err == nil {
 		exec.Command("git", "--git-dir", b, "config", "openloop.origin", strings.TrimSpace(string(u))).Run()
 	}
-	exec.Command("git", "-C", repo, "push", "-q", "--force", b, "refs/heads/*:refs/heads/*").Run()
+	exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "push", "-q", "--force", b, "refs/heads/*:refs/heads/*").Run()
 }
 
 // restoreBackup re-clones a repo that is gone (no .git) from its backup, on the newest branch, with its old remote.
@@ -913,11 +913,11 @@ func restoreBackup(repo string) {
 	if _, err := os.Stat(repo + "/.git"); err == nil {
 		return
 	}
-	if _, err := os.Stat(b); err != nil || exec.Command("git", "clone", "-q", b, repo).Run() != nil {
+	if _, err := os.Stat(b); err != nil || exec.Command("git", "-c", "core.hooksPath=/dev/null", "clone", "-q", b, repo).Run() != nil {
 		return
 	}
 	newest, _ := exec.Command("git", "--git-dir", b, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(refname:short)", "refs/heads").Output()
-	exec.Command("git", "-C", repo, "checkout", "-q", strings.TrimSpace(string(newest))).Run()
+	exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "checkout", "-q", strings.TrimSpace(string(newest))).Run()
 	exec.Command("git", "-C", repo, "remote", "remove", "origin").Run()
 	if u, err := exec.Command("git", "--git-dir", b, "config", "openloop.origin").Output(); err == nil {
 		exec.Command("git", "-C", repo, "remote", "add", "origin", strings.TrimSpace(string(u))).Run()
