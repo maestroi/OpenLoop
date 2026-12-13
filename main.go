@@ -122,6 +122,9 @@ func main() {
 		if maybeRegress(repo, planPath, &checkGreens, log) {
 			greens = triageEvery // a regression is the lead's cue to re-plan
 		}
+		if ciDue {
+			finish(repo, log) // a closed milestone opens the PR (or refreshes its summary), not only the end of the run
+		}
 		if ciDue && queueCI(repo, planPath, false, log) {
 			greens = triageEvery
 		}

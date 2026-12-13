@@ -220,8 +220,8 @@ func finish(repo string, log *logger) {
 		return
 	}
 	body := prSummary(planWithArchive(repo), len(strings.Split(subjects, "\n")))
-	if n != "0" { // a PR someone opened by hand (qwen8080 #1): fill in its description only if it has none
-		if cur, err := gh("pr", "view", branch, "--json", "body", "--jq", ".body"); err == nil && cur == "" {
+	if n != "0" { // describe a PR opened by hand (qwen8080 #1) if it has no description; keep ours current; never touch a human's text
+		if cur, err := gh("pr", "view", branch, "--json", "body", "--jq", ".body"); err == nil && (cur == "" || strings.HasPrefix(cur, prIntro) && cur != redact(body)) {
 			if out, err := gh("pr", "edit", branch, "--body", redact(body)); err != nil {
 				log.log("could not describe PR: %s", firstLines(out, 2))
 			} else {
@@ -240,6 +240,8 @@ func finish(repo string, log *logger) {
 
 // prSummary is the PR description: the milestones the run closed, one line each, how many fix, play-test and regression
 // items it took, and what is blocked. A list of every commit was a few hundred lines on a long run.
+const prIntro = "Written by openloop."
+
 func prSummary(items []planItem, commits int) string {
 	short := func(t string) string {
 		if i := strings.Index(t, ". "); i > 0 {
@@ -270,7 +272,7 @@ func prSummary(items []planItem, commits int) string {
 			fixes++
 		}
 	}
-	b := "Written by openloop at the end of a run. Review before merging; nothing was merged automatically.\n\n## Milestones\n"
+	b := prIntro + " It is updated as milestones close. Review before merging; nothing is merged automatically.\n\n## Milestones\n"
 	if len(ms) == 0 {
 		b += "- none closed\n"
 	}
