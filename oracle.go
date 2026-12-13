@@ -417,10 +417,14 @@ func readFirst(repo string, names ...string) string {
 
 // readChecks parses CHECKS.md: `- **name**: `command“ bullets (or the older `name | command` lines). Headings and prose are ignored.
 func readChecks(repo string) []check {
-	var out []check
 	_, err := os.Stat(repo + "/CHECKS.md")
-	md := err == nil
-	for _, raw := range strings.Split(readFirst(repo, "CHECKS.md", "CHECKS.txt"), "\n") {
+	return parseChecks(readFirst(repo, "CHECKS.md", "CHECKS.txt"), err == nil)
+}
+
+// parseChecks parses CHECKS.md text (md) or the older CHECKS.txt.
+func parseChecks(text string, md bool) []check {
+	var out []check
+	for _, raw := range strings.Split(text, "\n") {
 		l := bulletRe.ReplaceAllString(strings.TrimSpace(raw), "")
 		if l == "" || strings.HasPrefix(l, "#") {
 			continue

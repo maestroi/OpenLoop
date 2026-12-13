@@ -112,6 +112,10 @@ func TestNextGoalUnmergedBranchesFromRun(t *testing.T) { /* fake gh prints OPEN;
   4. `git mv` each existing `goalFiles` entry into the folder (PLAN-archive.md is appended to the folder's PLAN.md, then removed); write `RESULT.md` via `resultNote`; `git rm` DONE and MILESTONE-MET if tracked.
   5. Commit that on the current branch ("goal: archive <slug>"), then `git checkout -b openloop/<YYYY-MM-DD>-<new slug> <base>` and, when base is the default branch, `git checkout <old branch> -- goals/` to bring the archive over.
   6. Copy `GOAL.md`, `REFERENCES.md`, `LICENSES.md` (those present) from goalDir; commit "goal: <new slug>". Return the branch.
+  7. Move the old goal's evidence: every file in `.git/openloop-evidence/` (not in git) moves to
+     `.git/openloop-evidence/goals/NN-<old slug>/`, so the new goal starts with an empty evidence folder. The Proof page
+     already lists the old goal's checks under "Earlier goals" (`proofRow.Earlier`, view.go `goalChange`); Task 6 adds
+     the moved evidence there per goal folder (`/evidence/goals/NN-slug/<file>`).
   - `resultNote`: `# Result\n\nFinished: <date>\nBranch: <branch>\nPR: <url or none>\n\n` + `prSummary(planWithArchive(repo), commits)`.
   - CLI: `openloop next-goal <repo> <goal-dir>` prints the branch or the error (exit 1).
 

@@ -359,6 +359,24 @@ type proofRow struct {
 	Report     string    `json:"report,omitempty"`
 	Unlabelled bool      `json:"unlabelled,omitempty"`
 	LastPass   string    `json:"lastPass,omitempty"` // no recorded run yet: the commit it last passed at (regression state)
+	Earlier    bool      `json:"earlier,omitempty"`  // from an earlier goal: in CHECKS.md (or written) before GOAL.md last changed
+}
+
+// goalChange is the commit that last changed GOAL.md and its time; the checks in CHECKS.md at that commit belong to
+// earlier goals (their milestone tags name that goal's milestones).
+func goalChange(repo string) (earlier map[string]bool, at time.Time) {
+	earlier = map[string]bool{}
+	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%H %cI", "--", "GOAL.md").Output()
+	f := strings.Fields(string(out))
+	if err != nil || len(f) != 2 {
+		return earlier, at
+	}
+	at, _ = time.Parse(time.RFC3339, f[1])
+	old, _ := exec.Command("git", "-C", repo, "show", f[0]+":CHECKS.md").Output()
+	for _, c := range parseChecks(string(old), true) {
+		earlier[c.Name] = true
+	}
+	return earlier, at
 }
 
 var slugRe = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
@@ -387,8 +405,9 @@ func proofRows(repo string) []proofRow {
 	}
 	var rows []proofRow
 	passedAt := readCheckState(repo)
+	earlier, changed := goalChange(repo)
 	for _, c := range checks {
-		r := proofRow{Check: c.Name, Milestone: c.Milestone}
+		r := proofRow{Check: c.Name, Milestone: c.Milestone, Earlier: earlier[c.Name]}
 		s := checkSlug(c.Name)
 		r.Ours, r.Ref, r.Report = pick(s+".png", s+".ppm"), pick(s+".ref.png"), pick(s+".txt")
 		for _, run := range runs {
@@ -413,7 +432,7 @@ func proofRows(repo string) []proofRow {
 	}
 	for _, e := range ev {
 		if !used[e.Name] {
-			rows = append(rows, proofRow{Check: e.Name, Unlabelled: true, Report: pick2(e.Name, ".txt"), Ours: pick2(e.Name, ".png", ".ppm")})
+			rows = append(rows, proofRow{Check: e.Name, Unlabelled: true, Report: pick2(e.Name, ".txt"), Ours: pick2(e.Name, ".png", ".ppm"), Earlier: e.Mod.Before(changed)})
 		}
 	}
 	return rows
@@ -650,14 +669,14 @@ func pickProof(rows []proofRow, ms []milestone, runs []checkRun) *proofRow {
 			continue
 		}
 		for i := range rows {
-			if rows[i].Milestone == m.ID && !rows[i].Unlabelled {
+			if rows[i].Milestone == m.ID && !rows[i].Unlabelled && !rows[i].Earlier {
 				return &rows[i]
 			}
 		}
 	}
 	var best *proofRow
 	for i := range rows {
-		if !rows[i].Unlabelled && rows[i].Ran && (best == nil || rows[i].When > best.When) {
+		if !rows[i].Unlabelled && !rows[i].Earlier && rows[i].Ran && (best == nil || rows[i].When > best.When) {
 			best = &rows[i]
 		}
 	}

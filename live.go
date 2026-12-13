@@ -56,6 +56,7 @@ var evidenceNameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,60}\.(png|ppm|txt)$`)
 type evidenceFile struct {
 	Name, Text, Age string
 	Image           bool
+	Mod             time.Time `json:"-"`
 }
 
 func listEvidence(repo string) []evidenceFile {
@@ -69,7 +70,7 @@ func listEvidence(repo string) []evidenceFile {
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		f := evidenceFile{Name: e.Name(), Image: !strings.HasSuffix(e.Name(), ".txt"), Age: time.Since(fi.ModTime()).Round(time.Minute).String()}
+		f := evidenceFile{Name: e.Name(), Image: !strings.HasSuffix(e.Name(), ".txt"), Age: time.Since(fi.ModTime()).Round(time.Minute).String(), Mod: fi.ModTime()}
 		if !f.Image {
 			b, _ := os.ReadFile(filepath.Join(gitSub(repo, "openloop-evidence"), e.Name()))
 			f.Text = tail(string(b), 1500)

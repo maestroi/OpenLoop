@@ -232,3 +232,21 @@ func TestGoalLogStartsAtTheGoalsRun(t *testing.T) {
 		t.Fatalf("an earlier goal's M3 check made this goal's M3 done: %+v", ms)
 	}
 }
+
+func TestProofRowsMarkEarlierGoal(t *testing.T) {
+	d := t.TempDir()
+	git := func(a ...string) { exec.Command("git", append([]string{"-C", d}, a...)...).Run() }
+	git("init", "-q")
+	os.WriteFile(d+"/CHECKS.md", []byte("- **old** (M3): `true`\n"), 0644)
+	os.WriteFile(d+"/GOAL.md", []byte("next goal"), 0644)
+	git("add", "-A")
+	git("commit", "-qm", "goal")
+	os.WriteFile(d+"/CHECKS.md", []byte("- **old** (M3): `true`\n- **new** (M1): `true`\n"), 0644)
+	got := map[string]bool{}
+	for _, r := range proofRows(d) {
+		got[r.Check] = r.Earlier
+	}
+	if !got["old"] || got["new"] {
+		t.Fatalf("%v", got)
+	}
+}
