@@ -38,7 +38,10 @@ func loadFrame(path string) (*image.RGBA, error) {
 	}
 	img, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
-		return nil, fmt.Errorf("%s: not a PPM, PNG or GIF", path)
+		if t := ttyFrame(b); t != nil {
+			return t, nil
+		}
+		return nil, fmt.Errorf("%s: not a PPM, PNG, GIF or a terminal capture drawn with ▀ ▄ █", path)
 	}
 	out := image.NewRGBA(image.Rect(0, 0, img.Bounds().Dx(), img.Bounds().Dy()))
 	draw.Draw(out, out.Bounds(), img, img.Bounds().Min, draw.Src)
@@ -325,4 +328,33 @@ func look(frame, before, ref, out string) (string, error) {
 		fmt.Fprintf(&t, "reference %dx%d: %d of %d frame pixels agree lit/unlit (%.1f%%)\n", refImg.Bounds().Dx(), refImg.Bounds().Dy(), a, n, 100*float64(a)/float64(n))
 	}
 	return t.String(), nil
+}
+
+// ttyFrame turns a terminal capture (tmux capture-pane -p) of a screen drawn with half blocks into pixels: each
+// character is 1 pixel wide and 2 tall, ▀ lights the top, ▄ the bottom, █ both; any other character is unlit.
+// Returns nil when the text has no block characters.
+func ttyFrame(b []byte) *image.RGBA {
+	lines := strings.Split(strings.TrimRight(termCodeRe.ReplaceAllString(string(b), ""), "\n"), "\n")
+	w, blocks := 0, false
+	for _, l := range lines {
+		w = max(w, len([]rune(l)))
+		blocks = blocks || strings.ContainsAny(l, "▀▄█")
+	}
+	if !blocks {
+		return nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, w, 2*len(lines)))
+	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{0, 0, 0, 255}), image.Point{}, draw.Src)
+	on := color.RGBA{255, 255, 255, 255}
+	for y, l := range lines {
+		for x, r := range []rune(l) {
+			if r == '▀' || r == '█' {
+				img.SetRGBA(x, 2*y, on)
+			}
+			if r == '▄' || r == '█' {
+				img.SetRGBA(x, 2*y+1, on)
+			}
+		}
+	}
+	return img
 }

@@ -81,3 +81,22 @@ func TestLook(t *testing.T) {
 		t.Error("a missing --before must be an error")
 	}
 }
+
+func TestLookTTY(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(d+"/a.txt", []byte("  ▀▀▀▀\n\n ▄▄▄\n  A D  quit\n"), 0644)
+	os.WriteFile(d+"/b.txt", []byte("  ▀▀▀▀\n\n    ▄▄▄\n  A D  quit\n"), 0644)
+	text, err := look(d+"/b.txt", d+"/a.txt", "", d+"/o.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"frame 11x8", "4x1 #ffffff at x=2..5 y=0..0", "moved: 3x1 #ffffff from (1,5) to (4,5), x+3 y+0"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	os.WriteFile(d+"/plain.txt", []byte("A>dir\n"), 0644)
+	if _, err := look(d+"/plain.txt", "", "", d+"/p.png"); err == nil {
+		t.Error("text without blocks is not a frame")
+	}
+}
