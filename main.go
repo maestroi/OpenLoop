@@ -140,7 +140,16 @@ func main() {
 	}
 	lastFail := ""
 	bad, idle, blockStreak := 0, 0, 0
+	exe := stampExe()
 	for {
+		if exe.changed() { // between items: nothing is mid-attempt, so moving onto a new deploy loses nothing
+			log.log("a new openloop binary was deployed; restarting onto it between items")
+			os.Remove(runMarker(repo))
+			if err := syscall.Exec(exe.path, os.Args, os.Environ()); err != nil {
+				log.log("could not restart onto the new binary: %v", err)
+				exe = stampExe()
+			}
+		}
 		if _, replan := applyInbox(repo, log); replan {
 			greens = triageEvery // a new ticket: the lead files it into the plan before the next increment
 		}
@@ -1140,6 +1149,24 @@ func markDone(path string, idx int) {
 }
 
 // selfExe is this binary's path, for prompts that tell a session to call `<exe> firstdiff`.
+// exeStamp remembers which file the loop started from: a deploy renames a new binary over the path.
+type exeStamp struct {
+	path string
+	fi   os.FileInfo
+}
+
+func stampExe() exeStamp {
+	p := selfExe()
+	fi, _ := os.Stat(p)
+	return exeStamp{p, fi}
+}
+
+// changed: the path now holds a different file (an unreadable path is not a change).
+func (s exeStamp) changed() bool {
+	fi, err := os.Stat(s.path)
+	return s.fi != nil && err == nil && !os.SameFile(s.fi, fi)
+}
+
 func selfExe() string {
 	if p, err := os.Executable(); err == nil {
 		return p

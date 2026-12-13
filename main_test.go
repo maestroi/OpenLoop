@@ -810,3 +810,19 @@ func TestAcceptanceChecksSkipJournals(t *testing.T) {
 		t.Fatalf("%+v", cs)
 	}
 }
+
+func TestExeStampChanged(t *testing.T) {
+	d := t.TempDir()
+	p := filepath.Join(d, "openloop")
+	os.WriteFile(p, []byte("v1"), 0755)
+	fi, _ := os.Stat(p)
+	s := exeStamp{p, fi}
+	if s.changed() {
+		t.Fatal("unchanged binary reported as changed")
+	}
+	os.WriteFile(p+".new", []byte("v2"), 0755)
+	os.Rename(p+".new", p) // what a deploy does
+	if !s.changed() {
+		t.Fatal("deployed binary not noticed")
+	}
+}
