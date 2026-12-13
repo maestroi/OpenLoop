@@ -801,3 +801,12 @@ func TestStallWhileRetryingIsAnOutage(t *testing.T) {
 		t.Fatalf("a stall after the model recovered is the session's own (hung tool), got %q", e)
 	}
 }
+
+func TestAcceptanceChecksSkipJournals(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(d+"/PLAN.md", []byte("- [x] a (check: `grep -q '^## x' NOTES.md`)\n- [x] b (check: `./checks/m1.sh`)\n"), 0644)
+	cs := acceptanceChecks(d)
+	if len(cs) != 1 || cs[0].Cmd != "./checks/m1.sh" {
+		t.Fatalf("%+v", cs)
+	}
+}

@@ -1040,6 +1040,11 @@ func blockAt(lines []string, idx int) string {
 }
 
 // acceptanceChecks: every CHECKS.md check plus the `(check: ...)` of every closed plan item (PLAN.md and its archive).
+// journalCheckRe: an item check that reads the loop's own journals (NOTES.md is rotated into NOTES-archive.md, PLAN.md
+// into PLAN-archive.md) proved a note was written once; re-run at DONE it failed after each rotation and qwen8080
+// claimed DONE over and over, "fixing" one old note at a time.
+var journalCheckRe = regexp.MustCompile(`\b(NOTES|PLAN|LESSONS|DIRECTION)(-archive)?\.md\b`)
+
 func acceptanceChecks(repo string) []check {
 	cs, seen := readChecks(repo), map[string]bool{}
 	for _, c := range cs {
@@ -1052,7 +1057,7 @@ func acceptanceChecks(repo string) []check {
 			if t := strings.TrimSpace(l); !strings.HasPrefix(t, "- [x]") && !strings.HasPrefix(t, "- [X]") {
 				continue
 			}
-			if cmd := milestoneCheck(blockAt(lines, i)); cmd != "" && !seen[cmd] {
+			if cmd := milestoneCheck(blockAt(lines, i)); cmd != "" && !seen[cmd] && !journalCheckRe.MatchString(cmd) {
 				seen[cmd] = true
 				r := []rune(strings.TrimSpace(strings.TrimSpace(l)[5:]))
 				cs = append(cs, check{Name: "plan " + string(r[:min(60, len(r))]), Cmd: cmd})
