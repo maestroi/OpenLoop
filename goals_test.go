@@ -292,6 +292,20 @@ func TestTagMergedGoal(t *testing.T) {
 	if got2 := tagMergedGoal(repo, log); got2 != "" {
 		t.Fatalf("second call: got %q want \"\"", got2)
 	}
+
+	// The next goal merges without a version bump: it is released as goal-NN, not skipped.
+	os.WriteFile(filepath.Join(repo, "GOAL.md"), []byte("# Goal\n\nnext goal\n"), 0644)
+	git(repo, "add", "-A")
+	git(repo, "commit", "-qm", "next goal work")
+	git(repo, "push", "-q", "origin", branch, branch+":main")
+	mergeSHA = strings.TrimSpace(string(mustOutput(t, "git", "-C", repo, "rev-parse", "HEAD")))
+	os.WriteFile(gh, []byte(strings.Replace(script, tagSHA, mergeSHA, 1)), 0755)
+	if got3 := tagMergedGoal(repo, log); got3 != "goal-01" {
+		t.Fatalf("unbumped version: got %q want goal-01", got3)
+	}
+	if got4 := tagMergedGoal(repo, log); got4 != "" {
+		t.Fatalf("goal-01 again: got %q want \"\"", got4)
+	}
 }
 
 func TestTagMergedGoalNumberAtLoopStart(t *testing.T) {

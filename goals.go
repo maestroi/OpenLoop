@@ -357,23 +357,37 @@ func tagMergedGoal(repo string, log *logger) string {
 		return ""
 	}
 
-	tag := ""
+	nn := nextGoalNumber(repo)
+	// Mid-startNextGoal the current goal is already under goals/, so nn is one past it.
+	if _, err := os.Stat(filepath.Join(repo, "GOAL.md")); err != nil {
+		nn--
+	}
+	if nn < 1 {
+		nn = 1
+	}
+	goalTag := fmt.Sprintf("goal-%02d", nn)
+	tag := goalTag
 	if v := projectVersion(repo); v != "" {
 		tag = "v" + v
-	} else {
-		nn := nextGoalNumber(repo)
-		// Mid-startNextGoal the current goal is already under goals/, so nn is one past it.
-		if _, err := os.Stat(filepath.Join(repo, "GOAL.md")); err != nil {
-			nn--
-		}
-		if nn < 1 {
-			nn = 1
-		}
-		tag = fmt.Sprintf("goal-%02d", nn)
 	}
-
-	ls := exec.Command("git", "-C", repo, "ls-remote", "--tags", remote, tag)
-	if existing, _ := ls.Output(); strings.TrimSpace(string(existing)) != "" {
+	// remoteTag: the commit a tag on the remote points at ("" when absent)
+	remoteTag := func(t string) string {
+		out, _ := exec.Command("git", "-C", repo, "ls-remote", "--tags", remote, "refs/tags/"+t, "refs/tags/"+t+"^{}").Output()
+		f := strings.Fields(string(out))
+		if len(f) >= 2 {
+			return f[len(f)-2] // the peeled ^{} line comes last for an annotated tag
+		}
+		return ""
+	}
+	if at := remoteTag(tag); at == mergeSHA {
+		return "" // this merge is released already
+	} else if at != "" && tag != goalTag {
+		// the version was not bumped for this goal: release it as goal-NN rather than not at all
+		tag = goalTag
+		if at := remoteTag(tag); at != "" {
+			return ""
+		}
+	} else if at != "" {
 		return ""
 	}
 
