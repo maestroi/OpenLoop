@@ -846,3 +846,13 @@ func TestExeStampChanged(t *testing.T) {
 		t.Fatal("deployed binary not noticed")
 	}
 }
+
+func TestReproduceAgainKeepsTheReportDropsTheCheck(t *testing.T) {
+	got := reproduceAgain("reproduce (T2): Backspace needed before typing (check: tmux send-keys 'DIR' Enter)", "tmux send-keys 'DIR' Enter")
+	if !strings.HasPrefix(got, "- [ ] regression [reproduce]: reproduce (T2): Backspace needed before typing -- ") {
+		t.Fatalf("item: %q", got)
+	}
+	if strings.Contains(got, "(check:") || !strings.Contains(got, "one key at a time") || !strings.Contains(got, "fix item") {
+		t.Fatalf("item: %q", got)
+	}
+}

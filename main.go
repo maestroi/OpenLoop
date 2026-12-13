@@ -295,6 +295,13 @@ func main() {
 			}
 			return false
 		}
+		if baseOK && !reopened[line] && strings.HasPrefix(strings.ToLower(line), "reproduce") {
+			// qwen8080 T2: the lead's reproduce check typed whole lines at once and passed on the broken build
+			log.log("reproduce check passes on today's code, it reproduces nothing: %s", firstLines(line, 1))
+			queueRegression(planPath, "reproduce", reproduceAgain(line, check))
+			finish()
+			continue
+		}
 		if baseOK && !reopened[line] {
 			log.log("check already passes, no session: %s", firstLines(line, 1))
 			finish()
@@ -1217,4 +1224,14 @@ func tryItCurrent(repo string) bool {
 	}
 	goal := gitOut(repo, "log", "-1", "--format=%H", "--", "GOAL.md")
 	return goal == "" || goal == try || exec.Command("git", "-C", repo, "merge-base", "--is-ancestor", goal, try).Run() == nil
+}
+
+// reproduceAgain is the item that replaces a reproduce item whose check passed before any fix: the report stands,
+// the check was wrong. It has no check of its own: the session writes the one that fails now.
+func reproduceAgain(line, check string) string {
+	text := line
+	if i := strings.Index(text, "(check:"); i > 0 {
+		text = strings.TrimSpace(text[:i])
+	}
+	return "- [ ] regression [reproduce]: " + text + " -- the check the plan gave this (`" + check + "`) passes on today's code, so it reproduced nothing and the report still stands. Reproduce it the way the report describes, driving the program as that person did (typed input one key at a time with a pause, never a whole line at once; the same terminal, the same order of steps), until you see the reported fault. Add a check for it to CHECKS.md that fails now, against the reference or the report, and make that same command the check of the fix item for this report in PLAN.md. Do not fix the bug in this increment."
 }
