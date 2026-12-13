@@ -377,6 +377,9 @@ func tagMergedGoal(repo string, log *logger) string {
 		return ""
 	}
 
+	// Merge commit may only exist on the remote until we fetch (loop start has no prior fetch).
+	exec.Command("git", "-C", repo, "fetch", "-q", remote).Run()
+
 	if err := gitRun(repo, "tag", tag, mergeSHA); err != nil {
 		return ""
 	}
