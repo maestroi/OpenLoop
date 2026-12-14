@@ -399,13 +399,17 @@ func main() {
 			attempts[line]++
 			log.log("attempt %d failed: %s", attempts[line], firstLines(reason, 4))
 			gitReset(repo, kept) // headBefore, except a capped item keeps its green commits
-			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed: %s", attempts[line], line, firstLines(tail(reason, 400), 3)))
+			saved := ""
+			if attemptPatch != "" { // NOTES.md outlives a loop restart and a split; lastFail does not
+				saved = " (its changes are saved in " + attemptPatch + ")"
+			}
+			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed%s: %s", attempts[line], line, saved, firstLines(tail(reason, 400), 3)))
 			if findings != "" {
 				appendNote(repo, fmt.Sprintf("- [handoff] what attempt %d found before it was stopped: %s", attempts[line], findings))
 				reason += "\nWhat that session found before it was stopped (start from this, do not redo it):\n" + findings
 			}
 			lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
-			if kept == headBefore && attemptPatch != "" {
+			if attemptPatch != "" { // a capped item keeps its green commits, but its red tail is only in the patch
 				lastFail += "\n\nEverything that attempt changed is saved in " + attemptPatch + " (`git apply --3way` it, or read parts of it): reuse what was right, make it green, and commit each green step with its test."
 			}
 			if contradictionRe.MatchString(reason) {

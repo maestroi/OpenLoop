@@ -4,10 +4,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
+
+const keepPatches = 3
 
 // A plan item is a milestone a user can see, worked on across sessions until its check passes
 // (docs/superpowers/specs/2026-12-11-milestone-sessions-design.md).
@@ -184,11 +189,18 @@ func itemCheck(role, item string) string {
 }
 
 // saveAttempt writes everything the session changed since head (commits and the dirty tree, untracked files included) to
-// .git/openloop-attempt.patch and returns its path, or "" if nothing changed. The tree is left as it was. A red ending
-// resets all of it; the next attempt can apply the patch instead of redoing 50 minutes of work.
+// .git/openloop-attempt-<time>.patch and returns its path, or "" if nothing changed. The tree is left as it was. A red
+// ending resets all of it; the next attempt can apply the patch instead of redoing 50 minutes of work. Each attempt gets
+// its own file and the newest keepPatches stay: qwen8080 M8 (2026-12-14) lost a 29-minute ZEXDOC attempt when the next
+// item's save deleted the one shared patch.
 func saveAttempt(repo, head string) string {
-	p := repo + "/.git/openloop-attempt.patch"
-	os.Remove(p)
+	if old, _ := filepath.Glob(repo + "/.git/openloop-attempt*.patch"); len(old) >= keepPatches {
+		sort.Strings(old) // the time stamp sorts oldest first
+		for _, f := range old[:len(old)-keepPatches+1] {
+			os.Remove(f)
+		}
+	}
+	p := repo + "/.git/openloop-attempt-" + time.Now().UTC().Format("20060102-150405.000000000") + ".patch"
 	if gitHead(repo) == head && !gitDirty(repo) {
 		return ""
 	}

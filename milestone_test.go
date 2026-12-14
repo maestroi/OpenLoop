@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -323,6 +324,17 @@ func TestSaveAttemptKeepsRevertedWork(t *testing.T) {
 	gitReset(dir, head)
 	if saveAttempt(dir, head) != "" {
 		t.Fatal("no change since head: no patch")
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatal("a later attempt must not delete an earlier attempt's patch (qwen8080 M8 lost 29 minutes that way)")
+	}
+	for i := 0; i < keepPatches+2; i++ {
+		os.WriteFile(filepath.Join(dir, ".git", fmt.Sprintf("openloop-attempt-2026010%d-000000.patch", i)), []byte("x"), 0644)
+	}
+	os.WriteFile(filepath.Join(dir, "new.rs"), []byte("more"), 0644)
+	saveAttempt(dir, head)
+	if all, _ := filepath.Glob(filepath.Join(dir, ".git", "openloop-attempt*.patch")); len(all) != keepPatches {
+		t.Fatalf("want the newest %d patches kept, have %v", keepPatches, all)
 	}
 }
 

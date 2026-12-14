@@ -177,8 +177,7 @@ func fetchReferences(repo string, log *logger) {
 			continue
 		}
 		u, err := url.Parse(raw)
-		if err != nil || u.Scheme != "https" || !refHostOK(u.Hostname()) {
-			log.log("references: skipped %q (https to a public host only)", tail(raw, 80))
+		if err != nil {
 			continue
 		}
 		name := filepath.Base(u.Path)
@@ -190,7 +189,11 @@ func fetchReferences(repo string, log *logger) {
 		}
 		dest := filepath.Join(dir, name)
 		if _, err := os.Stat(dest); err == nil {
-			textifyRef(dest) // files fetched before textifyRef existed
+			textifyRef(dest) // files fetched before textifyRef existed, or placed by hand for a URL the loop may not fetch
+			continue
+		}
+		if u.Scheme != "https" || !refHostOK(u.Hostname()) {
+			log.log("references: skipped %q (https to a public host only)", tail(raw, 80))
 			continue
 		}
 		if err := download(u.String(), dest); err != nil {
