@@ -560,6 +560,12 @@ func qa(repo, head, line string, log *logger) string {
 	if os.Getenv("OPENLOOP_QA") == "off" {
 		return ""
 	}
+	if head != "" && head == gitHead(repo) {
+		// nothing was committed for this item (its check already passed): there is no new work to verify.
+		// qwen8080 2026-12-13: 78 of 143 QA runs judged an empty change
+		log.log("qa: skipped, nothing was committed for this item")
+		return ""
+	}
 	for _, f := range []string{"QA-PASS", "QA-FAIL"} {
 		os.Remove(repo + "/" + f)
 	}

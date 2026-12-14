@@ -119,6 +119,10 @@ func main() {
 	seedPlaybook(repo, log)
 	fetchReferences(repo, log)
 	greens := triageEvery // the lead (checks, re-plan, DIRECTION.md) is the first job at startup, then every triageEvery greens
+	if os.Getenv("OPENLOOP_REEXEC") != "" { // restarted onto a new deploy between items: nothing for the lead to see
+		os.Unsetenv("OPENLOOP_REEXEC")
+		greens = 0
+	}
 	checkGreens := triageEvery
 	if maybeRegress(repo, planPath, &checkGreens, log) {
 		greens = triageEvery
@@ -148,7 +152,9 @@ func main() {
 		if exe.changed() { // between items: nothing is mid-attempt, so moving onto a new deploy loses nothing
 			log.log("a new openloop binary was deployed; restarting onto it between items")
 			os.Remove(runMarker(repo))
+			os.Setenv("OPENLOOP_REEXEC", "1") // the project did not change: the new process skips the startup lead
 			if err := syscall.Exec(exe.path, os.Args, os.Environ()); err != nil {
+				os.Unsetenv("OPENLOOP_REEXEC")
 				log.log("could not restart onto the new binary: %v", err)
 				exe = stampExe()
 			}

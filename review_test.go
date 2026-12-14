@@ -144,3 +144,17 @@ func TestNewSinceLeavesOutEarlierGoals(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// qwen8080 2026-12-13: QA ran after "check already passes, no session" with nothing committed for the item.
+func TestQASkipsUnchangedItem(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "main").Run()
+	os.WriteFile(filepath.Join(dir, "a"), []byte("x"), 0644)
+	gitCommit(dir, "base")
+	if why := qa(dir, gitHead(dir), "item", newLogger(dir+"/log")); why != "" {
+		t.Fatalf("qa on an unchanged item: %q", why)
+	}
+	if b, _ := os.ReadFile(dir + "/log"); !strings.Contains(string(b), "qa: skipped") {
+		t.Fatalf("log: %s", b)
+	}
+}
