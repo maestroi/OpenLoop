@@ -219,12 +219,12 @@ func TestNextGoalUnmergedBranchesFromRun(t *testing.T) {
 func TestProjectVersion(t *testing.T) {
 	d := t.TempDir()
 	os.WriteFile(d+"/Cargo.toml", []byte("[workspace.package]\nversion = \"0.3.1\"\n"), 0644)
-	if v := projectVersion(d); v != "0.3.1" {
+	if v := projectVersion(d, ""); v != "0.3.1" {
 		t.Fatal(v)
 	}
 	os.Remove(d + "/Cargo.toml")
 	os.WriteFile(d+"/package.json", []byte(`{"version": "1.2.0"}`), 0644)
-	if v := projectVersion(d); v != "1.2.0" {
+	if v := projectVersion(d, ""); v != "1.2.0" {
 		t.Fatal(v)
 	}
 }
@@ -281,7 +281,7 @@ func TestTagMergedGoal(t *testing.T) {
 	log := newLogger(logPath)
 	defer log.close()
 
-	got := tagMergedGoal(repo, log)
+	got := tagMergedGoal(repo, "", log)
 	if got != "v0.3.1" {
 		t.Fatalf("first call: got %q want v0.3.1", got)
 	}
@@ -289,7 +289,7 @@ func TestTagMergedGoal(t *testing.T) {
 	if tagSHA != mergeSHA {
 		t.Fatalf("tag on origin at %s want %s", tagSHA, mergeSHA)
 	}
-	if got2 := tagMergedGoal(repo, log); got2 != "" {
+	if got2 := tagMergedGoal(repo, "", log); got2 != "" {
 		t.Fatalf("second call: got %q want \"\"", got2)
 	}
 
@@ -300,10 +300,10 @@ func TestTagMergedGoal(t *testing.T) {
 	git(repo, "push", "-q", "origin", branch, branch+":main")
 	mergeSHA = strings.TrimSpace(string(mustOutput(t, "git", "-C", repo, "rev-parse", "HEAD")))
 	os.WriteFile(gh, []byte(strings.Replace(script, tagSHA, mergeSHA, 1)), 0755)
-	if got3 := tagMergedGoal(repo, log); got3 != "goal-01" {
+	if got3 := tagMergedGoal(repo, "", log); got3 != "goal-01" {
 		t.Fatalf("unbumped version: got %q want goal-01", got3)
 	}
-	if got4 := tagMergedGoal(repo, log); got4 != "" {
+	if got4 := tagMergedGoal(repo, "", log); got4 != "" {
 		t.Fatalf("goal-01 again: got %q want \"\"", got4)
 	}
 }
@@ -355,7 +355,7 @@ func TestTagMergedGoalNumberAtLoopStart(t *testing.T) {
 	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
 	t.Setenv("OPENLOOP_REMOTE", "origin")
 
-	got := tagMergedGoal(repo, nil)
+	got := tagMergedGoal(repo, "", nil)
 	if got != "goal-02" {
 		t.Fatalf("got %q want goal-02", got)
 	}
@@ -372,4 +372,49 @@ func mustOutput(t *testing.T, name string, args ...string) []byte {
 		t.Fatalf("%s %v: %v", name, args, err)
 	}
 	return out
+}
+
+// qwen8080 2026-12-14: the goal start was cut off before tagging; once on the next goal's branch (version already
+// bumped), the finished goal must still be released, with the version of its merge commit.
+func TestTagMergedGoalAfterMovingOn(t *testing.T) {
+	root := t.TempDir()
+	remote, repo, old := filepath.Join(root, "remote.git"), filepath.Join(root, "repo"), "openloop/2026-01-01-cpm"
+	git := func(d string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	os.MkdirAll(remote, 0755)
+	os.MkdirAll(repo, 0755)
+	git(remote, "init", "-q", "--bare")
+	git(repo, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(repo, "Cargo.toml"), []byte("[workspace.package]\nversion = \"0.2.0\"\n"), 0644)
+	git(repo, "add", "-A")
+	git(repo, "commit", "-qm", "init")
+	git(repo, "remote", "add", "origin", remote)
+	git(repo, "checkout", "-qb", old)
+	git(repo, "push", "-q", "origin", old, old+":main")
+	mergeSHA := strings.TrimSpace(string(mustOutput(t, "git", "-C", repo, "rev-parse", "HEAD")))
+	git(repo, "checkout", "-qb", "openloop/2026-01-02-z80") // the next goal, its version bumped already
+	os.MkdirAll(filepath.Join(repo, "goals", "01-cpm"), 0755)
+	os.WriteFile(filepath.Join(repo, "goals", "01-cpm", "GOAL.md"), []byte("# Goal\ncpm\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "Cargo.toml"), []byte("[workspace.package]\nversion = \"0.3.0\"\n"), 0644)
+	git(repo, "add", "-A")
+	git(repo, "commit", "-qm", "goal: z80")
+
+	gh := filepath.Join(root, "gh") // only the old branch has a merged PR
+	os.WriteFile(gh, []byte("#!/bin/sh\ncase \"$*\" in *"+old+"*) echo '"+mergeSHA+"' ;; *) echo null ;; esac\n"), 0755)
+	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
+	t.Setenv("OPENLOOP_REMOTE", "origin")
+
+	if got := tagMergedGoal(repo, "", nil); got != "" {
+		t.Fatalf("the new branch has no merged PR: tagged %q", got)
+	}
+	if got := tagMergedGoal(repo, old, nil); got != "v0.2.0" {
+		t.Fatalf("got %q want v0.2.0 (the merge commit's version)", got)
+	}
+	if at := strings.TrimSpace(string(mustOutput(t, "git", "-C", remote, "rev-parse", "refs/tags/v0.2.0"))); at != mergeSHA {
+		t.Fatalf("tag at %s want %s", at, mergeSHA)
+	}
 }

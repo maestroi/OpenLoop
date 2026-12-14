@@ -233,7 +233,7 @@ func startNextGoal(repo, goalDir string) (string, error) {
 
 	gitCommit(repo, "goal: archive "+oldSlug)
 	if merged { // after the commit: its network calls must never leave a half-archived tree (qwen8080 2026-12-14)
-		tagMergedGoal(repo, nil)
+		tagMergedGoal(repo, "", nil)
 	}
 	if _, err := os.Stat(folder); err != nil {
 		return "", fmt.Errorf("archive commit did not land: %s missing", folder)
@@ -306,8 +306,15 @@ func checkoutNewGoalBranch(repo, stem, base string) (string, error) {
 var cargoVersionRe = regexp.MustCompile(`(?m)^version\s*=\s*"([^"]+)"`)
 
 // projectVersion reads version from Cargo.toml ([package] or [workspace.package]) or package.json; "" when none.
-func projectVersion(repo string) string {
-	if b, err := os.ReadFile(filepath.Join(repo, "Cargo.toml")); err == nil {
+// projectVersion reads the version from the working tree, or from commit rev when rev is set.
+func projectVersion(repo, rev string) string {
+	read := func(f string) ([]byte, error) {
+		if rev == "" {
+			return os.ReadFile(filepath.Join(repo, f))
+		}
+		return exec.Command("git", "-C", repo, "show", rev+":"+f).Output()
+	}
+	if b, err := read("Cargo.toml"); err == nil {
 		inPkg := false
 		for _, line := range strings.Split(string(b), "\n") {
 			trim := strings.TrimSpace(line)
@@ -323,7 +330,7 @@ func projectVersion(repo string) string {
 			}
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(repo, "package.json")); err == nil {
+	if b, err := read("package.json"); err == nil {
 		var m map[string]interface{}
 		if json.Unmarshal(b, &m) == nil {
 			if v, ok := m["version"].(string); ok {
@@ -334,14 +341,19 @@ func projectVersion(repo string) string {
 	return ""
 }
 
-// tagMergedGoal tags the merge commit of the current branch's merged PR and pushes it.
+// tagMergedGoal tags the merge commit of branch's merged PR ("" = the current branch) and pushes it; the version is the
+// one in the merge commit. A goal's branch is passed when the repo has already moved on to the next goal: the tagging
+// at goal start was cut off once and qwen8080's v0.2.0 was never released (2026-12-14).
 // Returns the tag name pushed, or "" when skipped.
-func tagMergedGoal(repo string, log *logger) string {
+func tagMergedGoal(repo, branch string, log *logger) string {
 	remote := pushRemote()
 	if remote == "none" {
 		return ""
 	}
-	branch := gitOut(repo, "symbolic-ref", "--short", "HEAD")
+	current := gitOut(repo, "symbolic-ref", "--short", "HEAD")
+	if branch == "" {
+		branch = current
+	}
 	if branch == "" {
 		return ""
 	}
@@ -358,15 +370,21 @@ func tagMergedGoal(repo string, log *logger) string {
 
 	nn := nextGoalNumber(repo)
 	// Mid-startNextGoal the current goal is already under goals/, so nn is one past it.
-	if _, err := os.Stat(filepath.Join(repo, "GOAL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(repo, "GOAL.md")); err != nil || branch != current { // or that goal is archived already
 		nn--
 	}
 	if nn < 1 {
 		nn = 1
 	}
+	// Merge commit may only exist on the remote until we fetch (loop start has no prior fetch).
+	exec.Command("git", "-C", repo, "fetch", "-q", remote).Run()
 	goalTag := fmt.Sprintf("goal-%02d", nn)
 	tag := goalTag
-	if v := projectVersion(repo); v != "" {
+	v := projectVersion(repo, mergeSHA)
+	if v == "" && branch == current {
+		v = projectVersion(repo, "")
+	}
+	if v != "" {
 		tag = "v" + v
 	}
 	// remoteTag: the commit a tag on the remote points at ("" when absent)
@@ -389,9 +407,6 @@ func tagMergedGoal(repo string, log *logger) string {
 	} else if at != "" {
 		return ""
 	}
-
-	// Merge commit may only exist on the remote until we fetch (loop start has no prior fetch).
-	exec.Command("git", "-C", repo, "fetch", "-q", remote).Run()
 
 	if err := gitRun(repo, "tag", tag, mergeSHA); err != nil {
 		return ""

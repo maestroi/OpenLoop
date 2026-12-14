@@ -66,6 +66,7 @@ func (c *controller) advanceQueue() {
 			if halfStarted(repo, br, q[0]) {
 				// a start cut off after the new branch and goal commit landed (the web service restarted mid-way, qwen8080
 				// 2026-12-14): the .env, the queue and the loop were never updated, and nothing would ever update them
+				tagMergedGoal(repo, want, nil) // the finished goal's release, which the cut-off start never tagged
 				moveEvidence(repo, filepath.Base(lastOf(goalDirs(repo))))
 				_, err := c.finishGoalStart(p.Name, q[0], br)
 				c.audit(nil, "queue-resume-goal "+filepath.Base(q[0]), p.Name, err)
