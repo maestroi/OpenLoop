@@ -30,6 +30,7 @@ type stats struct {
 	reasoningSteps                      int
 	endReason                           string
 	toolBuckets                         map[string]int
+	commands                            []string // every shell command, for the lead's tool digest
 	firstSource, firstTest              *editMetric
 	onTool                              func(*stats)
 	onEvent                             func(*stats) // called after each tool call and step (live view)
@@ -127,6 +128,12 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 		case "tool_use":
 			st.tools++
 			st.toolBuckets[metricCommand(metricTool(e.Part.Tool), string(e.Part.State.Input))]++
+			if metricTool(e.Part.Tool) == "command" {
+				var in struct{ Command string }
+				if json.Unmarshal(e.Part.State.Input, &in) == nil && in.Command != "" {
+					st.commands = append(st.commands, in.Command)
+				}
+			}
 			if st.onTool != nil {
 				st.onTool(st)
 			}

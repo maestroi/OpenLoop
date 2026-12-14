@@ -1003,6 +1003,7 @@ func runSession(repo, name, model, prompt string, log *logger, extra ...string) 
 		Steps: st.steps, ReasoningSteps: st.reasoningSteps, FirstSource: st.firstSource, FirstTest: st.firstTest,
 	}}, log)
 	log.log("%s", sessionSummary(name, model, st.elapsed().String(), st))
+	recordCommands(repo, name, st.sessionID, st.commands)
 	if err != nil {
 		log.log("%s error: %v %s", name, err, firstLines(tail(errBuf.String(), 500), 3))
 		return false
