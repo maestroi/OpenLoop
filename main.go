@@ -1213,8 +1213,18 @@ func acceptanceChecks(repo string) []check {
 			}
 		}
 	}
-	return cs
+	// the gate runs these: a check that is the gate itself (a done-gate item closed by it) would start it again, and again
+	// (qwen8080 2026-12-14: three gates deep, each rerunning every check)
+	out := cs[:0]
+	for _, c := range cs {
+		if !gateCmdRe.MatchString(c.Cmd) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
+
+var gateCmdRe = regexp.MustCompile(`(^|[/\s])openloop gate\b`)
 
 func markDone(path string, idx int) {
 	data, err := os.ReadFile(path)

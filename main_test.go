@@ -871,3 +871,13 @@ func TestToolRunning(t *testing.T) {
 		t.Fatal("a child started before the last event is a long-lived helper, not a tool")
 	}
 }
+
+// qwen8080 2026-12-14: a closed item checked by `openloop gate` made the gate start itself, three levels deep.
+func TestAcceptanceChecksSkipTheGate(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [x] fix: ED path (check: `/home/openloop/.local/bin/openloop gate`)\n- [x] M1 boots (check: `./boot.sh`)\n"), 0644)
+	cs := acceptanceChecks(dir)
+	if len(cs) != 1 || cs[0].Cmd != "./boot.sh" {
+		t.Fatalf("got %+v", cs)
+	}
+}

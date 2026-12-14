@@ -499,7 +499,7 @@ func runCheck(dir, cmd string) bool {
 // runCheckOut is runCheck that also returns the last 2 KB of the combined output.
 func runCheckOut(dir, cmd string) (bool, string) {
 	limit := checkTimeout
-	if strings.TrimSpace(cmd) == selfExe()+" gate" {
+	if gateCmdRe.MatchString(cmd) {
 		// the gate runs every acceptance check, each under its own checkTimeout: all of them take far longer than one
 		// (qwen8080 2026-12-14: the done-gate item's check was killed at 10m every time and could never pass)
 		limit = 6 * time.Hour
