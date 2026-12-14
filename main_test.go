@@ -881,3 +881,12 @@ func TestAcceptanceChecksSkipTheGate(t *testing.T) {
 		t.Fatalf("got %+v", cs)
 	}
 }
+
+func TestBoundSSHKeepsTheDeployKey(t *testing.T) {
+	t.Setenv("GIT_SSH_COMMAND", "ssh -i /k -o IdentitiesOnly=yes")
+	boundSSH()
+	boundSSH()
+	if got := os.Getenv("GIT_SSH_COMMAND"); !strings.HasPrefix(got, "ssh -i /k -o IdentitiesOnly=yes -o BatchMode=yes") || strings.Count(got, "ConnectTimeout") != 1 {
+		t.Fatalf("got %q", got)
+	}
+}

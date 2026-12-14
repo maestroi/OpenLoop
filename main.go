@@ -97,6 +97,7 @@ func main() {
 	log := newLogger(repo + "/openloop.log")
 	defer log.close()
 	log.project = projectName(repo)
+	boundSSH() // a project's GIT_SSH_COMMAND (its deploy key) has no timeouts: qwen8080 hung 84m in `git fetch` (2026-12-14)
 	recoverLeftover(repo, log)
 	if gitDirty(repo) {
 		fmt.Fprintln(os.Stderr, "repo has uncommitted changes; commit or stash first (openloop resets failed attempts)")
@@ -1301,4 +1302,18 @@ func reproduceAgain(line, check string) string {
 		text = strings.TrimSpace(text[:i])
 	}
 	return "- [ ] regression [reproduce]: " + text + " -- the check the plan gave this (`" + check + "`) passes on today's code, so it reproduced nothing and the report still stands. Reproduce it the way the report describes, driving the program as that person did (typed input one key at a time with a pause, never a whole line at once; the same terminal, the same order of steps), until you see the reported fault. Add a check for it to CHECKS.md that fails now, against the reference or the report, and make that same command the check of the fix item for this report in PLAN.md. Do not fix the bug in this increment."
+}
+
+// boundSSH makes git's ssh give up on an unreachable or dead connection instead of hanging: connect within 20s, drop a
+// silent link after a minute, never prompt. It extends a GIT_SSH_COMMAND that is already set (a project's deploy key).
+func boundSSH() {
+	const opts = " -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+	cur := os.Getenv("GIT_SSH_COMMAND")
+	if strings.Contains(cur, "ConnectTimeout") {
+		return
+	}
+	if cur == "" {
+		cur = "ssh"
+	}
+	os.Setenv("GIT_SSH_COMMAND", cur+opts)
 }
