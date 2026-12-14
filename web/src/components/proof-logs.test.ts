@@ -50,15 +50,16 @@ describe('ProofRow', () => {
   it('opens history and a diff overlay on click when both frames exist', async () => {
     const w = mount(ProofRow, { props: { name: 'x', row: row({ ours: 'c.png', ref: 'c.ref.png', trend: [1, 2, 3] }) } })
     expect(w.find('.diff').exists()).toBe(false)
-    await w.find('.head').trigger('click')
+    await w.find('tr.proofrow').trigger('click')
     expect(w.find('.diff').exists()).toBe(true)
     expect(w.findAll('.history li')).toHaveLength(3)
   })
   it('opens EvidenceViewer when a frame is clicked', async () => {
-    const w = mount(ProofRow, { props: { name: 'x', row: row({ ours: 'c.png', ref: 'c.ref.png' }) } })
+    const w = mount(ProofRow, { props: { name: 'x', row: row({ ours: 'c.png', ref: 'c.ref.png' }) }, attachTo: document.body })
     expect(w.findComponent(EvidenceViewer).exists()).toBe(false)
     await w.find('.frames').trigger('click')
     expect(w.findComponent(EvidenceViewer).exists()).toBe(true)
+    w.unmount()
   })
 })
 
@@ -100,6 +101,34 @@ describe('ProofList', () => {
     expect(s[0].attributes('open')).toBeDefined()
     expect(s[1].attributes('open')).toBeUndefined()
     expect(w.find('button.fold').exists()).toBe(false)
+  })
+
+  it('groups labelled checks by milestone and sorts fails first', () => {
+    const rows = [
+      row({ check: 'ok-m2', milestone: 'M2', pass: true }),
+      row({ check: 'fail-m1', milestone: 'M1', pass: false }),
+      row({ check: 'ok-m1', milestone: 'M1', pass: true }),
+      row({ check: 'bare', pass: true }),
+    ]
+    const w = mount(ProofList, { props: { name: 'x', rows } })
+    const titles = w.findAll('.proof-group-title').map((n) => n.text())
+    expect(titles[0]).toContain('M1')
+    expect(titles[1]).toContain('M2')
+    expect(titles[2]).toContain('No milestone')
+    const m1Names = w.findAll('.proof-group')[0].findAll('.proofrow .name').map((n) => n.text())
+    expect(m1Names[0]).toBe('fail-m1')
+    expect(m1Names[1]).toBe('ok-m1')
+  })
+
+  it('filters by statusFilter', () => {
+    const rows = [
+      row({ check: 'a', pass: true }),
+      row({ check: 'b', pass: false }),
+      row({ check: 'c', ran: false, pass: false }),
+    ]
+    const w = mount(ProofList, { props: { name: 'x', rows, statusFilter: 'fail' } })
+    expect(w.findAll('.proofrow')).toHaveLength(1)
+    expect(w.find('.proofrow .name').text()).toBe('b')
   })
 })
 
