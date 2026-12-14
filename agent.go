@@ -12,20 +12,31 @@ import (
 const agentPrompt = `You run unattended inside OpenLoop, an autonomous build loop. No human reads your replies or can answer a question.
 The task message and the repository's files (GOAL.md, PLAN.md, LESSONS.md, NOTES.md and the others it names) are your instructions; where they differ from your habits, they win.
 Work with the tools: read before you edit, run the real commands, and report their real output. Claim nothing you did not run.
-Stay inside the working directory.`
+Stay inside the working directory.
+Never merge a pull request, mark one ready, push a tag or publish a release, and never plan an item that does: a person merges, and OpenLoop tags the merge.`
 
 // agentOff: tools for a human or for opencode itself. Code Mode's tools surface as plain tools once execute is off, hence the patterns.
 var agentOff = []string{"question", "subagent", "skill", "execute", "automation_*", "classify", "generate_*", "opencode_*"}
+
+// agentRelease: commands that release on a person's behalf. qwen8080's lead planned "cut the release" and its session ran
+// `gh pr ready` + `gh pr merge` and pushed v0.3.0 through the API (2026-12-14). The prompt says no; this enforces it.
+// ponytail: patterns, so a determined workaround (curl to the API) still gets through; the prompt rule covers intent.
+var agentRelease = []string{"gh pr merge*", "gh pr ready*", "gh release create*", "gh release edit*", "gh release delete*", "gh api *git/refs*", "git push * v[0-9]*", "git push *--tags*"}
 
 // agentArgs returns the extra opencode arguments and environment that select the openloop agent ("off" = none).
 func agentArgs() (args, env []string) {
 	if os.Getenv("OPENLOOP_AGENT") == "off" {
 		return nil, nil
 	}
-	tools, perm := map[string]bool{}, map[string]string{}
+	tools, perm := map[string]bool{}, map[string]any{}
 	for _, t := range agentOff {
 		tools[t], perm[t] = false, "deny"
 	}
+	bash := map[string]string{"*": "allow"} // opencode: the last matching pattern wins; keys marshal sorted, "*" first
+	for _, p := range agentRelease {
+		bash[p] = "deny"
+	}
+	perm["bash"] = bash
 	cfg, _ := json.Marshal(map[string]any{"agent": map[string]any{"openloop": map[string]any{
 		"mode": "primary", "prompt": agentPrompt, "tools": tools, "permission": perm}}})
 	return []string{"--agent", "openloop"}, []string{"OPENCODE_CONFIG_CONTENT=" + string(cfg)}

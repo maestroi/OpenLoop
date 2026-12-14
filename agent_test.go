@@ -16,14 +16,15 @@ func TestAgentArgs(t *testing.T) {
 		Agent map[string]struct {
 			Prompt     string
 			Tools      map[string]bool
-			Permission map[string]string
+			Permission map[string]any
 		}
 	}
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(env[0], "OPENCODE_CONFIG_CONTENT=")), &cfg); err != nil {
 		t.Fatal(err)
 	}
 	a := cfg.Agent["openloop"]
-	if a.Prompt == "" || a.Tools["question"] || a.Permission["subagent"] != "deny" {
+	bash, _ := a.Permission["bash"].(map[string]any)
+	if a.Prompt == "" || a.Tools["question"] || a.Permission["subagent"] != "deny" || bash["gh pr merge*"] != "deny" || bash["*"] != "allow" {
 		t.Fatalf("agent %+v", a)
 	}
 	if got := strings.Join(childEnv(env), ""); got != env[0] {
