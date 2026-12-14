@@ -781,6 +781,52 @@ func stallErr(pendingRetry string) string {
 	return "aborted after no model output for " + stallLimit.String()
 }
 
+// toolRunning reports whether a process under root started at or after the unix time since: a tool call the session
+// is still waiting on. Long-lived helpers (opencode's pty daemon, a language server) started before the last event.
+// ponytail: Linux /proc and CLK_TCK=100; elsewhere it reports false and the watchdog behaves as before.
+func toolRunning(root int, since int64) bool {
+	stat, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return false
+	}
+	var boot int64
+	for _, l := range strings.Split(string(stat), "\n") {
+		if v, ok := strings.CutPrefix(l, "btime "); ok {
+			boot, _ = strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		}
+	}
+	ents, _ := os.ReadDir("/proc")
+	parent, started := map[int]int{}, map[int]int64{}
+	for _, e := range ents {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		b, err := os.ReadFile("/proc/" + e.Name() + "/stat")
+		if err != nil {
+			continue
+		}
+		f := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:])) // the command name may hold spaces
+		if len(f) < 20 {
+			continue
+		}
+		parent[pid], _ = strconv.Atoi(f[1])
+		ticks, _ := strconv.ParseInt(f[19], 10, 64)
+		started[pid] = boot + ticks/100
+	}
+	for pid, t := range started {
+		if t+1 < since || pid == root { // btime is whole seconds: a start can read up to 1s early
+			continue
+		}
+		for p, n := parent[pid], 0; p > 1 && n < 64; p, n = parent[p], n+1 {
+			if p == root {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // selfAbort: the loop itself killed the session (thrashing, compactions); that is the increment's fault, however fast it happened.
 func selfAbort(err string) bool {
 	return strings.HasPrefix(err, "thrashing") || strings.HasPrefix(err, "aborted after")
@@ -898,7 +944,9 @@ func runSession(repo, name, model, prompt string, log *logger, extra ...string) 
 			case <-ctx.Done():
 				return
 			case <-time.After(15 * time.Second):
-				if time.Since(time.Unix(lastEvt.Load(), 0)) > stallLimit {
+				// a tool call still running (a long gate, a build) is not a hung server: its own timeout and the session's bound it
+				// (qwen8080 2026-12-14: eleven increments killed mid `openloop gate`)
+				if last := lastEvt.Load(); time.Since(time.Unix(last, 0)) > stallLimit && !toolRunning(cmd.Process.Pid, last) {
 					stalled.Store(true)
 					cancel()
 					return

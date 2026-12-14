@@ -856,3 +856,19 @@ func TestReproduceAgainKeepsTheReportDropsTheCheck(t *testing.T) {
 		t.Fatalf("item: %q", got)
 	}
 }
+
+// qwen8080 2026-12-14: the stall watchdog killed sessions waiting on a long `openloop gate` tool call.
+func TestToolRunning(t *testing.T) {
+	since := time.Now().Unix()
+	c := exec.Command("sh", "-c", "sleep 5")
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Process.Kill()
+	if !toolRunning(os.Getpid(), since) {
+		t.Fatal("a child started after the last event is a running tool")
+	}
+	if toolRunning(os.Getpid(), since+60) {
+		t.Fatal("a child started before the last event is a long-lived helper, not a tool")
+	}
+}
