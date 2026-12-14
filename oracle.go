@@ -651,6 +651,7 @@ func maybeRegress(repo, planPath string, greens *int, log *logger) bool {
 		}
 		checks = now
 	}
+	defer liveWork(repo, "checks", fmt.Sprintf("running %d acceptance checks to catch regressions (no model)", len(checks)))()
 	head := gitHead(repo)
 	state := readCheckState(repo)
 	queued := false
