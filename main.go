@@ -118,7 +118,7 @@ func main() {
 	}
 	seedPlaybook(repo, log)
 	fetchReferences(repo, log)
-	greens := triageEvery // the lead (checks, re-plan, DIRECTION.md) is the first job at startup, then every triageEvery greens
+	greens := triageEvery                   // the lead (checks, re-plan, DIRECTION.md) is the first job at startup, then every triageEvery greens
 	if os.Getenv("OPENLOOP_REEXEC") != "" { // restarted onto a new deploy between items: nothing for the lead to see
 		os.Unsetenv("OPENLOOP_REEXEC")
 		greens = 0

@@ -21,8 +21,7 @@ type stats struct {
 	genMs                               int64
 	lastErr                             string   // last error event or abort reason
 	think, retries                      int      // reasoning tokens; consecutive transport retries
-	lastCall                            string   // tool+input of the previous call
-	repeats, sinceEdit, noEditLimit     int      // identical calls in a row; tool calls since the last edit; abort threshold for the latter
+	sinceEdit, noEditLimit              int      // tool calls since the last edit; abort threshold for it
 	ctxCap                              int      // abort once the context passes this many tokens (0 = no cap)
 	calls                               []string // the last few tool calls, for the live view
 	sessionID, text                     string   // opencode session id; the agent's visible reply text
@@ -75,32 +74,19 @@ type event struct {
 }
 
 const (
-	maxRepeats   = 4  // identical tool calls in a row = stuck in a loop
 	maxNoEditing = 50 // tool calls without any edit = exploring, not fixing
 )
 
-// thrash reports why a session looks hopeless, from its tool-call stream alone.
-// A call that took a minute or more is waiting (a poll on a long build or gate), not looping: it is not counted as a
-// repeat (qwen8080 2026-12-14: four ~2-minute polls of a background gate were stopped as thrashing).
-func (s *stats) thrash(tool, input string, took time.Duration) string {
-	call := tool + input
-	if took >= time.Minute {
-		s.lastCall, s.repeats = "", 0
-	} else if call == s.lastCall {
-		s.repeats++
-	} else {
-		s.lastCall, s.repeats = call, 1
-	}
+// thrash reports why a session looks hopeless, from its tool-call stream alone. Identical calls in a row are not
+// counted: that guard was for a model sampled at the wrong temperature, and it stopped sessions polling a long gate.
+func (s *stats) thrash(tool, input string) string {
 	if strings.Contains(tool, "edit") || strings.Contains(tool, "write") || strings.Contains(tool, "patch") ||
 		(tool == "shell" || tool == "bash") && (strings.Contains(input, "sed -i") || strings.Contains(input, ">")) {
 		s.sinceEdit = 0
 	} else {
 		s.sinceEdit++
 	}
-	switch {
-	case s.repeats == maxRepeats:
-		return fmt.Sprintf("thrashing: same %s call %d times in a row: %s", tool, s.repeats, tail(redact(input), 160))
-	case s.sinceEdit == s.noEditLimit:
+	if s.sinceEdit == s.noEditLimit {
 		return fmt.Sprintf("thrashing: %d tool calls without an edit", s.sinceEdit)
 	}
 	return ""
@@ -115,7 +101,6 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 	}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 16<<20) // tool outputs can be big
-	lastEvt := time.Now()
 	compacted := func(from, to int) {
 		st.compactions++
 		log.log("WARN compaction #%d (ctx %s -> %s)", st.compactions, k(from), k(to))
@@ -131,8 +116,6 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 		if json.Unmarshal(sc.Bytes(), &e) != nil {
 			continue
 		}
-		prevEvt := lastEvt // the stream has no tool start: the gap since the last event is the call plus a little thinking
-		lastEvt = time.Now()
 		if e.SessionID != "" {
 			st.sessionID = e.SessionID
 		}
@@ -154,7 +137,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			if e.Part.State.Status == "error" {
 				st.toolErrs++
 			}
-			if why := st.thrash(e.Part.Tool, string(e.Part.State.Input), time.Since(prevEvt)); why != "" && stop != nil {
+			if why := st.thrash(e.Part.Tool, string(e.Part.State.Input)); why != "" && stop != nil {
 				st.endReason = "tool_guard"
 				st.lastErr = why
 				log.log("ABORT: %s", why)

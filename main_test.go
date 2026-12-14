@@ -346,9 +346,8 @@ func TestThinkTokensCounted(t *testing.T) {
 func TestThrashDetected(t *testing.T) {
 	call := `{"type":"tool_use","part":{"tool":"shell","state":{"status":"completed","input":{"command":"cargo test"}}}}` + "\n"
 	stopped := 0
-	st := readEvents(strings.NewReader(strings.Repeat(call, maxRepeats)), newLogger(filepath.Join(t.TempDir(), "l")), func() { stopped++ })
-	if stopped != 1 || !strings.HasPrefix(st.lastErr, "thrashing") {
-		t.Fatalf("repeat loop: stopped=%d err=%q", stopped, st.lastErr)
+	if readEvents(strings.NewReader(strings.Repeat(call, 10)), newLogger(filepath.Join(t.TempDir(), "l")), func() { stopped++ }); stopped != 0 {
+		t.Fatalf("identical calls in a row (a poll) stopped the session")
 	}
 	var ev strings.Builder // varied reads, never an edit
 	for i := 0; i < maxNoEditing; i++ {
@@ -870,22 +869,5 @@ func TestToolRunning(t *testing.T) {
 	}
 	if toolRunning(os.Getpid(), since+60) {
 		t.Fatal("a child started before the last event is a long-lived helper, not a tool")
-	}
-}
-
-// qwen8080 2026-12-14: ~2-minute polls of a background gate were stopped as thrashing; fast repeats still are.
-func TestThrashIgnoresSlowRepeats(t *testing.T) {
-	s := &stats{noEditLimit: maxNoEditing}
-	for i := 0; i < 10; i++ {
-		if why := s.thrash("bash", `{"command":"poll"}`, 2*time.Minute); why != "" {
-			t.Fatalf("slow poll %d: %s", i, why)
-		}
-	}
-	why := ""
-	for i := 0; i < maxRepeats; i++ {
-		why = s.thrash("bash", `{"command":"poll"}`, time.Second)
-	}
-	if !strings.Contains(why, "same bash call") {
-		t.Fatalf("fast repeats: %q", why)
 	}
 }
