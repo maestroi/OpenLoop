@@ -231,11 +231,10 @@ func startNextGoal(repo, goalDir string) (string, error) {
 		}
 	}
 
-	if merged {
+	gitCommit(repo, "goal: archive "+oldSlug)
+	if merged { // after the commit: its network calls must never leave a half-archived tree (qwen8080 2026-12-14)
 		tagMergedGoal(repo, nil)
 	}
-
-	gitCommit(repo, "goal: archive "+oldSlug)
 	if _, err := os.Stat(folder); err != nil {
 		return "", fmt.Errorf("archive commit did not land: %s missing", folder)
 	}
