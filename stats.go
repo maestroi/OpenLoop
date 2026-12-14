@@ -126,7 +126,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			st.stepStart = e.Timestamp
 		case "tool_use":
 			st.tools++
-			st.toolBuckets[metricTool(e.Part.Tool)]++
+			st.toolBuckets[metricCommand(metricTool(e.Part.Tool), string(e.Part.State.Input))]++
 			if st.onTool != nil {
 				st.onTool(st)
 			}

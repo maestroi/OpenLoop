@@ -1,0 +1,63 @@
+package main
+
+import (
+	"bytes"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+func playRun(t *testing.T, script string, cmd ...string) (int, string) {
+	t.Helper()
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	var out bytes.Buffer
+	code := play(append([]string{"--timeout", "5s", "--pace", "10ms", "--"}, cmd...), strings.NewReader(script), &out)
+	return code, out.String()
+}
+
+// A person's session: wait for the prompt, type a line key by key, see the answer, quit cleanly.
+func TestPlayDrivesAProgramLikeAPerson(t *testing.T) {
+	prog := `printf 'name? '; read x; echo "hi $x"; read y; echo "bye $y"`
+	code, out := playRun(t, "wait name?\ntype \"bob\\n\"\nwait hi bob\n# the typed key is not on screen as a command line\nabsent sh -c\ntype \"z\\n\"\nended\n", "sh", "-c", prog)
+	if code != 0 {
+		t.Fatalf("want a pass, got %d:\n%s", code, out)
+	}
+}
+
+// A failing step names itself and shows the screen; a wrong exit code fails `ended`.
+func TestPlayFailureShowsTheScreen(t *testing.T) {
+	code, out := playRun(t, "wait 1s A>\n", "sh", "-c", "echo booting; sleep 5")
+	if code != 1 || !strings.Contains(out, "step 1 (wait 1s A>)") || !strings.Contains(out, "booting") {
+		t.Fatalf("want step 1 failing with the screen, got %d:\n%s", code, out)
+	}
+	if code, out = playRun(t, "ended\n", "sh", "-c", "exit 3"); code != 1 || !strings.Contains(out, "exited with 3") {
+		t.Fatalf("want exit code 3 reported, got %d:\n%s", code, out)
+	}
+	if code, _ = playRun(t, "ended 3\n", "sh", "-c", "exit 3"); code != 0 {
+		t.Fatal("ended 3 must accept exit code 3")
+	}
+	// Ctrl-C quits the program, not the terminal: the exit code is still read (qwen8080's i8080 quits on C-c)
+	if code, out = playRun(t, "wait A>\nkey C-c\nended 130\n", "sh", "-c", "printf A; printf '>'; sleep 30"); code != 0 {
+		t.Fatalf("Ctrl-C must end only the program, got %d:\n%s", code, out)
+	}
+	if code, _ = playRun(t, "bogus x\n", "true"); code != 2 {
+		t.Fatal("an unknown step is bad usage")
+	}
+}
+
+func TestMetricCommandCountsPlayAndTmux(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"command":"printf 'wait A>' | /home/openloop/.local/bin/openloop play -- ./app"}`: "play",
+		`{"command":"tmux send-keys -t ui q"}`:                                              "tmux",
+		`{"command":"cargo test"}`:                                                          "command",
+	} {
+		if got := metricCommand("command", in); got != want {
+			t.Errorf("%s: got %s, want %s", in, got, want)
+		}
+	}
+	if metricCommand("editWrite", "tmux ") != "editWrite" {
+		t.Error("only shell calls are split")
+	}
+}

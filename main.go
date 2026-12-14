@@ -75,6 +75,9 @@ func main() {
 		fmt.Println(br)
 		os.Exit(0)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "play" {
+		runPlay(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "look" {
 		runLook(os.Args[2:])
 	}

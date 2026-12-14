@@ -244,7 +244,7 @@ func TestContextCapFollowsEnv(t *testing.T) {
 // QA at a milestone close must run every user-facing feature the way a user does (the local caveling build passed every
 // headless check while its terminal UI drew stripes, because nothing ever ran the TUI).
 func TestQAExercisesFeaturesLikeAUser(t *testing.T) {
-	for _, want := range []string{"the way a user uses it", "tmux capture-pane", "old text gone", "no check that runs it"} {
+	for _, want := range []string{"the way a user uses it", " play", "old text gone", "no check that runs it", "ended"} {
 		if !strings.Contains(qaFeatureRule, want) {
 			t.Errorf("qaFeatureRule lacks %q", want)
 		}

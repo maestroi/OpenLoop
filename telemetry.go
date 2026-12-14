@@ -230,6 +230,20 @@ func metricMilestone(role, line string) string {
 	return ""
 }
 
+// metricCommand splits shell calls that drive a terminal UI by hand (tmux) from ones that use `openloop play`, so a run
+// shows whether the models take up the tool (firstdiff, named in every increment prompt, went unused on qwen8080).
+func metricCommand(bucket, input string) string {
+	switch {
+	case bucket != "command":
+		return bucket
+	case strings.Contains(input, "openloop play") || strings.Contains(input, "openloop\" play"):
+		return "play"
+	case strings.Contains(input, "tmux "):
+		return "tmux"
+	}
+	return bucket
+}
+
 func metricTool(tool string) string {
 	switch strings.ToLower(tool) {
 	case "read", "grep", "glob", "list", "ls", "search", "webfetch", "websearch":
