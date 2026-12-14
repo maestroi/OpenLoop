@@ -9,8 +9,10 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -319,6 +321,13 @@ func runServe(args []string) {
 			cfg.Ctl = &controller{Root: filepath.Clean(root), CfgDir: filepath.Dir(projDir), Audit: filepath.Join(filepath.Dir(projDir), "audit.log"),
 				Slots: parseSlots(os.Getenv("OPENLOOP_SLOTS")), Sys: systemctlUser}
 			go cfg.Ctl.runQueue()
+			go func() { // a deploy restarts this service: let a next-goal start in progress finish first
+				sig := make(chan os.Signal, 1)
+				signal.Notify(sig, syscall.SIGTERM, os.Interrupt)
+				<-sig
+				goalStart.Lock()
+				os.Exit(0)
+			}()
 		}
 	} else if admin != "" {
 		fmt.Fprintln(os.Stderr, "OPENLOOP_ADMIN_TOKEN needs --projects <dir>; project controls are disabled")

@@ -59,7 +59,20 @@ func (c *controller) advanceQueue() {
 		br := gitOut(repo, "symbolic-ref", "--short", "HEAD")
 		// Every piece fails closed: no recorded branch or no GitHub remote in the .env means no automatic start.
 		want, gh := env["OPENLOOP_GOAL_BRANCH"], ghRepoOf(env["PROJECT_REMOTE_URL"])
-		if want == "" || br != want || gh == "" {
+		if want == "" || gh == "" {
+			continue
+		}
+		if br != want {
+			if halfStarted(repo, br, q[0]) {
+				// a start cut off after the new branch and goal commit landed (the web service restarted mid-way, qwen8080
+				// 2026-12-14): the .env, the queue and the loop were never updated, and nothing would ever update them
+				moveEvidence(repo, filepath.Base(lastOf(goalDirs(repo))))
+				_, err := c.finishGoalStart(p.Name, q[0], br)
+				c.audit(nil, "queue-resume-goal "+filepath.Base(q[0]), p.Name, err)
+				if err == nil {
+					os.RemoveAll(q[0])
+				}
+			}
 			continue
 		}
 		if exec.Command("git", "-C", repo, "cat-file", "-e", "HEAD:DONE").Run() != nil || !prMerged(repo, gh, br) {
@@ -92,4 +105,20 @@ func (c *controller) runQueue() {
 		c.advanceQueue()
 		time.Sleep(queueEvery)
 	}
+}
+
+// halfStarted: the repo is on a new openloop/ branch whose last commit started the queued goal in dir (its GOAL.md is
+// the repo's), with a clean tree: startNextGoal finished but what follows it did not.
+func halfStarted(repo, br, dir string) bool {
+	want, err := os.ReadFile(filepath.Join(dir, "GOAL.md"))
+	have, err2 := os.ReadFile(filepath.Join(repo, "GOAL.md"))
+	return err == nil && err2 == nil && string(want) == string(have) && strings.HasPrefix(br, "openloop/") && !gitDirty(repo) &&
+		gitOut(repo, "log", "-1", "--format=%s") == "goal: "+goalSlug(firstGoalLine(filepath.Join(dir, "GOAL.md")))
+}
+
+func lastOf(s []string) string {
+	if len(s) == 0 {
+		return ""
+	}
+	return s[len(s)-1]
 }

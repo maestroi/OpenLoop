@@ -84,3 +84,30 @@ func TestGhRepoOf(t *testing.T) {
 		}
 	}
 }
+
+// qwen8080 2026-12-14: the web service restarted right after startNextGoal's commit; the .env, the queue and the loop
+// were never updated, and the queue skipped the project for good (its branch no longer matched the recorded one).
+func TestGoalQueueResumesAHalfStart(t *testing.T) {
+	c, f := newTestCtl(t)
+	repo, _, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+	name := "halfway"
+	os.MkdirAll(c.projDir(), 0755)
+	os.WriteFile(c.envPath(name), []byte("REPO="+repo+"\nPROJECT_REMOTE_URL=git@github.com:me/emu.git\nOPENLOOP_GOAL_BRANCH=openloop/2026-01-01-r1\n"), 0600)
+	g := filepath.Join(c.projDir(), name+".goals", "03-z80")
+	os.MkdirAll(g, 0755)
+	os.WriteFile(filepath.Join(g, "GOAL.md"), []byte("# Goal\nThe z80 goal for this project.\n"), 0644)
+	br, err := startNextGoal(repo, g) // then the process died: nothing after it ran
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.advanceQueue()
+	if env, _ := c.readEnv(name); env["OPENLOOP_GOAL_BRANCH"] != br || !f.active[name] {
+		t.Fatalf("not resumed: env=%v active=%v", env, f.active[name])
+	}
+	if len(queuedGoals(c.projDir(), name)) != 0 {
+		t.Fatal("the resumed goal is still queued")
+	}
+	if a, _ := os.ReadFile(c.Audit); !strings.Contains(string(a), "queue-resume-goal 03-z80 halfway ok") {
+		t.Fatalf("audit: %s", a)
+	}
+}

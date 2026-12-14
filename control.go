@@ -393,11 +393,22 @@ func (c *controller) startGoalDir(name, dir string) (map[string]any, error) {
 		return nil, apiErr{409, "stop the loop first"}
 	}
 	repo := env["REPO"]
-	slug := goalSlug(firstGoalLine(filepath.Join(dir, "GOAL.md")))
+	goalStart.Lock() // a shutdown waits for this: a restart mid-way left qwen8080 archived but never started (2026-12-14)
+	defer goalStart.Unlock()
 	br, err := startNextGoal(repo, dir)
 	if err != nil {
 		return nil, apiErr{409, err.Error()}
 	}
+	return c.finishGoalStart(name, dir, br)
+}
+
+// goalStart is held while a next goal is being started; the web service takes it before it exits.
+var goalStart sync.Mutex
+
+// finishGoalStart records the new goal's branch in the project's .env and starts its loop: the part of a goal start
+// after the repo is on the new branch.
+func (c *controller) finishGoalStart(name, dir, br string) (map[string]any, error) {
+	slug := goalSlug(firstGoalLine(filepath.Join(dir, "GOAL.md")))
 	if err := c.setEnv(name, map[string]string{"OPENLOOP_GOAL": slug, "OPENLOOP_GOAL_BRANCH": br}); err != nil {
 		return nil, apiErr{500, err.Error()}
 	}
