@@ -268,6 +268,11 @@ func isLoopbackHost(hostport string) bool {
 // Env: OPENLOOP_WEB_TOKEN (read-only access), OPENLOOP_ADMIN_TOKEN (enables project controls; needs --projects),
 // OPENLOOP_PROJECTS_ROOT (where new projects are created), OPENLOOP_SLOTS ("provider=N,..." concurrent loops per endpoint).
 func runServe(args []string) {
+	// the queue's git fetch/push run here with no timeout of their own: one unreachable GitHub address (port 22 timing
+	// out) hung the queue's start of qwen8080's next goal (2026-12-14). Bound the connect; BatchMode never prompts.
+	if os.Getenv("GIT_SSH_COMMAND") == "" {
+		os.Setenv("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4")
+	}
 	modelProbe = 1500 * time.Millisecond // a dead endpoint must not stall the dashboard
 	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: openloop serve <addr, e.g. 127.0.0.1:8080> [--projects <dir>] [repo-dir...]")
