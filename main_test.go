@@ -890,3 +890,32 @@ func TestBoundSSHKeepsTheDeployKey(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// qwen8080 2026-12-14: the gate reran every check (~13 minutes) on a tree that differed only in journals.
+func TestGateSkipsChecksPassedOnTheSameSource(t *testing.T) {
+	dir, runs := t.TempDir(), filepath.Join(t.TempDir(), "runs")
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "main").Run()
+	os.WriteFile(filepath.Join(dir, "CHECKS.md"), []byte("- **count**: `echo x >> "+runs+"`\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "main.rs"), []byte("v1"), 0644)
+	gitCommit(dir, "base")
+	count := func() int { b, _ := os.ReadFile(runs); return strings.Count(string(b), "x") }
+	failingChecks(dir)
+	failingChecks(dir)
+	if count() != 1 {
+		t.Fatalf("same tree: ran %d times", count())
+	}
+	os.WriteFile(filepath.Join(dir, "NOTES.md"), []byte("journal"), 0644)
+	gitCommit(dir, "notes")
+	if failingChecks(dir); count() != 1 {
+		t.Fatal("a journal edit made the check run again")
+	}
+	os.WriteFile(filepath.Join(dir, "main.rs"), []byte("v2"), 0644)
+	gitCommit(dir, "code")
+	if failingChecks(dir); count() != 2 {
+		t.Fatal("a code change did not run the check again")
+	}
+	os.WriteFile(filepath.Join(dir, "main.rs"), []byte("v3 uncommitted"), 0644)
+	if failingChecks(dir); count() != 3 {
+		t.Fatal("a dirty tree used the cache")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -1174,14 +1175,53 @@ func blockAt(lines []string, idx int) string {
 var journalCheckRe = regexp.MustCompile(`\b(NOTES|PLAN|LESSONS|DIRECTION)(-archive)?\.md\b`)
 
 // failingChecks runs every acceptance check and returns those that fail.
+// A check that passed on the same source tree is not run again: the gate ran twice on one tree, as an item's check and
+// then at DONE after refine and the lead had only edited journals, ~13 minutes each (qwen8080 2026-12-14).
 func failingChecks(repo string) []check {
+	key, passed := sourceKey(repo), gitSub(repo, "openloop-gate-passed")
+	seen, _ := os.ReadFile(passed)
 	var failed []check
 	for _, c := range acceptanceChecks(repo) {
+		line := key + " " + c.Cmd + "\n"
+		if key != "" && strings.Contains(string(seen), line) {
+			continue
+		}
 		if !runCheck(repo, c.Cmd) {
 			failed = append(failed, c)
+		} else if key != "" {
+			if len(seen) > 1<<20 { // ponytail: keep it small; only the current tree's passes matter
+				seen = nil
+				os.Remove(passed)
+			}
+			seen = append(seen, line...)
+			if f, err := os.OpenFile(passed, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644); err == nil {
+				f.WriteString(line)
+				f.Close()
+			}
 		}
 	}
 	return failed
+}
+
+// sourceKey names the committed tree without the loop's journals and markers, which no check may depend on; "" when the
+// tree is dirty (uncommitted changes are never cached).
+func sourceKey(repo string) string {
+	if gitDirty(repo) {
+		return ""
+	}
+	out, err := exec.Command("git", "-C", repo, "ls-tree", "-r", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	h := sha256.New()
+	for _, l := range strings.Split(string(out), "\n") {
+		path := l[strings.IndexByte(l, '\t')+1:]
+		if journalCheckRe.MatchString(path) || path == "DONE" || path == "MILESTONE-MET" {
+			continue
+		}
+		h.Write([]byte(l + "\n"))
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
 func acceptanceChecks(repo string) []check {
