@@ -20,8 +20,10 @@ var agentOff = []string{"question", "subagent", "skill", "execute", "automation_
 
 // agentRelease: commands that release on a person's behalf. qwen8080's lead planned "cut the release" and its session ran
 // `gh pr ready` + `gh pr merge` and pushed v0.3.0 through the API (2026-12-14). The prompt says no; this enforces it.
-// ponytail: patterns, so a determined workaround (curl to the API) still gets through; the prompt rule covers intent.
-var agentRelease = []string{"gh pr merge*", "gh pr ready*", "gh release create*", "gh release edit*", "gh release delete*", "gh api *git/refs*", "git push * v[0-9]*", "git push *--tags*"}
+// ponytail: patterns, so a determined workaround (curl to the API, env-prefixed commands) still gets through; the real
+// boundary is a GitHub token without merge or tag rights, which is the operator's to issue.
+// Sessions never push at all: the loop pushes its branch itself after a green (no glob classes: opencode may not support them).
+var agentRelease = []string{"git push*", "gh pr merge*", "gh pr ready*", "gh * pr merge*", "gh * pr ready*", "gh release create*", "gh release edit*", "gh release delete*", "gh api *refs*", "gh api *merge*", "gh api *releases*", "gh api graphql*"}
 
 // agentArgs returns the extra opencode arguments and environment that select the openloop agent ("off" = none).
 func agentArgs() (args, env []string) {
