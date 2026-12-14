@@ -238,6 +238,8 @@ func metricCommand(bucket, input string) string {
 		return bucket
 	case strings.Contains(input, "openloop play") || strings.Contains(input, "openloop\" play"):
 		return "play"
+	case strings.Contains(input, "openloop sst") || strings.Contains(input, "openloop\" sst"):
+		return "sst"
 	case strings.Contains(input, "tmux "):
 		return "tmux"
 	}

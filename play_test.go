@@ -51,6 +51,7 @@ func TestMetricCommandCountsPlayAndTmux(t *testing.T) {
 	for in, want := range map[string]string{
 		`{"command":"printf 'wait A>' | /home/openloop/.local/bin/openloop play -- ./app"}`: "play",
 		`{"command":"tmux send-keys -t ui q"}`:                                              "tmux",
+		`{"command":"/home/openloop/.local/bin/openloop sst --op 00 -- ./ad"}`:              "sst",
 		`{"command":"cargo test"}`:                                                          "command",
 	} {
 		if got := metricCommand("command", in); got != want {

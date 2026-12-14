@@ -200,6 +200,7 @@ func fetchReferences(repo string, log *logger) {
 			log.log("references: %s: %v", name, err)
 			continue
 		}
+		textifyRef(dest) // grep-friendly for the sessions; sst's data files keep their bytes
 		log.log("references: fetched %s", name)
 		if strings.HasSuffix(strings.ToLower(name), ".zip") {
 			if err := unzipSafe(dest, dir); err != nil {
@@ -266,11 +267,7 @@ func download(u, dest string) error {
 		os.Remove(tmp)
 		return fmt.Errorf("refused: an executable or script (references are documentation and data only)")
 	}
-	if err := os.Rename(tmp, dest); err != nil {
-		return err
-	}
-	textifyRef(dest)
-	return nil
+	return os.Rename(tmp, dest)
 }
 
 var (
