@@ -872,3 +872,20 @@ func TestToolRunning(t *testing.T) {
 		t.Fatal("a child started before the last event is a long-lived helper, not a tool")
 	}
 }
+
+// qwen8080 2026-12-14: ~2-minute polls of a background gate were stopped as thrashing; fast repeats still are.
+func TestThrashIgnoresSlowRepeats(t *testing.T) {
+	s := &stats{noEditLimit: maxNoEditing}
+	for i := 0; i < 10; i++ {
+		if why := s.thrash("bash", `{"command":"poll"}`, 2*time.Minute); why != "" {
+			t.Fatalf("slow poll %d: %s", i, why)
+		}
+	}
+	why := ""
+	for i := 0; i < maxRepeats; i++ {
+		why = s.thrash("bash", `{"command":"poll"}`, time.Second)
+	}
+	if !strings.Contains(why, "same bash call") {
+		t.Fatalf("fast repeats: %q", why)
+	}
+}

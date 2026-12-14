@@ -80,9 +80,13 @@ const (
 )
 
 // thrash reports why a session looks hopeless, from its tool-call stream alone.
-func (s *stats) thrash(tool, input string) string {
+// A call that took a minute or more is waiting (a poll on a long build or gate), not looping: it is not counted as a
+// repeat (qwen8080 2026-12-14: four ~2-minute polls of a background gate were stopped as thrashing).
+func (s *stats) thrash(tool, input string, took time.Duration) string {
 	call := tool + input
-	if call == s.lastCall {
+	if took >= time.Minute {
+		s.lastCall, s.repeats = "", 0
+	} else if call == s.lastCall {
 		s.repeats++
 	} else {
 		s.lastCall, s.repeats = call, 1
@@ -111,6 +115,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 	}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 16<<20) // tool outputs can be big
+	lastEvt := time.Now()
 	compacted := func(from, to int) {
 		st.compactions++
 		log.log("WARN compaction #%d (ctx %s -> %s)", st.compactions, k(from), k(to))
@@ -126,6 +131,8 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 		if json.Unmarshal(sc.Bytes(), &e) != nil {
 			continue
 		}
+		prevEvt := lastEvt // the stream has no tool start: the gap since the last event is the call plus a little thinking
+		lastEvt = time.Now()
 		if e.SessionID != "" {
 			st.sessionID = e.SessionID
 		}
@@ -147,7 +154,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			if e.Part.State.Status == "error" {
 				st.toolErrs++
 			}
-			if why := st.thrash(e.Part.Tool, string(e.Part.State.Input)); why != "" && stop != nil {
+			if why := st.thrash(e.Part.Tool, string(e.Part.State.Input), time.Since(prevEvt)); why != "" && stop != nil {
 				st.endReason = "tool_guard"
 				st.lastErr = why
 				log.log("ABORT: %s", why)

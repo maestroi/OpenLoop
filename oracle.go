@@ -498,7 +498,13 @@ func runCheck(dir, cmd string) bool {
 
 // runCheckOut is runCheck that also returns the last 2 KB of the combined output.
 func runCheckOut(dir, cmd string) (bool, string) {
-	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	limit := checkTimeout
+	if strings.TrimSpace(cmd) == selfExe()+" gate" {
+		// the gate runs every acceptance check, each under its own checkTimeout: all of them take far longer than one
+		// (qwen8080 2026-12-14: the done-gate item's check was killed at 10m every time and could never pass)
+		limit = 6 * time.Hour
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	c := exec.CommandContext(ctx, "sh", "-c", cmd)
 	c.Dir = dir
