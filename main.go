@@ -853,8 +853,11 @@ func runSession(repo, name, model, prompt string, log *logger, extra ...string) 
 	agArgs, agEnv := agentArgs()
 	// --standalone: a private server per session. Without it, run attaches to opencode's shared background service if one
 	// is up (any `opencode session …` call starts it), and that service never saw our agent config: "Agent not found".
-	args := append(append(append(append([]string{"run", "--standalone"}, modelArgs(model)...), agArgs...), extra...), "--format", "json", "--auto", prompt)
+	args := append(append(append(append([]string{"run", "--standalone"}, modelArgs(model)...), agArgs...), extra...), "--format", "json", "--auto")
 	cmd := exec.CommandContext(ctx, "opencode", args...)
+	// the prompt on stdin, not argv: it quotes commands ("openloop gate", "i8080 boot"), so a session's own
+	// `pkill -f <that>` matched opencode's command line and killed the session (qwen8080 exit 143, 2026-12-14)
+	cmd.Stdin = strings.NewReader(prompt)
 	cmd.Dir = repo
 	cmd.Env = append(childEnv(os.Environ()), agEnv...)
 	killGroup(cmd)
