@@ -46,3 +46,13 @@ func TestFixesFirst(t *testing.T) {
 		t.Errorf("n=%d\n%s", n, got)
 	}
 }
+
+func TestDevopsReleasePrep(t *testing.T) {
+	if !strings.Contains(rolePrompt("devops", "/r", "[devops] Release prep: README covers every feature", ""), "This is the release prep") ||
+		strings.Contains(rolePrompt("devops", "/r", "[devops] CI and release pipeline", ""), "This is the release prep") {
+		t.Fatal("the release prep instructions go to the release prep item only")
+	}
+	if roleOf("[devops] Release prep: docs") != "devops" {
+		t.Fatal("the release prep item runs as devops")
+	}
+}
