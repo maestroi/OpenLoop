@@ -511,6 +511,7 @@ func goalMet(repo string, log *logger) bool {
 		gitCommit(repo, "openloop: commit the DONE candidate")
 	}
 	log.log("DONE claimed: running verify.sh and every acceptance check, earlier goals' included, before the goal counts as met (this can take a while)")
+	defer liveWork(repo, "done gate", "DONE claimed: running verify.sh and every acceptance check (no model; this can take a while)")()
 	if out, err := verify(repo); err != nil {
 		log.log("DONE claimed but verify.sh fails (%s); removing DONE", firstLines(tail(out, 300), 2))
 		os.Remove(repo + "/DONE")

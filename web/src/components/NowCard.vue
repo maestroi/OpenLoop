@@ -15,12 +15,14 @@ onBeforeUnmount(() => clearInterval(timer))
     <p v-if="!now" class="idle">{{ state === 'running' ? 'between sessions' : (state || 'stopped') }}</p>
     <template v-else>
       <p class="inc clamp2" :title="now.increment">{{ now.increment }}</p>
+      <template v-if="now.model">
       <p class="dim">{{ now.model }} · {{ now.steps }} steps · {{ now.tools }} tools</p>
       <div v-if="now.ctxCap > 0" class="ctx">
         <div class="bar"><i :style="{ width: Math.min(100, (100 * now.ctx) / now.ctxCap) + '%' }" :class="{ hot: now.ctx > now.ctxCap * 0.8 }"></i></div>
         <small>context {{ kTok(now.ctx) }} / {{ kTok(now.ctxCap) }}</small>
       </div>
       <p v-else class="dim">context {{ kTok(now.ctx) }}</p>
+      </template>
       <p v-if="now.buildsOn" class="builds">builds on the previous attempt's handoff</p>
       <ul class="calls"><li v-for="(c, i) in [...now.calls].reverse()" :key="i" :class="{ latest: i === 0 }"><b>{{ c.split(' ')[0] }}</b> {{ c.slice(c.indexOf(' ') + 1) }}</li></ul>
     </template>

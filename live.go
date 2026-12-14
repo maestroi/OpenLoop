@@ -300,3 +300,27 @@ func applyInbox(repo string, log *logger) (changed, replan bool) {
 	}
 	return changed, replan
 }
+
+// liveWork shows loop work that runs no model (the DONE gate's checks) on the live card, refreshed every minute so
+// readLive does not call it stale; the returned func clears it.
+func liveWork(repo, role, what string) func() {
+	start := time.Now().Unix()
+	write := func() {
+		writeLive(repo, liveState{Role: role, Increment: what, Started: start, Updated: time.Now().Unix()})
+	}
+	write()
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				write()
+			case <-done:
+				return
+			}
+		}
+	}()
+	return func() { close(done); os.Remove(gitSub(repo, "openloop-live.json")) }
+}
