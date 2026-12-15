@@ -144,10 +144,6 @@ func main() {
 	}
 	queueCI(repo, planPath, false, log) // the lead below sees it in the plan
 	maybeTriage(repo, &greens, log)
-	if l, _, _ := nextIncrement(planPath); l != "" && planChangedSinceTighten(repo) {
-		oneShot(repo, log, "tighten", "openloop: tighten plan", fmt.Sprintf("Read PLAN.md and the last 40 lines of NOTES.md (if present; never the whole file, it holds the full history) in %s. Do not split items: each is a milestone a session works on until its check passes. If several unchecked increments only verify the same test or lock the same ratchet entry, keep just one of them (the last) and delete the others; never fold a verify step into a fix increment. An unchecked increment that only adds a test which fails until a later increment's fix must be merged with that fix into one increment (verify.sh must pass after every increment); the exception is a `reproduce` increment for a user's ticket (Tn): it stays, because it proves the report's fault exists before anyone fixes it. Do not touch `- [x]` or `- [!]` lines, do not reorder, do not add new scope. Edit PLAN.md only, then stop.", repo))
-		rememberTighten(repo)
-	}
 	var refSeen time.Time // REFERENCES.md mtime at the last fetch
 	attempts := map[string]int{}
 	reopened := map[string]bool{} // QA found the item unmet although its check passes: a passing check no longer closes it
@@ -793,7 +789,7 @@ func timeoutFor(name string) time.Duration {
 		return 8 * time.Minute
 	case "lead":
 		return 12 * time.Minute // editing PLAN.md, not debugging: a longer one is a spiral
-	case "increment", "tighten":
+	case "increment":
 		return incrementTimeout
 	case "review", "qa":
 		return 10 * time.Minute
@@ -1352,21 +1348,6 @@ func selfExe() string {
 
 // contradictionRe spots a rejection that is really "the project files disagree" (QA asks for a human ruling); the lead resolves those.
 var contradictionRe = regexp.MustCompile(`(?i)human ruling|needs? a human|contradict`)
-
-// tighten runs at every start; deploys restart the loops often (11 tightens in 24h, 6% of model time) on an unchanged plan.
-func tightenPath(repo string) string { return filepath.Join(repo, ".git", "openloop-tighten") }
-
-func planHash(repo string) string {
-	b, _ := os.ReadFile(repo + "/PLAN.md")
-	return fmt.Sprintf("%x", sha256.Sum256(b))
-}
-
-func planChangedSinceTighten(repo string) bool {
-	b, _ := os.ReadFile(tightenPath(repo))
-	return strings.TrimSpace(string(b)) != planHash(repo)
-}
-
-func rememberTighten(repo string) { os.WriteFile(tightenPath(repo), []byte(planHash(repo)), 0644) }
 
 // tryItCurrent: TRY-IT.md, the person's own walkthrough of the goal, exists and was committed after the goal's GOAL.md.
 func tryItCurrent(repo string) bool {

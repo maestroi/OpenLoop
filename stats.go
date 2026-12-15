@@ -18,6 +18,7 @@ type stats struct {
 	steps, tools, toolErrs, compactions int
 	peakCtx, lastCtx, outTok            int
 	stepStart                           int64 // ms
+	stepToolMs                          int64 // tool run time inside the current step: not generation
 	genMs                               int64
 	lastErr                             string   // last error event or abort reason
 	think, retries                      int      // reasoning tokens; consecutive transport retries
@@ -65,6 +66,7 @@ type event struct {
 		State  struct {
 			Status string
 			Input  json.RawMessage
+			Time   struct{ Start, End, Ran, Completed int64 } // opencode 2.4 start/end, later ran/completed
 		} `json:"state"`
 		Tokens struct {
 			Input, Output int
@@ -124,9 +126,11 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 		case "text":
 			st.text += e.Part.Text
 		case "step_start":
-			st.stepStart = e.Timestamp
+			st.stepStart, st.stepToolMs = e.Timestamp, 0
 		case "tool_use":
 			st.tools++
+			tm := e.Part.State.Time
+			st.stepToolMs += max(tm.End-tm.Start, tm.Completed-tm.Ran, 0)
 			st.toolBuckets[metricCommand(metricTool(e.Part.Tool), string(e.Part.State.Input))]++
 			if metricTool(e.Part.Tool) == "command" {
 				var in struct{ Command string }
@@ -203,7 +207,7 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 			}
 			st.retries, st.pendingRetry = 0, ""
 			if st.stepStart > 0 {
-				st.genMs += e.Timestamp - st.stepStart
+				st.genMs += max(e.Timestamp-st.stepStart-st.stepToolMs, 0)
 			}
 		}
 		if st.onEvent != nil && (e.Type == "tool_use" || e.Type == "step_finish") {

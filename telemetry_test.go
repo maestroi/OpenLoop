@@ -65,3 +65,18 @@ func TestFirstPlayTestPassed(t *testing.T) {
 		t.Fatalf("first play-test passed should be the first ux close, got %v", r.FirstUX)
 	}
 }
+
+// tok/s gen must not count the time a step waited on its tools (a slow check made the lead look like 10 tok/s).
+func TestGenTimeExcludesToolRuns(t *testing.T) {
+	events := strings.Join([]string{
+		`{"type":"step_start","timestamp":1000}`,
+		`{"type":"tool_use","part":{"tool":"bash","state":{"status":"completed","time":{"start":2000,"end":8000}}}}`,
+		`{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","time":{"created":8000,"ran":8100,"completed":9100}}}}`,
+		`{"type":"step_finish","timestamp":11000,"part":{"tokens":{"output":100}}}`,
+	}, "\n")
+	log := newLogger(filepath.Join(t.TempDir(), "log"))
+	defer log.close()
+	if st := readEvents(strings.NewReader(events), log, nil); st.genMs != 3000 {
+		t.Fatalf("genMs = %d, want 3000 (10 s step minus 7 s of tools)", st.genMs)
+	}
+}
