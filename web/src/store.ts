@@ -46,13 +46,18 @@ export function useProject(name: string): { state: Ref<Overview | null>; connect
   const error = ref('')
   const updatedAt = ref(Date.now())
   const touch = () => { updatedAt.value = Date.now() }
+  let reload: ReturnType<typeof setTimeout> | undefined
   const load = async () => {
     try { state.value = await getJSON<Overview>(projectPath(name)); error.value = ''; touch() } catch (e: any) { error.value = String(e.message ?? e) }
   }
   connectEvents(name, {
     onopen: () => { connected.value = true; load() },
     onerror: () => { connected.value = false },
-    onevent: (t, data) => { if (state.value) { applyEvent(state.value, t, data); touch() } },
+    onevent: (t, data) => {
+      if (state.value) { applyEvent(state.value, t, data); touch() }
+      // milestones, stats and uptime come only with the snapshot: re-read it when the plan, state or proof moves
+      if (t === 'plan' || t === 'state' || t === 'proof') { clearTimeout(reload); reload = setTimeout(load, 1500) }
+    },
   })
   return { state, connected, error, updatedAt }
 }
