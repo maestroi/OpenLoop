@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { getJSON, post, projectPath } from '../api'
 import { useWhoami } from '../whoami'
 
-const props = defineProps<{ name: string }>()
+const props = defineProps<{ name: string; page?: boolean }>()
 const { isAdmin } = useWhoami()
 
 const ready = ref(false)
@@ -60,20 +60,36 @@ async function sendHint() {
     inboxMsg.value = String(e.message ?? e)
   }
 }
+
+async function sendGoalTicket() {
+  if (!answer.value.trim()) return
+  inboxMsg.value = ''
+  try {
+    const r = await post<{ message?: string }>(projectPath(props.name, '/inbox'), {
+      kind: 'goal',
+      id: '',
+      text: answer.value.trim().slice(0, 4000),
+    })
+    inboxMsg.value = r.message ?? 'queued'
+  } catch (e: any) {
+    inboxMsg.value = String(e.message ?? e)
+  }
+}
 </script>
 
 <template>
-  <section v-if="isAdmin()" class="card operator">
+  <section v-if="isAdmin()" class="card operator" :class="{ page: page }">
     <h2>Claude operator</h2>
-    <p class="dim">Ask Claude (your subscription) why the loop is stuck or what the harness should learn. Read-only; does not drive increments.</p>
+    <p class="dim">Ask Claude (your subscription) to diagnose a stuck loop, refine project setup, or suggest harness improvements. Read-only; does not drive increments.</p>
     <p v-if="!ready" class="dim">Not ready: Claude Code is not signed in for the service user. See Settings.</p>
     <template v-else>
       <p class="dim">{{ today }}/{{ max }} calls today</p>
       <div class="op-actions">
         <button type="button" class="btn ghost" :disabled="busy" @click="ask('stuck')">Why stuck?</button>
+        <button type="button" class="btn ghost" :disabled="busy" @click="ask('setup')">Help set up</button>
         <button type="button" class="btn ghost" :disabled="busy" @click="ask('harness')">Harness ideas</button>
       </div>
-      <textarea v-model="text" rows="3" maxlength="4000" placeholder="Optional follow-up or free-form question" :disabled="busy" />
+      <textarea v-model="text" :rows="page ? 6 : 3" maxlength="4000" placeholder="Optional follow-up or free-form question" :disabled="busy" />
       <button type="button" class="btn" :disabled="busy || !text.trim()" @click="ask('')">Ask</button>
       <span v-if="busy" class="dim"> thinking…</span>
       <p v-if="msg" class="err">{{ msg }}</p>
@@ -81,8 +97,13 @@ async function sendHint() {
       <div v-if="answer" class="op-inbox">
         <input v-model="hintId" class="incid" placeholder="increment id for hint, e.g. P14b.2" />
         <button type="button" class="btn ghost" :disabled="!hintId.trim()" @click="sendHint">Queue as inbox hint</button>
+        <button type="button" class="btn ghost" @click="sendGoalTicket">Queue as goal ticket</button>
         <p v-if="inboxMsg" class="dim">{{ inboxMsg }}</p>
       </div>
     </template>
+  </section>
+  <section v-else class="card operator">
+    <h2>Claude operator</h2>
+    <p class="dim">Admin only.</p>
   </section>
 </template>

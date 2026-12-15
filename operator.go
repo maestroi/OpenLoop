@@ -116,6 +116,8 @@ const stuckStarter = `Why is this OpenLoop project stuck? Diagnose from the cont
 
 const harnessStarter = `From this project's run evidence (NOTES, log, plan stalls, tool failures, QA rejects), suggest concrete improvements to the OpenLoop harness itself (the loop driver / verify / roles / dashboard)—not product code in this repo. Prefer specific, small changes. Do not edit any file. Keep the reply under 80 lines.`
 
+const setupStarter = `Help set up or refine this OpenLoop project. Read GOAL.md, ACCEPTANCE.md, ARCHITECTURE.md, TOOLS.md, REFERENCES.md and PLAN.md (if present). Propose a clearer brief (what to build, stack, what done looks like), missing acceptance checks, references to fetch, and the first walking-skeleton / MVP milestones. If the project is mid-run, say what to change in GOAL/DIRECTION/tickets without rewriting the whole plan. Do not edit any file. Keep the reply under 100 lines; prefer concrete copy the human can paste.`
+
 const operatorSystem = `You are an on-demand operator assistant for OpenLoop, called by a human from the web UI. Read only; never edit, create or delete files; never run shell commands. Never print keys, tokens or environment values. Reply in plain markdown.`
 
 // operatorContext packs a short snapshot the model can use without hunting.
@@ -125,6 +127,11 @@ func operatorContext(repo string) string {
 	fmt.Fprintf(&b, "Project: %s\nState: %s\nProgress: %d done, %d open, %d blocked\n", o.Name, o.State, o.Done, o.Open, o.Blocked)
 	if o.Now != nil {
 		fmt.Fprintf(&b, "Now: role=%s model=%s increment=%s\n", o.Now.Role, o.Now.Model, o.Now.Increment)
+	}
+	if goal, err := os.ReadFile(repo + "/GOAL.md"); err == nil {
+		b.WriteString("\n--- GOAL.md (head) ---\n")
+		b.WriteString(head(string(goal), 3000))
+		b.WriteByte('\n')
 	}
 	if len(o.Next) > 0 {
 		b.WriteString("Next open plan items:\n")
@@ -162,8 +169,10 @@ func buildOperatorPrompt(kind, text string) (string, error) {
 		starter = stuckStarter
 	case "harness":
 		starter = harnessStarter
+	case "setup":
+		starter = setupStarter
 	default:
-		return "", apiErr{400, "kind must be stuck, harness, or empty"}
+		return "", apiErr{400, "kind must be stuck, harness, setup, or empty"}
 	}
 	if len(text) > operatorPromptMax {
 		return "", apiErr{400, "prompt too long"}

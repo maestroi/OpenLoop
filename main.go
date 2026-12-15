@@ -640,6 +640,13 @@ func tail(s string, n int) string {
 	return s
 }
 
+func head(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
 // gitReset discards everything since head, including untracked files (not openloop.log).
 func gitReset(repo, head string) {
 	exec.Command("git", "-C", repo, "reset", "--hard", head).Run()

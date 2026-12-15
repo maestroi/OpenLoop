@@ -218,20 +218,21 @@ h2 .right { float: right; text-transform: none; letter-spacing: 0; color: var(--
 .overview .uses-row a { color: var(--blue); }
 .overview .next-goal { margin-top: 1rem; display: flex; flex-direction: column; gap: .4rem; }
 .overview .next-goal textarea { background: #0f1218; color: var(--fg); border: 1px solid #2b3148; border-radius: 6px; padding: .4rem; font: inherit; }
-.overview .operator { margin: 1rem 0; }
-.overview .operator textarea, .overview .operator .incid {
+.operator-page { padding: 0 1rem 2rem; max-width: 52rem; }
+.operator-page .operator.page { margin-top: .5rem; }
+.operator textarea, .operator .incid {
   display: block; width: 100%; max-width: 40rem; margin-top: .5rem;
   background: #0f1218; color: var(--fg); border: 1px solid #2b3148; border-radius: 6px; padding: .4rem; font: inherit;
 }
-.overview .operator .op-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
-.overview .operator .op-actions .btn { margin-top: 0; }
-.overview .operator .op-answer {
-  margin-top: .8rem; padding: .6rem .8rem; max-height: 24rem; overflow: auto;
+.operator .op-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
+.operator .op-actions .btn { margin-top: 0; }
+.operator .op-answer {
+  margin-top: .8rem; padding: .6rem .8rem; max-height: min(40rem, 60vh); overflow: auto;
   background: #0f1218; border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; font: inherit; font-size: .9rem;
 }
-.overview .operator .op-inbox { margin-top: .6rem; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-.overview .operator .op-inbox .btn { margin-top: 0; }
-.overview .operator .err { color: #e88; margin-top: .4rem; }
+.operator .op-inbox { margin-top: .6rem; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.operator .op-inbox .btn { margin-top: 0; }
+.operator .err { color: #e88; margin-top: .4rem; }
 /* timeline: relative time and a colour per role */
 .timeline .ago { color: var(--dim); font-size: 11px; display: inline-block; min-width: 4.2rem; }
 .timeline li.lead .kind { color: #c79bf2; } .timeline li.curate .kind { color: #7fd0dc; }

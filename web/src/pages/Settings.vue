@@ -68,7 +68,7 @@ async function save() {
           <span v-if="consultMsg" class="dim"> · {{ consultMsg }}</span>
         </p>
         <h2>Claude operator</h2>
-        <p class="dim">On-demand Claude Code from the Overview panel (this user's Claude subscription). Read-only diagnose and harness suggestions; does not replace the loop agent.</p>
+        <p class="dim">On-demand Claude Code from the Operator tab (this user's Claude subscription). Diagnose stalls, refine setup, or suggest harness changes; does not replace the loop agent.</p>
         <p v-if="!s.operator?.token" class="dim">Not signed in: run <code>claude auth login</code> as the service user, or put <code>claude setup-token</code> output in <code>~/.config/openloop/claude.token</code> (mode 600).</p>
         <p v-else class="dim">
           <span class="pill ok">ready</span>

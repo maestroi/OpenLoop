@@ -6,7 +6,7 @@ import { useWhoami } from '../whoami'
 import GlobalBar from './GlobalBar.vue'
 
 defineProps<{ name: string }>()
-const pages = ['overview', 'proof', 'logs', 'plan', 'files', 'settings']
+const pages = ['overview', 'proof', 'logs', 'plan', 'operator', 'files', 'settings']
 const route = useRoute()
 const router = useRouter()
 const { isAdmin } = useWhoami()

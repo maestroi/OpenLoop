@@ -97,8 +97,8 @@ describe('Overview goals', () => {
     expect(w.find('form.next-goal').exists()).toBe(false)
   })
 
-  it('shows the Claude operator panel for admin', async () => {
+  it('keeps Overview free of the Claude operator panel', async () => {
     const w = await mountOverview()
-    expect(w.text()).toContain('Claude operator')
+    expect(w.text()).not.toContain('Claude operator')
   })
 })

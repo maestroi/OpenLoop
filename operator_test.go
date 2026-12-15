@@ -65,6 +65,10 @@ func TestBuildOperatorPrompt(t *testing.T) {
 	if err != nil || !strings.Contains(p, "harness itself") || !strings.Contains(p, "more detail") {
 		t.Fatalf("harness: %v %q", err, p)
 	}
+	p, err = buildOperatorPrompt("setup", "")
+	if err != nil || !strings.Contains(p, "set up or refine") {
+		t.Fatalf("setup: %v %q", err, p)
+	}
 }
 
 func TestOperatorTokenMissing(t *testing.T) {

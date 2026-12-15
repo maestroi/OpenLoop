@@ -39,15 +39,18 @@ describe('OperatorCard', () => {
     await flushPromises()
     expect(w.text()).toContain('Claude operator')
     expect(w.text()).toContain('1/10 calls today')
-    expect(w.findAll('.op-actions .btn').length).toBe(2)
+    expect(w.findAll('.op-actions .btn').map((b) => b.text())).toEqual([
+      'Why stuck?', 'Help set up', 'Harness ideas',
+    ])
   })
 
-  it('hides for viewer', async () => {
+  it('shows admin-only notice for viewer', async () => {
     role = 'viewer'
     resetWhoami()
     const w = mount(OperatorCard, { props: { name: 'alpha' } })
     await flushPromises()
-    expect(w.find('.operator').exists()).toBe(false)
+    expect(w.text()).toContain('Admin only')
+    expect(w.find('.op-actions').exists()).toBe(false)
   })
 
   it('posts stuck starter and can queue inbox hint', async () => {
@@ -58,9 +61,20 @@ describe('OperatorCard', () => {
     expect(posts[0]).toEqual({ url: '/api/projects/alpha/operator', body: { kind: 'stuck', text: '' } })
     expect(w.find('.op-answer').text()).toContain('blocked on P1')
     await w.find('.incid').setValue('P1')
-    await w.find('.op-inbox .btn').trigger('click')
+    await w.findAll('.op-inbox .btn')[0].trigger('click')
     await flushPromises()
     expect(posts[1].url).toBe('/api/projects/alpha/inbox')
     expect(posts[1].body).toEqual({ kind: 'hint', id: 'P1', text: 'blocked on P1' })
+  })
+
+  it('posts setup starter and can queue a goal ticket', async () => {
+    const w = mount(OperatorCard, { props: { name: 'alpha', page: true } })
+    await flushPromises()
+    await w.findAll('.op-actions .btn')[1].trigger('click')
+    await flushPromises()
+    expect(posts[0]).toEqual({ url: '/api/projects/alpha/operator', body: { kind: 'setup', text: '' } })
+    await w.findAll('.op-inbox .btn')[1].trigger('click')
+    await flushPromises()
+    expect(posts[1].body).toEqual({ kind: 'goal', id: '', text: 'blocked on P1' })
   })
 })
