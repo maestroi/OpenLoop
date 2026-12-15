@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,11 +39,18 @@ func TestBenchResetStopsFirst(t *testing.T) {
 	os.WriteFile(filepath.Join(repo, "old-run.txt"), []byte("x"), 0644)
 	f.active[name] = true
 
+	q0 := filepath.Join(c.projDir(), name+".goals", "01-old")
+	os.MkdirAll(q0, 0755)
+	os.WriteFile(filepath.Join(q0, "GOAL.md"), []byte("# Goal\nold goal two\n"), 0644)
+	c.setEnv(name, map[string]string{"OPENLOOP_GOAL_BRANCH": "openloop/old", "OPENLOOP_BENCH_AUTOMERGE": "1"})
 	var calls []string
 	defer func(old func(string, ...string) (string, error)) { benchGH = old }(benchGH)
 	benchGH = func(token string, args ...string) (string, error) {
 		if f.active[name] {
 			t.Fatal("GitHub touched while the loop was still running")
+		}
+		if e, _ := c.readEnv(name); len(calls) == 0 && (len(queuedGoals(c.projDir(), name)) != 0 || e["OPENLOOP_GOAL_BRANCH"] == "openloop/old") {
+			t.Fatal("the web queue could still merge or start the old run during reset")
 		}
 		if token != "tok" {
 			t.Fatalf("token %q", token)
@@ -149,5 +157,26 @@ func TestBenchCompare(t *testing.T) {
 	}
 	if !strings.HasPrefix(lines[1], "aaa") || !strings.Contains(lines[2], "61/100") || !strings.Contains(lines[2], "3h00") {
 		t.Fatalf("%s", out)
+	}
+}
+
+func TestBenchResetFailsOnGitHubError(t *testing.T) {
+	c, _, name, _ := benchFixture(t)
+	defer func(old func(string, ...string) (string, error)) { benchGH = old }(benchGH)
+	benchGH = func(_ string, args ...string) (string, error) {
+		if args[0] == "release" {
+			return "HTTP 403: Resource not accessible by personal access token", fmt.Errorf("exit status 1")
+		}
+		return "", nil
+	}
+	if err := c.benchReset(name); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("reset ignored a GitHub error: %v", err)
+	}
+}
+
+func TestBenchControllerReadsWebRoot(t *testing.T) {
+	t.Setenv("OPENLOOP_PROJECTS_ROOT", "/srv/projects")
+	if c := benchController(); c.Root != "/srv/projects" {
+		t.Fatalf("root = %q", c.Root)
 	}
 }

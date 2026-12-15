@@ -67,7 +67,7 @@ func TestScoreQwenban(t *testing.T) {
 	one := "#####\n#@$.#\n#####"
 	defer func(r func() ([]string, map[int]string), h func() []string) { benchReplaySet, benchHardSet = r, h }(benchReplaySet, benchHardSet)
 	benchReplaySet = func() ([]string, map[int]string) {
-		return []string{one, one, one, one, one}, map[int]string{1: "r", 2: "r", 3: "r", 4: "u", 5: "r"}
+		return []string{one, one, one, one, one}, map[int]string{1: "R", 2: "R", 3: "R", 4: "u", 5: "R"}
 	}
 	benchHardSet = func() []string {
 		return []string{one, "######\n#@$ .#\n######", "#######\n#@$  .#\n#######"}
@@ -84,7 +84,7 @@ if [ "$1" = solve ]; then
   esac
   exit 0
 fi
-[ "$3" -le 4 ] && echo solved || echo "not solved"
+[ -n "$5" ] && [ "$3" -le 4 ] && echo solved || echo "not solved"
 `), 0755)
 	start := time.Now()
 	got := scoreQwenban(bin, time.Second, 200*time.Millisecond)
@@ -93,5 +93,22 @@ fi
 	}
 	if time.Since(start) > 3*time.Second {
 		t.Fatalf("a hanging solve was not cut off: %v", time.Since(start))
+	}
+}
+
+func TestScoreQwenbanAlwaysSolvedScoresNothing(t *testing.T) {
+	one := "#####\n#@$.#\n#####"
+	defer func(r func() ([]string, map[int]string), h func() []string) { benchReplaySet, benchHardSet = r, h }(benchReplaySet, benchHardSet)
+	benchReplaySet = func() ([]string, map[int]string) { return []string{one, one}, map[int]string{1: "R", 2: "R"} }
+	benchHardSet = func() []string { return nil }
+	bin := filepath.Join(t.TempDir(), "qwenban")
+	// ignores the moves and always claims solved; also reports what it can see of the scorer's environment
+	os.WriteFile(bin, []byte("#!/bin/sh\nenv > \"$(dirname \"$0\")/env.txt\"\necho solved\n"), 0755)
+	t.Setenv("OPENLOOP_SECRET_PROBE", "x")
+	if got := scoreQwenban(bin, time.Second, time.Second); got.Replay != 0 {
+		t.Fatalf("a game that always says solved scored %+v", got)
+	}
+	if env, _ := os.ReadFile(filepath.Join(filepath.Dir(bin), "env.txt")); strings.Contains(string(env), "OPENLOOP_SECRET_PROBE") {
+		t.Error("the scored binary saw the scorer's environment")
 	}
 }

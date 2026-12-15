@@ -76,10 +76,8 @@ func (c *controller) benchReset(name string) error {
 	if err != nil {
 		return err
 	}
-	if c.isActive(name) {
-		if _, err := c.stop(name); err != nil {
-			return err
-		}
+	if err := c.benchDisarm(name); err != nil {
+		return err
 	}
 	token, err := c.benchToken(name)
 	if err != nil {
@@ -109,23 +107,34 @@ func (c *controller) benchReset(name string) error {
 		}
 	}
 	// everything the last run left on GitHub
-	list := func(args ...string) []string {
-		out, _ := benchGH(token, args...)
-		return strings.Fields(out)
-	}
-	for _, n := range list("pr", "list", "--repo", gh, "--state", "open", "--json", "number", "--jq", ".[].number") {
-		benchGH(token, "pr", "close", n, "--repo", gh)
-	}
-	for _, t := range list("release", "list", "--repo", gh, "--json", "tagName", "--jq", ".[].tagName") {
-		benchGH(token, "release", "delete", t, "--repo", gh, "--yes", "--cleanup-tag")
-	}
-	for _, t := range list("api", "repos/"+gh+"/tags", "--paginate", "--jq", ".[].name") {
-		benchGH(token, "api", "-X", "DELETE", "repos/"+gh+"/git/refs/tags/"+t)
-	}
-	for _, b := range list("api", "repos/"+gh+"/branches", "--paginate", "--jq", ".[].name") {
-		if b != "main" {
-			benchGH(token, "api", "-X", "DELETE", "repos/"+gh+"/git/refs/heads/"+b)
+	// every step must work: a reset that leaves a release or tag behind makes the next run incomparable
+	var ghErr error
+	do := func(args ...string) string {
+		out, err := benchGH(token, args...)
+		if err != nil && ghErr == nil {
+			ghErr = fmt.Errorf("gh %s: %v: %s", strings.Join(args[:2], " "), err, firstLines(out, 2))
 		}
+		return out
+	}
+	for _, n := range strings.Fields(do("pr", "list", "--repo", gh, "--state", "open", "--json", "number", "--jq", ".[].number")) {
+		do("pr", "close", n, "--repo", gh)
+	}
+	for _, t := range strings.Fields(do("release", "list", "--repo", gh, "--json", "tagName", "--jq", ".[].tagName")) {
+		do("release", "delete", t, "--repo", gh, "--yes", "--cleanup-tag")
+	}
+	for _, t := range strings.Fields(do("api", "repos/"+gh+"/tags", "--paginate", "--jq", ".[].name")) {
+		do("api", "-X", "DELETE", "repos/"+gh+"/git/refs/tags/"+t)
+	}
+	for _, b := range strings.Fields(do("api", "repos/"+gh+"/branches", "--paginate", "--jq", ".[].name")) {
+		if b != "main" {
+			do("api", "-X", "DELETE", "repos/"+gh+"/git/refs/heads/"+b)
+		}
+	}
+	if ghErr != nil {
+		return ghErr
+	}
+	if out, _ := c.Sys("is-active", "openloop@"+name); out == "active" || out == "activating" {
+		return fmt.Errorf("%s started again during the reset (%s); not deleting its folder", name, out)
 	}
 	// a fresh folder: no state of the last run carries over
 	if err := os.RemoveAll(repo); err != nil {
@@ -156,6 +165,18 @@ func (c *controller) benchReset(name string) error {
 	return nil
 }
 
+// benchDisarm stops the bench project so that nothing restarts it: the web queue would otherwise merge the recorded
+// branch's PR and start the queued goal (it runs every minute), so the queue goes and the recorded branch is replaced by
+// "-" (no branch matches it) before the loop is stopped; stop also cancels a pending auto-restart.
+func (c *controller) benchDisarm(name string) error {
+	os.RemoveAll(filepath.Join(c.projDir(), name+".goals"))
+	if err := c.setEnv(name, map[string]string{"OPENLOOP_GOAL_BRANCH": "-"}); err != nil {
+		return err
+	}
+	_, err := c.stop(name)
+	return err
+}
+
 // benchRun does runs full bench runs, one after another, each within budget, and writes a record per run.
 func (c *controller) benchRun(name string, runs int, budget time.Duration) error {
 	for n := 1; n <= runs; n++ {
@@ -181,10 +202,13 @@ func (c *controller) benchRun(name string, runs int, budget time.Duration) error
 				break
 			}
 		}
-		if c.isActive(name) {
-			c.stop(name)
+		branch := ""
+		if env, err := c.readEnv(name); err == nil {
+			branch = env["OPENLOOP_GOAL_BRANCH"]
 		}
+		c.benchDisarm(name) // a timed-out run must not go on merging or starting goals after it is recorded
 		env, _ = c.readEnv(name)
+		env["OPENLOOP_GOAL_BRANCH"] = branch
 		repo := env["REPO"]
 		if outcome == "done" {
 			restore := withProjectSSH(env)
@@ -311,17 +335,8 @@ func benchCompare(dir string) string {
 
 // runBench is `openloop bench reset|run|compare [project] [runs]`, run on the VM where the web service's config lives.
 func runBench(args []string) {
-	cfg := os.Getenv("OPENLOOP_CONFIG")
-	if cfg == "" {
-		home, _ := os.UserHomeDir()
-		cfg = filepath.Join(home, ".config", "openloop")
-	}
-	root := os.Getenv("OPENLOOP_PROJECTS")
-	if root == "" {
-		home, _ := os.UserHomeDir()
-		root = filepath.Join(home, "openloop-projects")
-	}
-	c := &controller{Root: root, CfgDir: cfg, Audit: filepath.Join(cfg, "audit.log"), Slots: parseSlots(os.Getenv("OPENLOOP_SLOTS")), Sys: systemctlUser}
+	c := benchController()
+	cfg := c.CfgDir
 	usage := func() {
 		fmt.Fprintln(os.Stderr, "usage: openloop bench reset <project> | run <project> [runs] | compare")
 		os.Exit(2)
@@ -348,4 +363,20 @@ func runBench(args []string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// benchController is the web service's controller as `openloop bench` sees it: the same config dir and project root
+// (OPENLOOP_PROJECTS_ROOT, as serve reads it) and endpoint slots.
+func benchController() *controller {
+	home, _ := os.UserHomeDir()
+	cfg := os.Getenv("XDG_CONFIG_HOME")
+	if cfg == "" {
+		cfg = filepath.Join(home, ".config")
+	}
+	cfg = filepath.Join(cfg, "openloop")
+	root := os.Getenv("OPENLOOP_PROJECTS_ROOT")
+	if root == "" {
+		root = filepath.Join(home, "openloop-projects")
+	}
+	return &controller{Root: root, CfgDir: cfg, Audit: filepath.Join(cfg, "audit.log"), Slots: parseSlots(os.Getenv("OPENLOOP_SLOTS")), Sys: systemctlUser}
 }

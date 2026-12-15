@@ -150,6 +150,8 @@ func scoreQwenban(bin string, replayTimeout, solveTimeout time.Duration) benchSc
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bin, args...)
+		// the game is model-written code: it gets a bare environment and its own directory, nothing of the scorer's
+		cmd.Env, cmd.Dir = []string{"PATH=/usr/bin:/bin", "HOME=" + filepath.Dir(bin), "TERM=dumb"}, filepath.Dir(bin)
 		cmd.WaitDelay = time.Second // a child the program started must not keep the pipe open past the timeout
 		b, _ := cmd.Output()
 		if ctx.Err() != nil {
@@ -161,10 +163,22 @@ func scoreQwenban(bin string, replayTimeout, solveTimeout time.Duration) benchSc
 	levels, sol := benchReplaySet()
 	s.ReplayOf = len(levels)
 	for i, lvl := range levels {
+		// the game must say solved for the solution AND not solved for the solution without its last move, which the
+		// checker confirms leaves the level unsolved: a game that always says "solved" scores nothing
 		moves := sol[i+1]
 		ok, err := sokobanSolved(lvl, moves)
-		lines := strings.Split(out(replayTimeout, "--headless", "--level", fmt.Sprint(i+1), "--moves", moves), "\n")
-		if ok && err == nil && strings.TrimSpace(lines[len(lines)-1]) == "solved" {
+		if !ok || err != nil || moves == "" {
+			continue
+		}
+		short := moves[:len(moves)-1]
+		if done, _ := sokobanSolved(lvl, short); done {
+			continue
+		}
+		last := func(m string) string {
+			lines := strings.Split(out(replayTimeout, "--headless", "--level", fmt.Sprint(i+1), "--moves", m), "\n")
+			return strings.TrimSpace(lines[len(lines)-1])
+		}
+		if last(moves) == "solved" && last(short) == "not solved" {
 			s.Replay++
 		}
 	}
