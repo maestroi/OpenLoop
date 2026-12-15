@@ -46,3 +46,16 @@ func TestSokobanSolved(t *testing.T) {
 		t.Errorf("two-step push: %v %v", ok, err)
 	}
 }
+
+func TestBenchSolutionsSolve(t *testing.T) {
+	ls, sol := boxobanLevels(benchFile(t, "levels/unfiltered-test-000.txt")), benchSolutions()
+	for i := 0; i < 100; i++ {
+		moves, ok := sol[i+1]
+		if !ok {
+			t.Fatalf("no solution for level %d", i+1)
+		}
+		if solved, err := sokobanSolved(ls[i], moves); err != nil || !solved {
+			t.Fatalf("level %d: %v %v", i+1, solved, err)
+		}
+	}
+}

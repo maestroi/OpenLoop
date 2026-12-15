@@ -88,3 +88,17 @@ func sokobanSolved(level, moves string) (bool, error) {
 	}
 	return len(box) > 0, nil
 }
+
+// benchSolutions reads the reference solutions: level number (1-based, as `--level N`) to LURD moves.
+func benchSolutions() map[int]string {
+	b, _ := benchFS.ReadFile("bench/sokoban/solutions.txt")
+	out := map[int]string{}
+	for _, l := range strings.Split(string(b), "\n") {
+		var n int
+		var moves string
+		if _, err := fmt.Sscan(l, &n, &moves); err == nil {
+			out[n] = moves
+		}
+	}
+	return out
+}
