@@ -1,8 +1,11 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func benchFile(t *testing.T, name string) string {
@@ -57,5 +60,38 @@ func TestBenchSolutionsSolve(t *testing.T) {
 		if solved, err := sokobanSolved(ls[i], moves); err != nil || !solved {
 			t.Fatalf("level %d: %v %v", i+1, solved, err)
 		}
+	}
+}
+
+func TestScoreQwenban(t *testing.T) {
+	one := "#####\n#@$.#\n#####"
+	defer func(r func() ([]string, map[int]string), h func() []string) { benchReplaySet, benchHardSet = r, h }(benchReplaySet, benchHardSet)
+	benchReplaySet = func() ([]string, map[int]string) {
+		return []string{one, one, one, one, one}, map[int]string{1: "r", 2: "r", 3: "r", 4: "u", 5: "r"}
+	}
+	benchHardSet = func() []string {
+		return []string{one, "######\n#@$ .#\n######", "#######\n#@$  .#\n#######"}
+	}
+	bin := filepath.Join(t.TempDir(), "qwenban")
+	// says solved for levels 1-4 (4 is a lie: its moves walk into a wall), not 5; solves the first hard level, answers
+	// the second wrong and hangs on the third
+	os.WriteFile(bin, []byte(`#!/bin/sh
+if [ "$1" = solve ]; then
+  case "$(sed -n 2p "$2")" in
+    "#@\$.#") echo r ;;
+    "#@\$ .#") echo r ;;
+    *) sleep 5 ;;
+  esac
+  exit 0
+fi
+[ "$3" -le 4 ] && echo solved || echo "not solved"
+`), 0755)
+	start := time.Now()
+	got := scoreQwenban(bin, time.Second, 200*time.Millisecond)
+	if got != (benchScore{Replay: 3, ReplayOf: 5, Solve: 1, SolveOf: 3}) {
+		t.Fatalf("score = %+v", got)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatalf("a hanging solve was not cut off: %v", time.Since(start))
 	}
 }

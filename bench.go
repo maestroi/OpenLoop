@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
 // The Sokoban bench (docs/superpowers/specs/2026-12-15-sokoban-bench-design.md): levels, reference solutions and goal
@@ -101,4 +106,82 @@ func benchSolutions() map[int]string {
 		}
 	}
 	return out
+}
+
+// benchScore is what the bench's own checker found: goal 1 levels the game reports solved for the reference solution
+// (and the checker agrees), goal 2 hard levels its solver answered correctly in time.
+type benchScore struct {
+	Replay   int `json:"replay"`
+	ReplayOf int `json:"replayOf"`
+	Solve    int `json:"solve"`
+	SolveOf  int `json:"solveOf"`
+}
+
+// The level sets the scorer uses; variables so tests can use small fixtures.
+var (
+	benchReplaySet = func() ([]string, map[int]string) {
+		b, _ := benchFS.ReadFile("bench/sokoban/levels/unfiltered-test-000.txt")
+		return boxobanLevels(string(b))[:100], benchSolutions()
+	}
+	benchHardSet = func() []string {
+		b, _ := benchFS.ReadFile("bench/sokoban/levels/hard-000.txt")
+		return boxobanLevels(string(b))[:100]
+	}
+)
+
+// buildQwenban builds the bench project's game the way its goal says (`go build -o qwenban .` at the repo root) into a
+// temporary directory, so the repo stays clean.
+func buildQwenban(repo string) (string, error) {
+	dir, err := os.MkdirTemp("", "qwenban-score-*")
+	if err != nil {
+		return "", err
+	}
+	bin := filepath.Join(dir, "qwenban")
+	if out, err := run(repo, nil, 10*time.Minute, "go", "build", "-o", bin, "."); err != nil {
+		return "", fmt.Errorf("go build: %v: %s", err, firstLines(out, 3))
+	}
+	return bin, nil
+}
+
+// scoreQwenban runs the game's headless replay and its solver against the bench's levels. A run that hangs is killed at
+// its timeout and counts as unsolved; an answer counts only when the independent checker agrees.
+func scoreQwenban(bin string, replayTimeout, solveTimeout time.Duration) benchScore {
+	out := func(timeout time.Duration, args ...string) string {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.WaitDelay = time.Second // a child the program started must not keep the pipe open past the timeout
+		b, _ := cmd.Output()
+		if ctx.Err() != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(b))
+	}
+	var s benchScore
+	levels, sol := benchReplaySet()
+	s.ReplayOf = len(levels)
+	for i, lvl := range levels {
+		moves := sol[i+1]
+		ok, err := sokobanSolved(lvl, moves)
+		lines := strings.Split(out(replayTimeout, "--headless", "--level", fmt.Sprint(i+1), "--moves", moves), "\n")
+		if ok && err == nil && strings.TrimSpace(lines[len(lines)-1]) == "solved" {
+			s.Replay++
+		}
+	}
+	hard := benchHardSet()
+	s.SolveOf = len(hard)
+	dir, err := os.MkdirTemp("", "qwenban-hard-*")
+	if err != nil {
+		return s
+	}
+	defer os.RemoveAll(dir)
+	for i, lvl := range hard {
+		f := filepath.Join(dir, fmt.Sprintf("hard-%03d.xsb", i+1))
+		os.WriteFile(f, []byte(lvl+"\n"), 0644)
+		moves, _, _ := strings.Cut(out(solveTimeout, "solve", f), "\n")
+		if ok, err := sokobanSolved(lvl, strings.TrimSpace(moves)); ok && err == nil {
+			s.Solve++
+		}
+	}
+	return s
 }
