@@ -279,3 +279,15 @@ func TestNextGoalAPI(t *testing.T) {
 		t.Fatalf("OPENLOOP_GOAL must be set after archive: %v", env)
 	}
 }
+
+func TestWithProjectSSHSetsAndRestores(t *testing.T) {
+	t.Setenv("GIT_SSH_COMMAND", "ssh -i web")
+	restore := withProjectSSH(map[string]string{"GIT_SSH_COMMAND": "ssh -i /keys/p"})
+	if got := os.Getenv("GIT_SSH_COMMAND"); !strings.HasPrefix(got, "ssh -i /keys/p ") || !strings.Contains(got, "BatchMode=yes") {
+		t.Fatalf("during: %q", got)
+	}
+	restore()
+	if got := os.Getenv("GIT_SSH_COMMAND"); got != "ssh -i web" {
+		t.Fatalf("after: %q", got)
+	}
+}

@@ -141,6 +141,27 @@ func run(dir string, env []string, timeout time.Duration, name string, args ...s
 	return strings.TrimSpace(string(out)), err
 }
 
+// withProjectSSH gives this process the project's deploy key while a goal start pushes and tags (startNextGoal's git
+// runs with os.Environ): without it QwenChip-8's merged SUPER-CHIP goal was never tagged (2026-12-15, "access rights").
+// Call it under goalStart; the returned func restores the old value.
+// ponytail: process-wide env under a lock; other web git calls set their env explicitly, so they are unaffected.
+func withProjectSSH(env map[string]string) func() {
+	old, had := os.LookupEnv("GIT_SSH_COMMAND")
+	if s := env["GIT_SSH_COMMAND"]; s != "" {
+		os.Setenv("GIT_SSH_COMMAND", s)
+	} else {
+		os.Unsetenv("GIT_SSH_COMMAND")
+	}
+	boundSSH()
+	return func() {
+		if had {
+			os.Setenv("GIT_SSH_COMMAND", old)
+		} else {
+			os.Unsetenv("GIT_SSH_COMMAND")
+		}
+	}
+}
+
 func gitEnvOf(env map[string]string) []string {
 	e := []string{"GIT_TERMINAL_PROMPT=0"}
 	if s := env["GIT_SSH_COMMAND"]; s != "" {
@@ -395,6 +416,7 @@ func (c *controller) startGoalDir(name, dir string) (map[string]any, error) {
 	repo := env["REPO"]
 	goalStart.Lock() // a shutdown waits for this: a restart mid-way left qwen8080 archived but never started (2026-12-14)
 	defer goalStart.Unlock()
+	defer withProjectSSH(env)()
 	br, err := startNextGoal(repo, dir)
 	if err != nil {
 		return nil, apiErr{409, err.Error()}
