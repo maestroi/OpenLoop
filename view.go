@@ -181,7 +181,7 @@ var greenMilestoneRe = regexp.MustCompile(`^\[([0-9T:-]{19})\] (?:green: \[?(M\d
 // log, timed from the log's first start banner), and appends a DONE milestone once the goal was met. A milestone the
 // loop closed is done unless one of its checks failed in a run after its last close: CHECKS.md only runs every few
 // greens, so its latest run can predate the close by hours.
-func addMilestoneTimes(ms []milestone, log string, checks []check, latest map[string]checkRun) []milestone {
+func addMilestoneTimes(ms []milestone, log string, checks []check, latest map[string]checkRun, ticked map[string]bool) []milestone {
 	lastClose := map[string]time.Time{}
 	for _, l := range strings.Split(log, "\n") {
 		if m := greenMilestoneRe.FindStringSubmatch(l); m != nil && m[2] != "" {
@@ -193,6 +193,9 @@ func addMilestoneTimes(ms []milestone, log string, checks []check, latest map[st
 	active := false
 	for i := range ms {
 		if t, ok := lastClose[ms[i].ID]; ok && ms[i].State != "done" && !failedSince(ms[i].ID, t, checks, latest) {
+			ms[i].State = "done"
+		}
+		if ticked[ms[i].ID] { // the lead ticked it in PLAN.md, its check already passing (qwenban bench: M4, M5 showed open)
 			ms[i].State = "done"
 		}
 		if ms[i].State != "done" && (ms[i].State == "active" || !active) {
@@ -715,8 +718,15 @@ func goalMilestones(repo, acceptance string, checks []check, latest map[string]c
 	if cut {
 		tagged = nil
 	}
-	return addMilestoneTimes(parseMilestones(acceptance, tagged, latest), log, checks, latest)
+	ticked := map[string]bool{}
+	plan, _ := os.ReadFile(filepath.Join(repo, "PLAN.md"))
+	for _, m := range tickedMilestoneRe.FindAllStringSubmatch(string(plan), -1) {
+		ticked[m[1]] = true
+	}
+	return addMilestoneTimes(parseMilestones(acceptance, tagged, latest), log, checks, latest, ticked)
 }
+
+var tickedMilestoneRe = regexp.MustCompile(`(?m)^- \[x\] \[?(M\d+)\b`)
 
 var startedLineRe = regexp.MustCompile(`(?m)^.*OPENLOOP  started (\d{4}-\d\d-\d\d \d\d:\d\d)`)
 

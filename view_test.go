@@ -188,7 +188,7 @@ func TestMilestoneTimes(t *testing.T) {
 		"[2026-12-11T12:33:00] green: M1 again after a reopen\n" +
 		"[2026-12-11T13:03:00] green: M6 Br8kout plays\n" +
 		"[2026-12-11T14:00:00] goal met (DONE + verify.sh green); stopping\n"
-	ms := addMilestoneTimes([]milestone{{ID: "M1", State: "done"}, {ID: "M6", State: "done"}, {ID: "M7", State: "todo"}}, log, nil, nil)
+	ms := addMilestoneTimes([]milestone{{ID: "M1", State: "done"}, {ID: "M6", State: "done"}, {ID: "M7", State: "todo"}}, log, nil, nil, nil)
 	got := []string{}
 	for _, m := range ms {
 		got = append(got, m.ID+"="+m.At)
@@ -212,13 +212,21 @@ func TestMilestoneClosedInLog(t *testing.T) {
 	checks := []check{{"verify", "./verify.sh", "M1"}, {"m3", "./check.sh m3", "M3"}}
 	latest := map[string]checkRun{"verify": {Pass: false, Time: at("2026-12-11T10:50:00")}, "m3": {Pass: false, Time: at("2026-12-11T13:00:00")}}
 	ms := parseMilestones("M1: build\nM2: list\nM3: br8kout\nM4: danm8ku\nM5: roms\n", checks, latest)
-	ms = addMilestoneTimes(ms, log, checks, latest)
+	ms = addMilestoneTimes(ms, log, checks, latest, nil)
 	got := []string{}
 	for _, m := range ms {
 		got = append(got, m.ID+"="+m.State+"@"+m.At)
 	}
 	if want := "M1=done@2h06m M2=done@2h11m M3=active@2h17m M4=todo@ M5=todo@"; strings.Join(got, " ") != want {
 		t.Fatalf("got %q, want %q", strings.Join(got, " "), want)
+	}
+	// the lead ticked M4 in PLAN.md (its check already passed): no green line, still done
+	if m := tickedMilestoneRe.FindStringSubmatch("- [ ] M3 x\n- [x] M4 The first ten (check: sh checks/m4.sh)\n"); m == nil || m[1] != "M4" {
+		t.Fatalf("ticked: %v", m)
+	}
+	ms = addMilestoneTimes(parseMilestones("M1: build\nM2: list\nM3: br8kout\nM4: danm8ku\nM5: roms\n", checks, latest), log, checks, latest, map[string]bool{"M4": true})
+	if ms[3].State != "done" || ms[4].State != "todo" {
+		t.Fatalf("ticked M4: %+v", ms)
 	}
 }
 
