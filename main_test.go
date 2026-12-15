@@ -919,3 +919,31 @@ func TestGateSkipsChecksPassedOnTheSameSource(t *testing.T) {
 		t.Fatal("a dirty tree used the cache")
 	}
 }
+
+// The try-it item's check must agree with the DONE gate: a guide written for the previous goal does not pass.
+func TestTryItCheckNeedsGuideAfterGoal(t *testing.T) {
+	dir, _ := gitRepo(t)
+	run := func(args ...string) {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", args, out)
+		}
+	}
+	if got := milestoneCheck("- [ ] regression [try-it]: write it. (check: `" + tryItCheck + "`)"); got != tryItCheck {
+		t.Fatalf("the plan line parses to %q", got)
+	}
+	pass := func() bool { c := exec.Command("sh", "-c", tryItCheck); c.Dir = dir; return c.Run() == nil }
+	os.WriteFile(filepath.Join(dir, "TRY-IT.md"), []byte("old\n"), 0644)
+	run("add", "TRY-IT.md")
+	run("commit", "-qm", "guide")
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("new goal\n"), 0644)
+	run("add", "GOAL.md")
+	run("commit", "-qm", "goal")
+	if pass() || tryItCurrent(dir) {
+		t.Fatal("a guide older than GOAL.md passed")
+	}
+	os.WriteFile(filepath.Join(dir, "TRY-IT.md"), []byte("new\n"), 0644)
+	run("commit", "-qam", "guide again")
+	if !pass() || !tryItCurrent(dir) {
+		t.Fatal("a guide newer than GOAL.md failed")
+	}
+}

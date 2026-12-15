@@ -614,6 +614,9 @@ const triageEvery = 8 // greens between ground-truth triage runs
 // leadIdle: the lead's last run changed only DIRECTION.md (or nothing); leadSkipped: a milestone close already skipped it since.
 var leadIdle, leadSkipped bool
 
+// leadPlanEmpty: this lead run also checks the goal (no unchecked items left), so it gets refine's longer timeout.
+var leadPlanEmpty bool
+
 // planEmptyNote: with no unchecked items left the lead also does what the refine session used to.
 const planEmptyNote = "\n\nNo unchecked items remain in PLAN.md. Reconsider each blocked `- [!]` item using NOTES.md: if it is still needed, add a different approach as a new `- [ ]` item (leave the `- [!]` line). Every unmet GOAL.md success criterion or ACCEPTANCE.md milestone becomes one `- [ ]` item. Only if every check you ran passes and every GOAL.md criterion is met, create a file named DONE with the evidence (each command and its key real output)."
 
@@ -639,7 +642,9 @@ func maybeTriage(repo string, greens *int, log *logger) {
 		prompt += ticketRules
 	}
 	allowed := []string{"PLAN.md", "HINTS.md", "CHECKS.md", "REFERENCES.md", "DIRECTION.md", "ACCEPTANCE.md", "TICKETS.md"}
+	leadPlanEmpty = false
 	if l, _, _ := nextIncrement(repo + "/PLAN.md"); l == "" {
+		leadPlanEmpty = true
 		prompt += planEmptyNote
 		allowed = append(allowed, "DONE")
 	}

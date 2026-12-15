@@ -548,7 +548,7 @@ func goalMet(repo string, log *logger) bool {
 	if !tryItCurrent(repo) {
 		log.log("DONE claimed but TRY-IT.md is missing or older than GOAL.md; removing DONE")
 		os.Remove(repo + "/DONE")
-		queueRegression(repo+"/PLAN.md", "try-it", "- [ ] regression [try-it]: write TRY-IT.md, the guide a person follows to check this goal themselves: what to install or build, then numbered steps, each with the exact command or keys to type and what they should see (quote the real output or name the screenshot from .git/openloop-evidence it should match), ending with how to quit. Take every step from what the play tests and checks actually ran (their evidence), never from memory, and cover each outcome in GOAL.md's \"Success looks like\". Run each command yourself before writing it down. (check: `test -s TRY-IT.md`)")
+		queueRegression(repo+"/PLAN.md", "try-it", "- [ ] regression [try-it]: write TRY-IT.md, the guide a person follows to check this goal themselves: what to install or build, then numbered steps, each with the exact command or keys to type and what they should see (quote the real output or name the screenshot from .git/openloop-evidence it should match), ending with how to quit. Take every step from what the play tests and checks actually ran (their evidence), never from memory, and cover each outcome in GOAL.md's \"Success looks like\". Run each command yourself before writing it down. (check: `"+tryItCheck+"`)")
 		gitCommit(repo, "openloop: goal not met (TRY-IT.md)")
 		return false
 	}
@@ -788,6 +788,9 @@ func timeoutFor(name string) time.Duration {
 	case "split":
 		return 8 * time.Minute
 	case "lead":
+		if leadPlanEmpty {
+			return sessionTimeout // it runs every acceptance check, as refine did (qwenchip-8 2026-12-15: killed at 12 min)
+		}
 		return 12 * time.Minute // editing PLAN.md, not debugging: a longer one is a spiral
 	case "increment":
 		return incrementTimeout
@@ -1348,6 +1351,10 @@ func selfExe() string {
 
 // contradictionRe spots a rejection that is really "the project files disagree" (QA asks for a human ruling); the lead resolves those.
 var contradictionRe = regexp.MustCompile(`(?i)human ruling|needs? a human|contradict`)
+
+// tryItCheck is tryItCurrent as a shell check: `test -s TRY-IT.md` passed on the previous goal's guide, so the item
+// closed with no session and the DONE gate rejected the claim again (qwenchip-8 2026-12-15).
+const tryItCheck = `sh -c 'g=$(git log -1 --format=%H -- GOAL.md); t=$(git log -1 --format=%H -- TRY-IT.md); test -n "$t" && { test -z "$g" || git merge-base --is-ancestor "$g" "$t"; }'`
 
 // tryItCurrent: TRY-IT.md, the person's own walkthrough of the goal, exists and was committed after the goal's GOAL.md.
 func tryItCurrent(repo string) bool {
