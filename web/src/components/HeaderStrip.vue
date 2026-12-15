@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { milestoneShare } from '../format'
+import { isMVP, milestoneName, milestoneShare } from '../format'
 import { computed } from 'vue'
 import type { Overview } from '../types'
 
@@ -25,7 +25,7 @@ const ms = computed(() => milestoneShare(props.o.milestones))
       <span class="counts"><template v-if="ms">{{ ms.done }}/{{ ms.total }} milestones · </template>{{ o.done }} done · {{ o.open }} open · {{ o.blocked }} blocked</span>
     </div>
     <div v-if="o.milestones && o.milestones.length" class="chips">
-      <router-link v-for="m in o.milestones" :key="m.id" class="chip" :class="m.state" :to="`/p/${encodeURIComponent(o.name)}/proof${m.id === 'DONE' ? '' : '?m=' + m.id}`" :title="(m.at ? `${m.title} (closed ${m.at} into the run)` : m.title) + ' — click for its proof'">{{ m.id }}<small v-if="m.at" class="at">{{ m.at }}</small></router-link>
+      <router-link v-for="m in o.milestones" :key="m.id" class="chip" :class="m.state" :to="`/p/${encodeURIComponent(o.name)}/proof${m.id === 'DONE' ? '' : '?m=' + m.id}`" :title="(m.at ? `${m.title} (closed ${m.at} into the run)` : m.title) + ' — click for its proof'">{{ m.id }}<span v-if="m.id !== 'DONE'" class="name">{{ milestoneName(m.title) }}</span><b v-if="isMVP(m.title)" class="mvp" title="from here a person can really use it">playable</b><small v-if="m.at" class="at">{{ m.at }}</small></router-link>
     </div>
     <div class="stats">
       <div><b>{{ o.uptime || '–' }}</b><small>uptime</small></div>

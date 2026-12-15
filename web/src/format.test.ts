@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { milestoneShare, roleLabel, since } from './format'
+import { isMVP, milestoneName, milestoneShare, roleLabel, since } from './format'
 
 test('bar share counts closed milestones, not the DONE chip; null without milestones', () => {
   expect(milestoneShare([{ id: 'M1', state: 'done' }, { id: 'M2', state: 'active' }, { id: 'DONE', state: 'done' }])).toEqual({ done: 1, total: 2 })
@@ -15,4 +15,13 @@ test('since formats live update ages', () => {
 test('roles show a readable name and keep unknown ids', () => {
   expect(roleLabel('increment')).toBe('builder')
   expect(roleLabel('bootstrap ACCEPTANCE')).toBe('bootstrap ACCEPTANCE')
+})
+
+test('milestone chip names are short and plain', () => {
+  expect(milestoneName('old behaviour intact — `./verify.sh` ends `verify: OK`')).toBe('old behaviour intact')
+  expect(milestoneName('v0.1.0 game on this branch, unchanged: `go build`')).toBe('v0.1.0 game on this branch')
+  expect(milestoneName('`qwenban solve` on the Wiki example: `printf`')).toBe('qwenban solve on the Wiki…')
+  expect(milestoneName('Sound: `--wav out.wav` writes')).toBe('Sound')
+  expect(isMVP('Playing a level — the MVP: the board')).toBe(true)
+  expect(isMVP('Level list screen')).toBe(false)
 })

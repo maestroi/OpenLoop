@@ -59,3 +59,16 @@ const roles: Record<string, [string, string]> = {
 }
 export const roleLabel = (r: string) => roles[r]?.[0] ?? r
 export const roleHelp = (r: string) => roles[r]?.[1] ?? ''
+
+// Short plain name for a milestone chip: the part before " — " when the title has one, else the first words up to
+// the first ":", ",", ";", "(" or "[", at most 5 words. Backticks are dropped, their text kept.
+export function milestoneName(title: string): string {
+  const t = title.replace(/`/g, '').trim()
+  const dash = t.split(/\s+[—–]\s+/)[0]
+  const head = dash !== t ? dash : t.split(/[:,;([]/)[0]
+  const words = head.trim().split(/\s+/)
+  return words.slice(0, 5).join(' ') + (words.length > 5 ? '…' : '')
+}
+
+// The milestone where a person can first really use the product (its title says MVP).
+export const isMVP = (title: string) => /\bMVP\b/.test(title)

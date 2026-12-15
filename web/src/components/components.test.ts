@@ -16,7 +16,7 @@ describe('HeaderStrip', () => {
     expect(mount(HeaderStrip, { props: { o } }).find('.chips').exists()).toBe(false)
     o.milestones = [{ id: 'M1', title: 'a', state: 'done' }, { id: 'M2', title: 'b', state: 'active' }, { id: 'M3', title: 'c', state: 'todo' }]
     const chips = mount(HeaderStrip, { props: { o } }).findAll('.chip')
-    expect(chips.map((c) => c.text())).toEqual(['M1', 'M2', 'M3'])
+    expect(chips.map((c) => c.text())).toEqual(['M1a', 'M2b', 'M3c'])
     expect(chips.map((c) => c.classes()[1])).toEqual(['done', 'active', 'todo'])
     o.milestones = [{ id: 'M1', title: 'a', state: 'done', at: '27m' }, { id: 'DONE', title: 'goal met', state: 'done', at: '3h27m' }]
     const timed = mount(HeaderStrip, { props: { o } }).findAll('.chip')
