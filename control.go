@@ -261,8 +261,11 @@ func (c *controller) connect(name string) (map[string]any, error) {
 		run(repo, nil, time.Minute, "git", "init", "-q", "-b", "main")
 	} else {
 		refs, err := run("", genv, 45*time.Second, "git", "ls-remote", remote)
+		if err != nil { // one retry: a bench run (2026-12-15 14:55) died on a single silent failure that worked a minute later
+			refs, err = run("", genv, 45*time.Second, "git", "ls-remote", remote)
+		}
 		if err != nil {
-			return nil, apiErr{424, "cannot reach the repo: is the deploy key added with write access, and does the repo exist? " + firstLines(refs, 2)}
+			return nil, apiErr{424, fmt.Sprintf("cannot reach the repo: is the deploy key added with write access, and does the repo exist? (%v) %s", err, firstLines(refs, 2))}
 		}
 		if strings.TrimSpace(refs) == "" { // brand-new empty repo
 			os.MkdirAll(repo, 0755)
