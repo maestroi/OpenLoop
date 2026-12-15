@@ -611,6 +611,12 @@ func readVerdict(path string) string {
 
 const triageEvery = 8 // greens between ground-truth triage runs
 
+// leadIdle: the lead's last run changed only DIRECTION.md (or nothing); leadSkipped: a milestone close already skipped it since.
+var leadIdle, leadSkipped bool
+
+// planEmptyNote: with no unchecked items left the lead also does what the refine session used to.
+const planEmptyNote = "\n\nNo unchecked items remain in PLAN.md. Reconsider each blocked `- [!]` item using NOTES.md: if it is still needed, add a different approach as a new `- [ ]` item (leave the `- [!]` line). Every unmet GOAL.md success criterion or ACCEPTANCE.md milestone becomes one `- [ ]` item. Only if every check you ran passes and every GOAL.md criterion is met, create a file named DONE with the evidence (each command and its key real output)."
+
 // maybeTriage turns failing ground-truth checks (test ROMs, reference-image compares, the evidence script) into narrow PLAN.md
 // increments, so wrong output drives the plan instead of unit-test greens alone. It only edits PLAN.md/HINTS.md; the model still does the debugging.
 // ticketRules: how the lead files user tickets (TICKETS.md) into the plan.
@@ -632,6 +638,11 @@ func maybeTriage(repo string, greens *int, log *logger) {
 	if openTickets(repo) > 0 {
 		prompt += ticketRules
 	}
+	allowed := []string{"PLAN.md", "HINTS.md", "CHECKS.md", "REFERENCES.md", "DIRECTION.md", "ACCEPTANCE.md", "TICKETS.md"}
+	if l, _, _ := nextIncrement(repo + "/PLAN.md"); l == "" {
+		prompt += planEmptyNote
+		allowed = append(allowed, "DONE")
+	}
 	prompt += replanNote()
 	prompt += toolDigest(repo)
 	prompt += slowChecksDigest(repo)
@@ -644,11 +655,14 @@ func maybeTriage(repo string, greens *int, log *logger) {
 		log.log("lead session failed")
 		return
 	}
-	if !onlyTouches(changedFiles(repo, h), "PLAN.md", "HINTS.md", "CHECKS.md", "REFERENCES.md", "DIRECTION.md", "ACCEPTANCE.md", "TICKETS.md") {
+	leadSkipped = false
+	changed := changedFiles(repo, h)
+	if !onlyTouches(changed, allowed...) {
 		gitReset(repo, h)
-		log.log("lead changed files other than its allowed set (PLAN, HINTS, DIRECTION, CHECKS, REFERENCES, ACCEPTANCE, TICKETS .md); discarded")
+		log.log("lead changed files other than its allowed set (%s); discarded", strings.Join(allowed, ", "))
 		return
 	}
+	leadIdle = onlyTouches(changed, "DIRECTION.md")
 	if n := dedupePlan(repo + "/PLAN.md"); n > 0 {
 		log.log("lead: dropped %d near-duplicate plan items", n)
 	}

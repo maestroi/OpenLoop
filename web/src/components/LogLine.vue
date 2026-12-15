@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { lineClass } from '../format'
+import { lineClass, roleHelp, roleLabel } from '../format'
 
 // One log line, coloured like the old dashboard: the whole line by outcome, the role name by role, timestamp and model dimmed.
 // Text only (interpolation); nothing here becomes HTML.
@@ -15,5 +15,5 @@ const parts = computed(() => {
 </script>
 
 <template>
-  <div class="ln" :class="lineClass(text)"><span v-if="parts.ts" class="ts">{{ parts.ts }}</span><template v-if="parts.role">{{ ' ' }}<b :class="'ro-' + (parts.role.startsWith('bootstrap') ? 'bootstrap' : parts.role)">{{ parts.role }}</b><span class="mdl">{{ parts.model }}</span></template>{{ parts.rest }}</div>
+  <div class="ln" :class="lineClass(text)"><span v-if="parts.ts" class="ts">{{ parts.ts }}</span><template v-if="parts.role">{{ ' ' }}<b :class="'ro-' + (parts.role.startsWith('bootstrap') ? 'bootstrap' : parts.role)" :title="roleHelp(parts.role)">{{ roleLabel(parts.role) }}</b><span class="mdl">{{ parts.model }}</span></template>{{ parts.rest }}</div>
 </template>

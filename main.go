@@ -18,11 +18,11 @@ import (
 )
 
 const (
-	maxStalled       = 3                // idle refine/bug-hunt rounds in a row: goal presumably met or nothing more to do
+	maxStalled       = 3                // idle lead/bug-hunt rounds in a row: goal presumably met or nothing more to do
 	maxBlockStreak   = 5                // increments blocked in a row with no green one: stuck, stop instead of churning
 	maxBad           = 12               // consecutive dead sessions (opencode/model down): give up after backoffs
 	quickFail        = 2 * time.Minute  // a session dying faster than this is infrastructure, not the increment
-	sessionTimeout   = 60 * time.Minute // bootstrap, refine, bug-hunt
+	sessionTimeout   = 60 * time.Minute // bootstrap, bug-hunt
 	incrementTimeout = 60 * time.Minute // a session works a milestone until met or out of room; the 90k context cap usually ends it first
 	maxRetries       = 3                // consecutive provider retries before declaring the model unreachable
 	maxCompactions   = 3                // a session this far into context thrash is not converging; abort it and split
@@ -199,15 +199,9 @@ func main() {
 			os.Exit(1)
 		}
 		if line == "" {
-			log.log("plan exhausted, refining")
-			if !oneShot(repo, log, "refine", "openloop: refine plan", fmt.Sprintf("Read PLAN.md, GOAL.md, NOTES.md and HINTS.md (if present) in %s. No unchecked increments remain. You are PLANNING, not debugging: do not read emulator/source code beyond one grep per question, and never repeat a command (if a search returned nothing, move on). Budget: at most 15 tool calls before your first edit to PLAN.md. 1) Reconsider each blocked `- [!]` item using NOTES.md: if still needed, add a different approach or smaller steps as new `- [ ]` lines (leave the `- [!]` line). 2) Check GOAL.md's success criteria and the milestones in ACCEPTANCE.md (if present) by running their cheap check commands once (verify.sh, evidence script, a named test). Do not investigate why a milestone fails: each unmet milestone becomes one `- [ ]` item ("+milestoneRule+"), and the increment session does the debugging. 3) If every criterion is verified met, create a file named DONE containing the evidence. Then stop.", repo)) {
-				if !pause(&bad, log) {
-					os.Exit(1)
-				}
-				continue
-			}
-			bad = 0
-			greens = triageEvery // a DONE claim is only trusted if the ground-truth checks still pass
+			log.log("plan exhausted: the lead checks the goal and re-plans")
+			// ponytail: this was a refine session followed by the lead every time, both running the same checks (qwen8080: 65 pairs)
+			greens = triageEvery
 			maybeTriage(repo, &greens, log)
 			if l, _, _ := nextIncrement(planPath); l != "" {
 				os.Remove(repo + "/DONE")
@@ -220,7 +214,7 @@ func main() {
 			if l, _, _ := nextIncrement(planPath); l != "" {
 				continue
 			}
-			before := gitHead(repo) // refine added nothing: bug-hunt, and count it idle if it commits nothing
+			before := gitHead(repo) // the lead added nothing: bug-hunt, and count it idle if it commits nothing
 			if !oneShot(repo, log, "bug-hunt", "openloop: bug-hunt", fmt.Sprintf("Read GOAL.md and NOTES.md in %s. Run ./verify.sh and any checks GOAL.md names. Fix failures and commit. If everything passes and the goal is met, create a file named DONE containing the evidence. Then stop.", repo)) {
 				if !pause(&bad, log) {
 					os.Exit(1)
@@ -234,7 +228,7 @@ func main() {
 			if gitHead(repo) != before {
 				idle = 0
 			} else if idle++; idle >= maxStalled {
-				log.log("stalled: %d rounds with nothing to refine or fix; stopping", idle)
+				log.log("stalled: %d rounds with nothing to plan or fix; stopping", idle)
 				return
 			}
 			continue
@@ -297,7 +291,13 @@ func main() {
 			log.log("green: %s", line)
 			lastFail, idle, blockStreak = "", 0, 0
 			if planMilestoneRe.MatchString(line) {
-				greens = triageEvery      // the lead judges the checks once per closed milestone (not after every small fix)
+				if leadIdle && !leadSkipped {
+					// qwen8080: 105 of 145 lead runs only reworded DIRECTION.md; skip every other close while that holds
+					leadSkipped = true
+					log.log("lead skipped at this close: its last run changed only DIRECTION.md")
+				} else {
+					greens = triageEvery // the lead judges the checks once per closed milestone (not after every small fix)
+				}
 				checkGreens = triageEvery // and CHECKS.md runs, so the Proof page shows the close, not a run from hours ago
 			} else {
 				greens++
@@ -325,7 +325,9 @@ func main() {
 		}
 		if baseOK && !reopened[line] {
 			log.log("check already passes, no session: %s", firstLines(line, 1))
+			g := greens
 			finish()
+			greens = g // nothing was built: no lead run for this close (qwen8080 2026-12-15: two leads 6 minutes apart)
 			continue
 		}
 		reason, tooBig, findings := "", false, ""
@@ -588,7 +590,7 @@ func oneShot(repo string, log *logger, name, commitMsg, prompt string) bool {
 		log.log("%s session failed", name)
 		return false
 	}
-	if name == "split" || name == "refine" { // new items restating one already queued would just fail the same way
+	if name == "split" { // new items restating one already queued would just fail the same way
 		if n := dedupePlan(repo + "/PLAN.md"); n > 0 {
 			log.log("%s: dropped %d near-duplicate plan items", name, n)
 		}

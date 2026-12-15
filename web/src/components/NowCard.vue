@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import type { NowView } from '../types'
-import { elapsed, kTok } from '../format'
+import { elapsed, kTok, roleHelp, roleLabel } from '../format'
 
 defineProps<{ now: NowView | null; state?: string }>()
 const tick = ref(Date.now())
@@ -11,7 +11,7 @@ onBeforeUnmount(() => clearInterval(timer))
 
 <template>
   <section class="card now">
-    <h2>Now <span v-if="now" class="right"><span class="live">●</span> {{ now.role }} · {{ elapsed(now.started, tick) }}</span></h2>
+    <h2>Now <span v-if="now" class="right"><span class="live">●</span> <span :title="roleHelp(now.role)">{{ roleLabel(now.role) }}</span> · {{ elapsed(now.started, tick) }}</span></h2>
     <p v-if="!now" class="idle">{{ state === 'running' ? 'between sessions' : (state || 'stopped') }}</p>
     <template v-else>
       <p class="inc clamp2" :title="now.increment">{{ now.increment }}</p>

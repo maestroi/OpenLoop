@@ -40,3 +40,22 @@ export function milestoneShare(ms: { id: string; state: string }[] | null | unde
   const real = (ms ?? []).filter((m) => m.id !== 'DONE')
   return real.length ? { done: real.filter((m) => m.state === 'done').length, total: real.length } : null
 }
+
+// Role names as a newcomer reads them, with a one-line tooltip. The loop's own ids stay in the log file and settings.
+const roles: Record<string, [string, string]> = {
+  increment: ['builder', 'works on the next plan item until its check passes'],
+  qa: ['tester', 'checks a closed milestone by running the program like a user'],
+  ux: ['player', 'plays the program the way a person would and files what is wrong'],
+  review: ['code reviewer', 'reads the change before it is kept'],
+  lead: ['lead', 'runs the checks, decides what comes next and rules on contradictions'],
+  triage: ['lead', 'runs the checks, decides what comes next and rules on contradictions'],
+  refine: ['lead (old refine)', 'older runs: re-planned when the plan was empty; the lead does this now'],
+  split: ['splitter', 'breaks a failed item into smaller ones'],
+  tighten: ['plan tidier', 'merges duplicate plan items'],
+  curate: ['note-keeper', 'turns NOTES.md into LESSONS.md, the short playbook every session reads'],
+  handoff: ['handover', 'a session out of room writes what the next one needs'],
+  analyze: ['rethink', 'a stuck item gets a fresh look and a new approach'],
+  'bug-hunt': ['bug hunter', 'runs every check when nothing is left to plan and fixes what fails'],
+}
+export const roleLabel = (r: string) => roles[r]?.[0] ?? r
+export const roleHelp = (r: string) => roles[r]?.[1] ?? ''
