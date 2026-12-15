@@ -722,9 +722,11 @@ func goalMilestones(repo, acceptance string, checks []check, latest map[string]c
 		tagged = nil
 	}
 	ticked := map[string]bool{}
-	plan, _ := os.ReadFile(filepath.Join(repo, "PLAN.md"))
-	for _, m := range tickedMilestoneRe.FindAllStringSubmatch(string(plan), -1) {
-		ticked[m[1]] = true
+	for _, f := range []string{"PLAN-archive.md", "PLAN.md"} { // the archive holds this goal's items only: goals/ keeps earlier ones
+		plan, _ := os.ReadFile(filepath.Join(repo, f))
+		for _, m := range tickedMilestoneRe.FindAllStringSubmatch(string(plan), -1) {
+			ticked[m[1]] = true
+		}
 	}
 	return addMilestoneTimes(parseMilestones(acceptance, tagged, latest), log, checks, latest, ticked)
 }
