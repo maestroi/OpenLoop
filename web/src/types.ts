@@ -11,6 +11,7 @@ export interface ProofRow {
   check: string; milestone?: string; pass: boolean; ran: boolean; metric?: number; trend?: number[]
   when?: number; ours?: string; ref?: string; report?: string; unlabelled?: boolean; lastPass?: string; earlier?: boolean; retired?: string
   group?: string // folder of a [ux] session's numbered screenshots
+  cmd?: string; tail?: string; last?: number // the check's command, its latest output's end, when it last ran
 }
 export interface GoalView { nn: string; slug: string; finished: string; pr: string }
 export interface Overview {

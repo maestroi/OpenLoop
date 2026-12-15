@@ -297,6 +297,11 @@ button.text-btn:hover { color: var(--fg); text-decoration: underline; }
 .proofrow.open td { background: #1a2030; }
 .proofrow .name { font-weight: 500; overflow-wrap: anywhere; }
 .proofrow .retired { margin: .2rem 0 0; font-size: 12px; }
+.proofrow .cmd { display: block; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--dim); }
+.check-out { margin: 0; white-space: pre-wrap; font: 12px ui-monospace, monospace; max-height: 20rem; overflow: auto; }
+.proof-group-title .mname { font-weight: 400; }
+.nowline { margin: .5rem 0 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nowline .live { color: #7fe08f; }
 .proofrow .col-meta { font-size: 12px; }
 .proofrow .col-meta .metric { display: inline-block; margin-right: .4rem; }
 .proofrow .meta-when { display: inline; }

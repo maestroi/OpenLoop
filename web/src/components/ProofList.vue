@@ -3,8 +3,9 @@ import { computed, ref } from 'vue'
 import type { ProofRow as Row } from '../types'
 import { matchesStatusFilter, milestoneSortKey, proofStatusRank, type StatusFilter } from '../proof'
 import ProofRow from './ProofRow.vue'
+import { milestoneName } from '../format'
 
-const props = withDefaults(defineProps<{ name: string; rows: Row[]; statusFilter?: StatusFilter }>(), {
+const props = withDefaults(defineProps<{ name: string; rows: Row[]; statusFilter?: StatusFilter; titles?: Record<string, string> }>(), {
   statusFilter: 'all',
 })
 const showAll = ref(false)
@@ -39,6 +40,7 @@ const groups = computed(() => {
   return keys.map((key) => ({
     key,
     label: key || 'No milestone',
+    title: props.titles?.[key] ?? '',
     rows: sortRows(map.get(key) ?? []),
   }))
 })
@@ -49,7 +51,7 @@ const groups = computed(() => {
     <p v-if="!labelled.length" class="dim">no checks recorded yet</p>
     <p v-else-if="!groups.length" class="dim">no checks match this filter</p>
     <section v-for="g in groups" :key="g.key || '_none'" class="proof-group">
-      <h3 class="proof-group-title">{{ g.label }} <span class="dim">· {{ g.rows.length }}</span></h3>
+      <h3 class="proof-group-title" :title="g.title">{{ g.label }}<span v-if="g.title" class="mname"> · {{ milestoneName(g.title) }}</span> <span class="dim">· {{ g.rows.length }} checks</span></h3>
       <table class="prooftable">
         <thead>
           <tr>

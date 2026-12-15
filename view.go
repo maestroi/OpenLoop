@@ -367,6 +367,9 @@ type proofRow struct {
 	Group      string    `json:"group,omitempty"`    // the folder an unlabelled file is in, e.g. ux/1213-1540-re-check-b-dir
 	LastPass   string    `json:"lastPass,omitempty"` // no recorded run yet: the commit it last passed at (regression state)
 	Earlier    bool      `json:"earlier,omitempty"`  // from an earlier goal: in CHECKS.md (or written) before GOAL.md last changed
+	Cmd        string    `json:"cmd,omitempty"`      // the check's command, as CHECKS.md gives it
+	Tail       string    `json:"tail,omitempty"`     // the end of its latest run's output
+	Last       int64     `json:"last,omitempty"`     // when it last ran (unix)
 }
 
 // goalChange is the commit that last changed GOAL.md and its time; the checks in CHECKS.md at that commit belong to
@@ -417,7 +420,7 @@ func proofRows(repo string) []proofRow {
 	earlier, changed := goalChange(repo)
 	gone := retired(repo)
 	for _, c := range checks {
-		r := proofRow{Check: c.Name, Milestone: c.Milestone, Earlier: earlier[c.Name], Retired: gone[c.Name]}
+		r := proofRow{Check: c.Name, Milestone: c.Milestone, Earlier: earlier[c.Name], Retired: gone[c.Name], Cmd: c.Cmd}
 		s := checkSlug(c.Name)
 		r.Ours, r.Ref, r.Report = pick(s+".png", s+".ppm"), pick(s+".ref.png"), pick(s+".txt")
 		for _, run := range runs {
@@ -427,7 +430,7 @@ func proofRows(repo string) []proofRow {
 			if !r.Ran || run.Pass != r.Pass {
 				r.When = run.Time
 			}
-			r.Ran, r.Pass, r.Metric = true, run.Pass, run.Metric
+			r.Ran, r.Pass, r.Metric, r.Tail, r.Last = true, run.Pass, run.Metric, run.Tail, run.Time
 			if run.Metric != nil {
 				r.Trend = append(r.Trend, *run.Metric)
 			}

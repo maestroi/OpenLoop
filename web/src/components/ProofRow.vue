@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import type { ProofRow } from '../types'
 import { pillClass, proofStatus } from '../proof'
+import { since } from '../format'
 import EvidenceViewer from './EvidenceViewer.vue'
 
 const props = defineProps<{ name: string; row: ProofRow }>()
@@ -16,7 +17,7 @@ const arrow = computed(() => {
   return d > 0 ? '↑' : d < 0 ? '↓' : '→'
 })
 const state = computed(() => proofStatus(props.row))
-const foot = computed(() => (when.value ? `since ${when.value}` : props.row.lastPass ? `last passed at ${props.row.lastPass}` : 'no run recorded yet'))
+const foot = computed(() => (when.value ? `${props.row.pass ? 'passing' : 'failing'} since ${when.value}` + (props.row.last ? ` · last run ${since(props.row.last * 1000, Date.now())}` : '') : props.row.lastPass ? `last passed at ${props.row.lastPass}` : 'no run recorded yet'))
 const when = computed(() => (props.row.when ? new Date(props.row.when * 1000).toLocaleString() : ''))
 const hasEvidence = computed(() => !!(props.row.ours || props.row.ref || props.row.report))
 const pill = computed(() => pillClass(props.row))
@@ -29,6 +30,7 @@ const pill = computed(() => pillClass(props.row))
     </td>
     <td class="col-name">
       <b class="name" :title="row.check">{{ row.check }}</b>
+      <code v-if="row.cmd" class="cmd" :title="row.cmd">{{ row.cmd }}</code>
       <p v-if="row.retired" class="dim retired">{{ row.retired }}</p>
     </td>
     <td class="col-mile">
@@ -49,6 +51,7 @@ const pill = computed(() => pillClass(props.row))
         <figure v-if="row.ref"><img :src="img(row.ref)" alt="reference" /></figure>
         <span v-if="row.report && !row.ours && !row.ref" class="dim open-ev">report ▸</span>
       </div>
+      <span v-else-if="row.tail" class="dim open-ev">output ▸</span>
       <span v-else class="dim">—</span>
     </td>
     <td class="col-meta">
@@ -69,6 +72,7 @@ const pill = computed(() => pillClass(props.row))
           <img :src="img(row.ref)" alt="" /><img :src="img(row.ours)" alt="" class="over" />
         </div>
         <pre v-if="row.report" class="report-hint dim">report: {{ row.report }}</pre>
+        <pre v-if="row.cmd" class="check-out"><b>$ {{ row.cmd }}</b>{{ row.tail ? '\n' + row.tail : '\n(no output recorded)' }}</pre>
       </div>
     </td>
   </tr>

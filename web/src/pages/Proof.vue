@@ -7,6 +7,7 @@ import type { ProofRow } from '../types'
 import { countByStatus, milestoneSortKey, type StatusFilter } from '../proof'
 import TopBar from '../components/TopBar.vue'
 import ProofList from '../components/ProofList.vue'
+import { milestoneName } from '../format'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,6 +32,7 @@ const load = async () => {
 const { state } = useProject(name.value) // its proof events tell us when to re-read the list
 load()
 watch(() => JSON.stringify(state.value?.proof), load)
+const titles = computed(() => Object.fromEntries((state.value?.milestones ?? []).map((m) => [m.id, m.title])))
 
 const setMilestone = (m: string) => {
   const path = `/p/${encodeURIComponent(name.value)}/proof`
@@ -68,11 +70,13 @@ const setMilestone = (m: string) => {
           type="button"
           class="chip"
           :class="{ active: only === m }"
+          :title="titles[m]"
           @click="setMilestone(m)"
-        >{{ m }}</button>
+        >{{ m }}<template v-if="titles[m]"> {{ milestoneName(titles[m]) }}</template></button>
       </div>
     </div>
-    <ProofList :name="name" :rows="rows" :status-filter="statusFilter" />
+    <p v-if="only && titles[only]" class="dim">{{ only }}: {{ titles[only] }}</p>
+    <ProofList :name="name" :rows="rows" :status-filter="statusFilter" :titles="titles" />
     <details v-if="!only && earlier.length" class="earlier">
       <summary>Earlier goals · {{ earlier.length }} checks and evidence</summary>
       <ProofList :name="name" :rows="earlier" :status-filter="statusFilter" />
