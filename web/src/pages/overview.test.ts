@@ -15,11 +15,13 @@ const snap = (over: Partial<OverviewState> = {}): OverviewState => ({
 
 let role = 'admin'
 let body = snap()
+let goalMd = '# Goal\n\nA CHIP-8 emulator people play in the browser.\n'
 
 beforeEach(() => {
   resetWhoami()
   role = 'admin'
   body = snap()
+  goalMd = '# Goal\n\nA CHIP-8 emulator people play in the browser.\n'
   vi.stubGlobal('matchMedia', vi.fn(() => ({
     matches: false,
     addEventListener() {},
@@ -28,6 +30,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url === '/api/whoami') return new Response(JSON.stringify({ role }), { status: 200 })
     if (String(url).includes('/events')) return new Response('', { status: 200 })
+    if (String(url).includes('/files/goal')) return new Response(goalMd, { status: 200 })
     if (String(url).includes('/settings')) {
       return new Response(JSON.stringify({
         path: '/x', rev: 't', ladder: '', managed: true, endpoints: [],
@@ -63,8 +66,18 @@ async function mountOverview() {
 }
 
 describe('Overview goals', () => {
+  it('shows the current goal glance and opens a markdown modal', async () => {
+    const w = await mountOverview()
+    expect(w.find('.goal-glance').text()).toContain('A CHIP-8 emulator people play in the browser.')
+    expect(w.find('.goal-dlg').exists()).toBe(false)
+    await w.find('.goal-glance button').trigger('click')
+    expect(w.find('.goal-dlg').exists()).toBe(true)
+    expect(w.find('.goal-dlg .md').exists()).toBe(true)
+  })
+
   it('lists goal history and uses / used-by links', async () => {
     const w = await mountOverview()
+    expect(w.text()).toContain('Goal history')
     expect(w.text()).toContain('01-i8080')
     expect(w.text()).toContain('finished 2026-12-13')
     expect(w.text()).toContain('chip')
