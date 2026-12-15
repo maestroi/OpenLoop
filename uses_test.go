@@ -357,3 +357,25 @@ func TestFileUpstreamTitleDedupePerProject(t *testing.T) {
 		t.Fatalf("emu line should be marked filed: %q", up)
 	}
 }
+
+func TestLoopToolsBlockInToolsMD(t *testing.T) {
+	repo := t.TempDir()
+	os.WriteFile(filepath.Join(repo, "TOOLS.md"), []byte("# TOOLS.md\n\nmine\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "GOAL.md"), []byte("A Z80 core\n"), 0644)
+	if !rewriteToolsBlock(repo, loopToolsBegin, loopToolsEnd, loopToolsBlock(repo)) {
+		t.Fatal("block not written")
+	}
+	if rewriteToolsBlock(repo, loopToolsBegin, loopToolsEnd, loopToolsBlock(repo)) {
+		t.Fatal("rewrite of the same block changed the file")
+	}
+	b, _ := os.ReadFile(filepath.Join(repo, "TOOLS.md"))
+	for _, w := range []string{"mine", " play ", " look ", " gate`", " sst "} {
+		if !strings.Contains(string(b), w) {
+			t.Fatalf("TOOLS.md lacks %q:\n%s", w, b)
+		}
+	}
+	os.WriteFile(filepath.Join(repo, "GOAL.md"), []byte("A CHIP-8 emulator\n"), 0644)
+	if strings.Contains(loopToolsBlock(repo), " sst ") {
+		t.Fatal("sst listed for a non-Z80 goal")
+	}
+}

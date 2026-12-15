@@ -236,6 +236,11 @@ func toolsBinaryName(dir string) string {
 
 // rewriteToolsMD replaces the openloop:uses block (or appends markers). Returns true if the file changed.
 func rewriteToolsMD(repo, block string) bool {
+	return rewriteToolsBlock(repo, toolsBegin, toolsEnd, block)
+}
+
+// rewriteToolsBlock replaces the block between toolsBegin and toolsEnd in TOOLS.md, or appends it.
+func rewriteToolsBlock(repo, toolsBegin, toolsEnd, block string) bool {
 	path := filepath.Join(repo, "TOOLS.md")
 	prev, _ := os.ReadFile(path)
 	text := string(prev)
@@ -407,4 +412,24 @@ func titleSeenElsewhere(lines []string, idx int, project, title string) bool {
 		}
 	}
 	return false
+}
+
+const (
+	loopToolsBegin = "<!-- openloop:loop-tools -->"
+	loopToolsEnd   = "<!-- /openloop:loop-tools -->"
+)
+
+// loopToolsBlock lists OpenLoop's own helper commands in the project's TOOLS.md, where sessions look for tools first;
+// the prompts name them only in passing. The loop rewrites it at start, so the path and the list stay current.
+func loopToolsBlock(repo string) string {
+	x := selfExe()
+	b := "## OpenLoop's helpers (kept by the loop; do not edit this block)\n\n" +
+		"- `" + x + " play [--size 100x40] -- CMD ... < SCRIPT`: drives a terminal UI like a person (wait/expect text, type, key, screen FILE, ended); exits 0 when every step passes, else prints the failing step and the screen. Use it instead of hand-written tmux send-keys/sleep/capture-pane, also inside checks.\n" +
+		"- `" + x + " look SHOT [--before EARLIER] [--ref REFERENCE] -o OUT.png`: a screenshot side by side with an earlier one or a reference, changes in red, with a printed list of shapes and how far it agrees with the reference.\n" +
+		"- `" + x + " firstdiff A B [context-lines]`: the first line where two logs or traces differ, with context.\n" +
+		"- `" + x + " gate`: runs every acceptance check (CHECKS.md and each finished item's check) and lists each that fails; slow, so run it once in the background.\n"
+	if goal, _ := os.ReadFile(filepath.Join(repo, "GOAL.md")); z80GoalRe.Match(goal) {
+		b += "- `" + x + " sst [--all] [--op NAME]... -- ADAPTER`: SingleStepTests per-instruction Z80 cases through this project's adapter; prints the first case that differs (run it bare once for the protocol).\n"
+	}
+	return b
 }

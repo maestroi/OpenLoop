@@ -119,6 +119,9 @@ func main() {
 	}
 	tagMergedGoal(repo, "", log)
 	refreshTools(repo, log)
+	if rewriteToolsBlock(repo, loopToolsBegin, loopToolsEnd, loopToolsBlock(repo)) {
+		gitCommit(repo, "openloop: list the loop's own tools in TOOLS.md")
+	}
 	logMetric(repo, metricEvent{Kind: "run-start"}, log)
 	ensureGitignore(repo, log)
 	if !preflight(repo, log) {
