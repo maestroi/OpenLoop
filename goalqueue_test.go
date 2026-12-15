@@ -111,3 +111,46 @@ func TestGoalQueueResumesAHalfStart(t *testing.T) {
 		t.Fatalf("audit: %s", a)
 	}
 }
+
+func TestBenchAutoMerge(t *testing.T) {
+	c, f := newTestCtl(t)
+	repo, _, _ := nextGoalFixture(t, "OPEN https://example.invalid/pr/1", true) // DONE is committed on the goal branch
+	name := "benchy"
+	os.MkdirAll(c.projDir(), 0755)
+	os.WriteFile(c.envPath(name), []byte("REPO="+repo+"\nPROJECT_REMOTE_URL=git@github.com:me/ban.git\nOPENLOOP_GOAL_BRANCH=openloop/2026-01-01-r1\n"), 0600)
+
+	defer func(old func(string, string, string) bool) { prMerged = old }(prMerged)
+	prMerged = func(_, _, _ string) bool { return false }
+	type call struct{ gh, br, head, token string }
+	var calls []call
+	defer func(old func(string, string, string, string, string) error) { mergePR = old }(mergePR)
+	mergePR = func(_, gh, br, head, token string) error {
+		calls = append(calls, call{gh, br, head, token})
+		return nil
+	}
+
+	c.advanceQueue() // no bench flag: a person merges
+	c.setEnv(name, map[string]string{"OPENLOOP_BENCH_AUTOMERGE": "1"})
+	c.advanceQueue() // flag but no token file: no merge
+	if len(calls) != 0 {
+		t.Fatalf("merged without flag and token: %v", calls)
+	}
+	os.MkdirAll(filepath.Dir(c.keyPath(name)), 0700)
+	os.WriteFile(c.keyPath(name)+".gh-token", []byte("tok123\n"), 0600)
+	f.active[name] = true
+	c.advanceQueue() // running: never merge under a live loop
+	if len(calls) != 0 {
+		t.Fatalf("merged while running: %v", calls)
+	}
+	delete(f.active, name)
+	c.advanceQueue() // stopped, DONE, flag, token, empty queue (the last goal): merge it
+	if len(calls) != 1 || calls[0] != (call{"me/ban", "openloop/2026-01-01-r1", gitHead(repo), "tok123"}) {
+		t.Fatalf("calls = %+v", calls)
+	}
+	if f.active[name] {
+		t.Fatal("an empty queue started something")
+	}
+	if a, _ := os.ReadFile(c.Audit); strings.Contains(string(a), "tok123") {
+		t.Fatal("the token reached the audit log")
+	}
+}

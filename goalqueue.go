@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,12 +46,16 @@ var prMerged = func(repo, ghRepo, branch string) bool {
 // request merged: the merge is the person's go-ahead. The started folder is removed from the queue.
 func (c *controller) advanceQueue() {
 	for _, p := range loadProjects(c.projDir()) {
-		q := queuedGoals(c.projDir(), p.Name)
-		if len(q) == 0 || c.isActive(p.Name) {
+		if c.isActive(p.Name) {
 			continue
 		}
 		env, err := c.readEnv(p.Name)
 		if err != nil {
+			continue
+		}
+		c.benchMerge(p.Name, env) // a bench project merges its own finished goal; the check below then sees it merged
+		q := queuedGoals(c.projDir(), p.Name)
+		if len(q) == 0 {
 			continue
 		}
 		// The go-ahead rests on state no session controls: the branch the loop recorded for this goal (in the .env,
@@ -124,4 +129,42 @@ func lastOf(s []string) string {
 		return ""
 	}
 	return s[len(s)-1]
+}
+
+// mergePR marks the goal's pull request ready and merges exactly the commit the repo has checked out. The token is only
+// in this command's environment: never in a project env, a log or a session.
+var mergePR = func(repo, ghRepo, branch, head, token string) error {
+	for _, args := range [][]string{
+		{"pr", "ready", branch, "--repo", ghRepo},
+		{"pr", "merge", branch, "--repo", ghRepo, "--merge", "--match-head-commit", head},
+	} {
+		cmd := exec.Command("gh", args...)
+		cmd.Dir = repo
+		cmd.Env = append(os.Environ(), "GH_TOKEN="+token)
+		if out, err := cmd.CombinedOutput(); err != nil && !(args[1] == "ready" && strings.Contains(string(out), "already")) {
+			return fmt.Errorf("gh %s: %v: %s", args[1], err, firstLines(string(out), 2))
+		}
+	}
+	return nil
+}
+
+// benchMerge merges the finished goal of a bench project (the Sokoban bench, docs/superpowers/specs/
+// 2026-12-15-sokoban-bench-design.md): only with OPENLOOP_BENCH_AUTOMERGE=1 in its env AND its own token file, which
+// only that repo's token is written to. Every other project waits for a person to merge.
+func (c *controller) benchMerge(name string, env map[string]string) bool {
+	if env["OPENLOOP_BENCH_AUTOMERGE"] != "1" {
+		return false
+	}
+	tok, err := os.ReadFile(c.keyPath(name) + ".gh-token")
+	token := strings.TrimSpace(string(tok))
+	repo, want, gh := env["REPO"], env["OPENLOOP_GOAL_BRANCH"], ghRepoOf(env["PROJECT_REMOTE_URL"])
+	if err != nil || token == "" || want == "" || gh == "" || gitOut(repo, "symbolic-ref", "--short", "HEAD") != want {
+		return false
+	}
+	if exec.Command("git", "-C", repo, "cat-file", "-e", "HEAD:DONE").Run() != nil || prMerged(repo, gh, want) {
+		return false
+	}
+	err = mergePR(repo, gh, want, gitHead(repo), token)
+	c.audit(nil, "bench-merge "+want, name, err)
+	return err == nil
 }
