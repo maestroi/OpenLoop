@@ -319,9 +319,10 @@ func main() {
 			finish()
 			continue
 		}
-		if baseOK && !reopened[line] && !(role == "devops" && strings.Contains(strings.ToLower(line), "release prep")) {
+		if baseOK && !reopened[line] && !(role == "devops" && strings.Contains(strings.ToLower(line), "release prep")) && !strings.HasPrefix(strings.ToLower(line), "fix:") {
 			// release prep always runs: its check (a CHANGELOG section) passed from the early devops item, so the docs and
-			// TRY-IT.md were never brought up to date (qwenban bench 2026-12-15)
+			// TRY-IT.md were never brought up to date (qwenban bench 2026-12-15). A fix: item always runs too: a tester saw
+			// the fault, so a check that passes today misses it (qwenban bench: a key-drop fix closed twice with no session)
 			log.log("check already passes, no session: %s", firstLines(line, 1))
 			g := greens
 			finish()
