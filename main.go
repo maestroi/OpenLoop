@@ -319,7 +319,9 @@ func main() {
 			finish()
 			continue
 		}
-		if baseOK && !reopened[line] {
+		if baseOK && !reopened[line] && !(role == "devops" && strings.Contains(strings.ToLower(line), "release prep")) {
+			// release prep always runs: its check (a CHANGELOG section) passed from the early devops item, so the docs and
+			// TRY-IT.md were never brought up to date (qwenban bench 2026-12-15)
 			log.log("check already passes, no session: %s", firstLines(line, 1))
 			g := greens
 			finish()
