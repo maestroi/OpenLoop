@@ -8,7 +8,7 @@ import { useWhoami } from '../whoami'
 import type { Overview as OverviewState } from '../types'
 import TopBar from '../components/TopBar.vue'
 import HeaderStrip from '../components/HeaderStrip.vue'
-import GoalCard from '../components/GoalCard.vue'
+import GoalModal from '../components/GoalModal.vue'
 import NowCard from '../components/NowCard.vue'
 import PlanCard from '../components/PlanCard.vue'
 import ProofCard from '../components/ProofCard.vue'
@@ -41,7 +41,7 @@ const canNextGoal = computed(() => !!state.value && state.value.state !== 'runni
 const brief = ref('')
 const nextMsg = ref('')
 const nextBusy = ref(false)
-const goalCard = ref<{ reload: () => Promise<void> } | null>(null)
+const goalOpen = ref(false)
 async function startNext() {
   nextBusy.value = true
   nextMsg.value = ''
@@ -50,7 +50,6 @@ async function startNext() {
     nextMsg.value = r.message ?? 'started'
     brief.value = ''
     state.value = await getJSON<OverviewState>(projectPath(name.value))
-    await goalCard.value?.reload()
   } catch (e: any) {
     nextMsg.value = String(e.message ?? e)
   } finally {
@@ -68,12 +67,11 @@ async function startNext() {
       <p v-if="!connected" class="warn">live updates disconnected, reconnecting…</p>
       <p v-else class="live-ago"><span class="pulse" aria-hidden="true" /> live · updated {{ fresh }}</p>
       <HeaderStrip :o="state" />
-      <GoalCard ref="goalCard" :name="name" />
       <div class="cols glance-primary">
         <NowCard :now="state.now" :state="state.state" />
         <template v-if="!narrow">
           <div class="stack">
-            <PlanCard :o="state" />
+            <PlanCard :o="state" @show-goal="goalOpen = true" />
             <ProofCard :name="name" :proof="state.proof" />
           </div>
           <TicketsCard :name="name" :tickets="state.tickets" />
@@ -82,7 +80,7 @@ async function startNext() {
       <details v-if="narrow" class="glance-more">
         <summary>Plan, proof &amp; tickets</summary>
         <div class="glance-stack">
-          <PlanCard :o="state" />
+          <PlanCard :o="state" @show-goal="goalOpen = true" />
           <ProofCard :name="name" :proof="state.proof" />
           <TicketsCard :name="name" :tickets="state.tickets" />
         </div>
@@ -99,7 +97,9 @@ async function startNext() {
         <MetricsCard :name="name" />
       </details>
       <section class="card goal-meta">
-        <h2>Goal history</h2>
+        <h2>Goal history
+          <button type="button" class="right more text-btn" @click="goalOpen = true">show goal</button>
+        </h2>
         <p v-if="state.repo" class="repo-links">
           <a :href="state.repo" target="_blank" rel="noopener">Repository</a>
           <a v-if="state.pr" :href="state.pr" target="_blank" rel="noopener">Current goal's pull request</a>
@@ -139,6 +139,7 @@ async function startNext() {
         </form>
       </section>
       <p v-if="narrow" class="dim glance-hint">Loop start/stop lives under <router-link :to="`/p/${encodeURIComponent(name)}/settings`">Settings</router-link>.</p>
+      <GoalModal :name="name" :open="goalOpen" @close="goalOpen = false" />
     </template>
   </main>
 </template>

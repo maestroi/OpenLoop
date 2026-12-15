@@ -66,13 +66,13 @@ async function mountOverview() {
 }
 
 describe('Overview goals', () => {
-  it('shows the current goal glance and opens a markdown modal', async () => {
+  it('opens the goal modal from the Plan card link', async () => {
     const w = await mountOverview()
-    expect(w.find('.goal-glance').text()).toContain('A CHIP-8 emulator people play in the browser.')
     expect(w.find('.goal-dlg').exists()).toBe(false)
-    await w.find('.goal-glance button').trigger('click')
+    await w.find('.plan button.text-btn').trigger('click')
+    await flushPromises()
     expect(w.find('.goal-dlg').exists()).toBe(true)
-    expect(w.find('.goal-dlg .md').exists()).toBe(true)
+    expect(w.find('.goal-dlg .md').text()).toContain('A CHIP-8 emulator people play in the browser.')
   })
 
   it('lists goal history and uses / used-by links', async () => {
