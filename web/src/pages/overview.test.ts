@@ -28,6 +28,13 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url === '/api/whoami') return new Response(JSON.stringify({ role }), { status: 200 })
     if (String(url).includes('/events')) return new Response('', { status: 200 })
+    if (String(url).includes('/settings')) {
+      return new Response(JSON.stringify({
+        path: '/x', rev: 't', ladder: '', managed: true, endpoints: [],
+        consult: { key: false, on: false, model: '', today: 0, max: 2 },
+        operator: { token: false, today: 0, max: 10 },
+      }), { status: 200 })
+    }
     return new Response(JSON.stringify(body), { status: 200 })
   }))
   vi.stubGlobal('EventSource', class {
@@ -88,5 +95,10 @@ describe('Overview goals', () => {
     body = snap({ state: 'running' })
     const w = await mountOverview()
     expect(w.find('form.next-goal').exists()).toBe(false)
+  })
+
+  it('shows the Claude operator panel for admin', async () => {
+    const w = await mountOverview()
+    expect(w.text()).toContain('Claude operator')
   })
 })

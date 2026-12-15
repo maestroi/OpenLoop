@@ -697,5 +697,6 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 		json.NewEncoder(w).Encode(res)
 	})
 	mux.HandleFunc("POST /api/projects/{name}/consult", wrap("consult", func(n string, b apiBody) (map[string]any, error) { return c.setConsult(n, b.On) }))
+	mux.HandleFunc("POST /api/projects/{name}/operator", wrap("operator", func(n string, b apiBody) (map[string]any, error) { return c.operator(n, b) }))
 	mux.HandleFunc("POST /api/projects/{name}/ladder", wrap("ladder", func(n string, b apiBody) (map[string]any, error) { return c.setLadder(n, b.Ladder) }))
 }

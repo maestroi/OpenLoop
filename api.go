@@ -253,17 +253,26 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			Ladder    string `json:"ladder"`
 			Managed   bool   `json:"managed"`
 			Endpoints []ep   `json:"endpoints"`
-			Consult   struct {
+			Consult  struct {
 				Key   bool   `json:"key"` // whether the shared key file exists; never its value
 				On    bool   `json:"on"`
 				Model string `json:"model"`
 				Today int    `json:"today"`
 				Max   int    `json:"max"`
 			} `json:"consult"`
+			Operator struct {
+				Token bool `json:"token"` // ready: claude.token or ~/.claude login; never a secret value
+				Today int  `json:"today"`
+				Max   int  `json:"max"`
+			} `json:"operator"`
 		}{Path: p.Repo, Rev: version, Ladder: overviewOf(p).Ladder, Endpoints: []ep{}}
 		v.Consult.Key, v.Consult.On, v.Consult.Model, v.Consult.Max = consultKey() != "", consultOn(p.Repo), consultModel(), consultMax()
 		if n := consultsToday(p.Repo); n < 1<<30 {
 			v.Consult.Today = n
+		}
+		v.Operator.Token, v.Operator.Max = operatorReady(), operatorMax()
+		if n := operatorCallsToday(p.Repo); n < 1<<30 {
+			v.Operator.Today = n
 		}
 		if cfg.Ctl != nil {
 			for _, pv := range cfg.Ctl.list() {

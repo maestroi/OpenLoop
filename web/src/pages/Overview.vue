@@ -15,6 +15,7 @@ import TicketsCard from '../components/TicketsCard.vue'
 import Timeline from '../components/Timeline.vue'
 import LogTail from '../components/LogTail.vue'
 import MetricsCard from '../components/MetricsCard.vue'
+import OperatorCard from '../components/OperatorCard.vue'
 
 const route = useRoute()
 const name = computed(() => String(route.params.name))
@@ -83,6 +84,7 @@ async function startNext() {
           <TicketsCard :name="name" :tickets="state.tickets" />
         </div>
       </details>
+      <OperatorCard :name="name" />
       <details class="glance-more" :open="!narrow">
         <summary class="phone-only">Timeline &amp; log</summary>
         <div class="halves">
