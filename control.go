@@ -298,17 +298,9 @@ func (c *controller) state(name string, env map[string]string) string {
 	return "stopped"
 }
 
-func (c *controller) start(name string) (map[string]any, error) {
-	env, err := c.readEnv(name)
-	if err != nil {
-		return nil, err
-	}
-	switch st := c.state(name, env); st {
-	case "awaiting-key":
-		return nil, apiErr{409, "not connected yet: this project is waiting for its deploy key. Add the key on GitHub (repo Settings, Deploy keys, tick Allow write access), then press Connect on the Projects page, then Start"}
-	case "running":
-		return nil, apiErr{409, "already running"}
-	}
+// endpointFree reports an error when the project's model endpoint already serves as many running projects as it has
+// slots (default 1): a project sharing an endpoint would slow both and skew any timing.
+func (c *controller) endpointFree(name string, env map[string]string) error {
 	prov := providerOf(env["OPENLOOP_LADDER"])
 	limit := 1
 	if n := c.Slots[prov]; n > 0 {
@@ -321,7 +313,24 @@ func (c *controller) start(name string) (map[string]any, error) {
 		}
 	}
 	if len(holders) >= limit {
-		return nil, apiErr{409, fmt.Sprintf("endpoint %q is busy (limit %d): running %s", prov, limit, strings.Join(holders, ", "))}
+		return apiErr{409, fmt.Sprintf("endpoint %q is busy (limit %d): running %s", prov, limit, strings.Join(holders, ", "))}
+	}
+	return nil
+}
+
+func (c *controller) start(name string) (map[string]any, error) {
+	env, err := c.readEnv(name)
+	if err != nil {
+		return nil, err
+	}
+	switch st := c.state(name, env); st {
+	case "awaiting-key":
+		return nil, apiErr{409, "not connected yet: this project is waiting for its deploy key. Add the key on GitHub (repo Settings, Deploy keys, tick Allow write access), then press Connect on the Projects page, then Start"}
+	case "running":
+		return nil, apiErr{409, "already running"}
+	}
+	if err := c.endpointFree(name, env); err != nil {
+		return nil, err
 	}
 	if out, err := c.Sys("start", "openloop@"+name); err != nil {
 		return nil, apiErr{500, "systemctl start failed: " + firstLines(out, 2)}

@@ -117,6 +117,19 @@ case "${1:-}" in
   add)     shift; do_add "$@"; exit ;;
   rm)      shift; do_rm "$@"; exit ;;
   ls)      do_ls; exit ;;
+  bench)   shift
+           # the Sokoban bench: reset|run <project> [runs]|compare. A run takes hours, so it gets its own user unit (it
+           # survives logout); it gets the toolchain PATH and the endpoint slots, never the web service's tokens.
+           if [[ "${1:-}" == run ]]; then
+             slots="$(sed -n 's/^OPENLOOP_SLOTS=//p' "$CFG/web.env" 2>/dev/null | tail -1 || true)"
+             systemd-run --user --unit "openloop-bench-${2:?usage: openloopctl bench run <project> [runs]}" --collect \
+               --setenv=PATH="$HOME/.local/bin:/usr/local/go/bin:$HOME/go/bin:/usr/bin:/bin" --setenv=OPENLOOP_SLOTS="$slots" \
+               "$HOME/.local/bin/openloop" bench "$@"
+             echo "follow it: journalctl --user -fu openloop-bench-$2   results: openloopctl bench compare"
+           else
+             exec "$HOME/.local/bin/openloop" bench "$@"
+           fi
+           exit ;;
 esac
 
 # web status page (read-only): openloopctl serve <addr> <repo>...   (OPENLOOP_WEB_TOKEN required off-localhost)

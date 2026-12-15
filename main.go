@@ -75,6 +75,10 @@ func main() {
 		fmt.Println(br)
 		os.Exit(0)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "bench" {
+		runBench(os.Args[2:])
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "sst" {
 		runSST(os.Args[2:])
 	}
