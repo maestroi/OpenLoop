@@ -80,3 +80,13 @@ func TestGenTimeExcludesToolRuns(t *testing.T) {
 		t.Fatalf("genMs = %d, want 3000 (10 s step minus 7 s of tools)", st.genMs)
 	}
 }
+
+func TestThinkingCountedFromReasoningEvents(t *testing.T) {
+	events := `{"type":"reasoning","part":{"type":"reasoning","text":"` + strings.Repeat("a", 400) + `"}}
+{"type":"step_finish","timestamp":2000,"part":{"tokens":{"output":150,"reasoning":0}}}`
+	log := newLogger(filepath.Join(t.TempDir(), "log"))
+	defer log.close()
+	if st := readEvents(strings.NewReader(events), log, nil); st.thinkTokens() != 100 {
+		t.Fatalf("thinkTokens = %d, want 100 (400 chars of reasoning)", st.thinkTokens())
+	}
+}

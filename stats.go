@@ -22,6 +22,7 @@ type stats struct {
 	genMs                               int64
 	lastErr                             string   // last error event or abort reason
 	think, retries                      int      // reasoning tokens; consecutive transport retries
+	thinkChars                          int      // text of the `reasoning` events (opencode run --thinking)
 	sinceEdit, noEditLimit              int      // tool calls since the last edit; abort threshold for it
 	ctxCap                              int      // abort once the context passes this many tokens (0 = no cap)
 	calls                               []string // the last few tool calls, for the live view
@@ -42,7 +43,7 @@ func (s *stats) elapsed() time.Duration { return time.Since(s.start).Round(time.
 func (s *stats) String() string {
 	r := fmt.Sprintf("%d steps, %d tools (%d err) | ctx peak %s | compactions %d", s.steps, s.tools, s.toolErrs, k(s.peakCtx), s.compactions)
 	if s.genMs > 0 {
-		r += fmt.Sprintf(" | out %s (think %s) @ %.0f tok/s gen, %.0f wall", k(s.outTok), k(s.think), float64(s.outTok)/(float64(s.genMs)/1000), float64(s.outTok)/time.Since(s.start).Seconds())
+		r += fmt.Sprintf(" | out %s (think %s) @ %.0f tok/s gen, %.0f wall", k(s.outTok), k(s.thinkTokens()), float64(s.outTok)/(float64(s.genMs)/1000), float64(s.outTok)/time.Since(s.start).Seconds())
 	}
 	return r
 }
@@ -125,6 +126,8 @@ func readEvents(r io.Reader, log *logger, stop func(), opts ...func(*stats)) *st
 		switch e.Type {
 		case "text":
 			st.text += e.Part.Text
+		case "reasoning":
+			st.thinkChars += len(e.Part.Text)
 		case "step_start":
 			st.stepStart, st.stepToolMs = e.Timestamp, 0
 		case "tool_use":
@@ -331,4 +334,13 @@ func fmtCall(tool string, input []byte) string {
 		s = string(r[:89]) + "…"
 	}
 	return s
+}
+
+// thinkTokens: llama.cpp reports reasoning 0 (it counts it inside output), so estimate from the reasoning text.
+// ponytail: ~4 characters a token; read the tokenizer if this number ever drives a decision.
+func (s *stats) thinkTokens() int {
+	if s.think > 0 {
+		return s.think
+	}
+	return s.thinkChars / 4
 }

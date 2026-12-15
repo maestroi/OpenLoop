@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -110,3 +111,9 @@ func modelArgs(model string) []string {
 	}
 	return modelArgsFor(variantStyle, model)
 }
+
+// thinkingFlag: this opencode can put the model's reasoning into its JSON events (run --thinking).
+var thinkingFlag = sync.OnceValue(func() bool {
+	out, _ := exec.Command("opencode", "run", "--help").CombinedOutput()
+	return strings.Contains(string(out), "--thinking")
+})
