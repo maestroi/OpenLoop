@@ -634,6 +634,7 @@ func maybeTriage(repo string, greens *int, log *logger) {
 	}
 	prompt += replanNote()
 	prompt += toolDigest(repo)
+	prompt += slowChecksDigest(repo)
 	defer os.Remove(commandsLog(repo)) // the next digest covers the sessions after this review
 	if p := parkedRoots(repo); len(p) > 0 {
 		prompt += "\n\nThe loop parked these plan lineages after too many attempts without closing them: " + strings.Join(p, ", ") + ". While other unchecked work remains, add no increments for them and do not reorder their blocked lines above other work."

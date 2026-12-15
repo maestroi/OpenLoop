@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // The lead sees which jobs the sessions keep doing by hand, and may plan a project tool for one. qwen8080 (2026-12-14):
@@ -153,4 +154,36 @@ func closedItems(repo string) int {
 		n += strings.Count(string(data), "\n- [x] ")
 	}
 	return n
+}
+
+// slowChecksMin: below this many minutes for one full round of checks, the digest stays quiet.
+const slowChecksMin = 10
+
+// slowChecksDigest tells the lead which acceptance checks cost the most time (each check's latest timed run), so it can
+// plan one item that makes the slowest one faster without making it weaker. qwen8080's DONE gate took 25 minutes.
+func slowChecksDigest(repo string) string {
+	latest := latestRuns(readCheckRuns(repo, 5000))
+	type run struct {
+		name string
+		secs int64
+	}
+	var rs []run
+	var total int64
+	for _, c := range acceptanceChecks(repo) {
+		if r, ok := latest[c.Name]; ok && r.Secs > 0 {
+			rs = append(rs, run{c.Name, r.Secs})
+			total += r.Secs
+		}
+	}
+	if total < slowChecksMin*60 {
+		return ""
+	}
+	sort.Slice(rs, func(i, j int) bool {
+		return rs[i].secs > rs[j].secs || rs[i].secs == rs[j].secs && rs[i].name < rs[j].name
+	})
+	var lines []string
+	for _, r := range rs[:min(len(rs), toolDigestTop)] {
+		lines = append(lines, fmt.Sprintf("`%s` %s", r.name, fmtDur(time.Duration(r.secs)*time.Second)))
+	}
+	return fmt.Sprintf("\n\nOne round of the acceptance checks takes %s (%d timed checks; the DONE gate runs them all, earlier goals' included). Slowest: %s. If one costs far more than what it proves needs, add ONE `- [ ] fix: ...` item directly above the next unchecked milestone that makes the slowest one faster without making it weaker: the same inputs and the same assertions, but run headless instead of in a terminal where it does not test the terminal itself, drive a terminal with `openloop play` (waiting for text) instead of fixed sleeps, use the release build, or run a duplicate assertion once (when two checks prove the same thing, retire one in CHECKS.md with `- **<old>** retired (superseded by <new>): <why>`). Its `(check: ...)` runs the faster check and it must pass. Never drop or loosen an assertion to save time. At most one such item per review.", fmtDur(time.Duration(total)*time.Second), len(rs), strings.Join(lines, "; "))
 }

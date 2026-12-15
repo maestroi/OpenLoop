@@ -45,3 +45,34 @@ func TestToolDigest(t *testing.T) {
 		t.Error("a shape seen in one session is not a tool candidate")
 	}
 }
+
+func TestSlowChecksDigest(t *testing.T) {
+	repo, _ := gitRepo(t)
+	os.WriteFile(repo+"/CHECKS.md", []byte("- **zex** (M3): `./checks/zex.sh`\n- **quick** (M1): `true`\n"), 0644)
+	if slowChecksDigest(repo) != "" {
+		t.Fatal("digest without timed runs")
+	}
+	appendCheckRun(repo, checkRun{Check: "quick", Time: 1, Pass: true, Secs: 2})
+	appendCheckRun(repo, checkRun{Check: "zex", Time: 1, Pass: true, Secs: 60})
+	if slowChecksDigest(repo) != "" {
+		t.Fatal("digest for a round under the minimum")
+	}
+	appendCheckRun(repo, checkRun{Check: "zex", Time: 2, Pass: true, Secs: 700})
+	d := slowChecksDigest(repo)
+	for _, w := range []string{"`zex` 11m", "`quick` <1m", "without making it weaker", "Never drop or loosen"} {
+		if !strings.Contains(d, w) {
+			t.Fatalf("digest lacks %q:\n%s", w, d)
+		}
+	}
+	if strings.Index(d, "`zex`") > strings.Index(d, "`quick`") {
+		t.Fatal("slowest first")
+	}
+}
+
+func TestVerifyOnlyRe(t *testing.T) {
+	for cmd, want := range map[string]bool{"./verify.sh": true, "./verify.sh && echo $?": true, "sh ./verify.sh": true, "./verify.sh && cargo run": false, "./checks/cpm01.sh": false} {
+		if verifyOnlyRe.MatchString(cmd) != want {
+			t.Errorf("%q: want %v", cmd, want)
+		}
+	}
+}

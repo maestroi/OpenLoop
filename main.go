@@ -512,7 +512,12 @@ func goalMet(repo string, log *logger) bool {
 	}
 	log.log("DONE claimed: running verify.sh and every acceptance check, earlier goals' included, before the goal counts as met (this can take a while)")
 	defer liveWork(repo, "done gate", "DONE claimed: running verify.sh and every acceptance check (no model; this can take a while)")()
-	if out, err := verify(repo); err != nil {
+	verifiedKey = ""
+	out, err := verify(repo)
+	if err == nil {
+		verifiedKey = sourceKey(repo)
+	}
+	if err != nil {
 		log.log("DONE claimed but verify.sh fails (%s); removing DONE", firstLines(tail(out, 300), 2))
 		os.Remove(repo + "/DONE")
 		gitCommit(repo, "openloop: goal not met")
@@ -1193,13 +1198,17 @@ var journalCheckRe = regexp.MustCompile(`\b(NOTES|PLAN|LESSONS|DIRECTION)(-archi
 func failingChecks(repo string) []check {
 	key, passed := sourceKey(repo), gitSub(repo, "openloop-gate-passed")
 	seen, _ := os.ReadFile(passed)
+	head := gitHead(repo)
 	var failed []check
 	for _, c := range acceptanceChecks(repo) {
 		line := key + " " + c.Cmd + "\n"
 		if key != "" && strings.Contains(string(seen), line) {
 			continue
 		}
-		if !runCheck(repo, c.Cmd) {
+		if key != "" && key == verifiedKey && verifyOnlyRe.MatchString(c.Cmd) {
+			continue // the DONE gate ran verify.sh on this very tree a moment ago
+		}
+		if ok, _ := recordCheck(repo, c.Name, c.Cmd, head); !ok {
 			failed = append(failed, c)
 		} else if key != "" {
 			if len(seen) > 1<<20 { // ponytail: keep it small; only the current tree's passes matter
@@ -1215,6 +1224,12 @@ func failingChecks(repo string) []check {
 	}
 	return failed
 }
+
+// verifiedKey is the sourceKey verify.sh last passed on in the DONE gate; verifyOnlyRe is a check that only reruns it.
+var (
+	verifiedKey  string
+	verifyOnlyRe = regexp.MustCompile(`^\s*(sh\s+)?\./verify\.sh\s*(&&\s*echo\s+\$\?\s*)?$`)
+)
 
 // sourceKey names the committed tree without the loop's journals and markers, which no check may depend on; "" when the
 // tree is dirty (uncommitted changes are never cached).

@@ -496,6 +496,14 @@ func runCheck(dir, cmd string) bool {
 	return ok
 }
 
+// recordCheck runs a check, times it and appends its run (the result, the output's tail and the duration).
+func recordCheck(repo, name, cmd, head string) (bool, string) {
+	t := time.Now()
+	ok, out := runCheckOut(repo, cmd)
+	appendCheckRun(repo, checkRun{Check: name, Commit: head, Time: time.Now().Unix(), Pass: ok, Metric: parseMetric(out), Tail: redact(out), Secs: int64(time.Since(t).Seconds())})
+	return ok, out
+}
+
 // runCheckOut is runCheck that also returns the last 2 KB of the combined output.
 func runCheckOut(dir, cmd string) (bool, string) {
 	limit := checkTimeout
@@ -611,8 +619,7 @@ func runNewChecks(repo string, log *logger) {
 		if head == "" {
 			head = gitHead(repo)
 		}
-		ok, out := runCheckOut(repo, c.Cmd)
-		appendCheckRun(repo, checkRun{Check: c.Name, Commit: head, Time: time.Now().Unix(), Pass: ok, Metric: parseMetric(out), Tail: redact(out)})
+		ok, _ := recordCheck(repo, c.Name, c.Cmd, head)
 		if ok {
 			st := readCheckState(repo)
 			st[c.Name] = head
@@ -656,8 +663,7 @@ func maybeRegress(repo, planPath string, greens *int, log *logger) bool {
 	state := readCheckState(repo)
 	queued := false
 	for _, c := range checks {
-		ok, out := runCheckOut(repo, c.Cmd)
-		appendCheckRun(repo, checkRun{Check: c.Name, Commit: head, Time: time.Now().Unix(), Pass: ok, Metric: parseMetric(out), Tail: redact(out)})
+		ok, _ := recordCheck(repo, c.Name, c.Cmd, head)
 		if ok {
 			state[c.Name] = head
 			continue
