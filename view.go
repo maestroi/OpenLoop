@@ -696,12 +696,8 @@ var waitingRe = regexp.MustCompile(`^\[[0-9T:-]{19}\] model unavailable; waiting
 func goalLog(repo string) (log string, cut bool) {
 	b, _ := os.ReadFile(repo + "/openloop.log")
 	log = string(b)
-	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%cI", "--", "GOAL.md").Output()
-	if err != nil {
-		return log, false
-	}
-	changed, err := time.Parse(time.RFC3339, strings.TrimSpace(string(out)))
-	if err != nil {
+	changed, ok := goalChanged(repo)
+	if !ok {
 		return log, false
 	}
 	changed = changed.Truncate(time.Minute)
@@ -714,12 +710,33 @@ func goalLog(repo string) (log string, cut bool) {
 	return log, false
 }
 
+// goalChanged: when GOAL.md last changed (the current goal's start).
+func goalChanged(repo string) (time.Time, bool) {
+	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%cI", "--", "GOAL.md").Output()
+	if err != nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(out)))
+	return t, err == nil
+}
+
 // goalMilestones: after a goal change a milestone is done only when the loop closed it in this goal's runs.
 func goalMilestones(repo, acceptance string, checks []check, latest map[string]checkRun) []milestone {
 	log, cut := goalLog(repo)
 	tagged := checks
 	if cut {
+		// a new goal's checks reuse the earlier goal's names (m1, m2, …): only runs since this goal began count
+		// (qwenban bench goal 2: the fast path labels no item M<n>, so its milestones stayed open after the goal was met)
 		tagged = nil
+		if since, ok := goalChanged(repo); ok {
+			fresh := map[string]checkRun{}
+			for k, r := range latest {
+				if r.Time >= since.Unix() {
+					fresh[k] = r
+				}
+			}
+			tagged, latest = checks, fresh
+		}
 	}
 	ticked := map[string]bool{}
 	for _, f := range []string{"PLAN-archive.md", "PLAN.md"} { // the archive holds this goal's items only: goals/ keeps earlier ones

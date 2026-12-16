@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -278,5 +279,21 @@ func TestProofRowsMarkEarlierGoal(t *testing.T) {
 	}
 	if !got["old"] || got["new"] {
 		t.Fatalf("%v", got)
+	}
+}
+
+func TestNewGoalMilestonesUseThisGoalsRuns(t *testing.T) {
+	dir, commit := gitRepo(t)
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("# Goal 2\n"), 0644)
+	commit(true)
+	later := time.Now().Add(time.Minute).Format("2006-01-02 15:04")
+	os.WriteFile(filepath.Join(dir, "openloop.log"), []byte("  ◯ OPENLOOP  started 2000-01-01 00:00  rev x\n  ◯ OPENLOOP  started "+later+"  rev x\n"), 0644)
+	acc := "M1: First thing — details\nM2: Second thing — details\n"
+	checks := []check{{Name: "m1", Cmd: "sh checks/m1.sh", Milestone: "M1"}, {Name: "m2", Cmd: "sh checks/m2.sh", Milestone: "M2"}}
+	now := time.Now().Unix()
+	latest := map[string]checkRun{"m1": {Pass: true, Time: now + 5}, "m2": {Pass: true, Time: 946684800}} // m2: the earlier goal's run
+	ms := goalMilestones(dir, acc, checks, latest)
+	if ms[0].State != "done" || ms[1].State == "done" {
+		t.Fatalf("want M1 done from this goal's run and M2 not from the earlier goal's: %+v", ms)
 	}
 }
