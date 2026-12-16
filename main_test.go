@@ -1010,3 +1010,16 @@ func TestGateRunsOnlyTheNamedChecks(t *testing.T) {
 		t.Fatalf("named bad: %v", f)
 	}
 }
+
+// qwenban run F 2026-12-16: on the fast plan no milestone is `- [x]`, so the first play filed none of the gaps it found.
+func TestFastPlayFilesFixes(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(fastPlan(false)), 0644)
+	if p := rolePrompt("ux", dir, "[ux] First play", ""); !strings.Contains(p, "every ACCEPTANCE.md milestone counts as closed") {
+		t.Fatal("fast plan: the tester must file fixes")
+	}
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [ ] M1 x\n"), 0644)
+	if p := rolePrompt("ux", dir, "[ux] First play", ""); strings.Contains(p, "counts as closed") {
+		t.Fatal("normal plan keeps the closed-milestone rule")
+	}
+}

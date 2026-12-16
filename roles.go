@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,6 +25,11 @@ func roleOf(line string) string {
 func rolePrompt(role, repo, line, extra string) string {
 	switch role {
 	case "ux":
+		if plan, _ := os.ReadFile(filepath.Join(repo, "PLAN.md")); bytes.Contains(plan, []byte(fastPlanMark)) {
+			// qwenban run F 2026-12-16: the first play found the full-screen redraw (flicker), --level 0 and --help, but filed
+			// nothing, as no `- [x]` milestone existed, and the goal was met with the flicker
+			extra = " Fast path: one solo session built the whole goal, so every ACCEPTANCE.md milestone counts as closed here: file a fix item for each gap against GOAL.md (its conventions included), never `later:`." + extra
+		}
 		if strings.Contains(strings.ToLower(line), "re-check") {
 			// qwen8080 2026-12-12: every re-check filed new fixes plus another re-check, so 24 of 62 increments were plays
 			extra = " This is a re-check: judge only the fixes it names. File a fix item (and one re-check) only for a named fix that is still not working; every new gap you notice goes into your NOTES.md block as `later:`, never into a new item." + extra

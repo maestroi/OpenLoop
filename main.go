@@ -1468,6 +1468,9 @@ const soloPrompt = "You are the only builder of this project in %s. Read GOAL.md
 
 const fastReleaseCheck = "test -s README.md && test -s CHANGELOG.md && " + tryItCheck
 
+// fastPlanMark heads the fast plan; the tester reads it as "every milestone is closed".
+const fastPlanMark = "Fast path: a solo session built toward the whole goal"
+
 // fastPlan: the [checks] item only when the solo session left no checks (bench 2026-12-16: in three fast runs it took
 // 9-12 min and found nothing, while the solo had verified every milestone with commands it could have kept).
 func fastPlan(withChecks bool) string {
@@ -1480,7 +1483,7 @@ func fastPlan(withChecks bool) string {
 	}
 	// the play comes first: its fixes land before the check scripts and docs are written, so those match the final code
 	// (cursorfast 2026-12-16: the play after release prep found two defects, and the docs predated their fixes)
-	return "# PLAN.md\n\nFast path: a solo session built toward the whole goal; these items judge it independently. A failing check " +
+	return "# PLAN.md\n\n" + fastPlanMark + "; these items judge it independently. A failing check " +
 		"or a tester's fix item sends the loop back to its normal path.\n\n" +
 		"- [ ] [ux] First play: a fresh tester, blind to the author's notes, installs the product the way the README says and " +
 		"uses it like a first-time person (for a game: plays it), and judges whether it is what such a person expects and what " +
