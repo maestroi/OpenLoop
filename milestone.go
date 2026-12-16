@@ -121,6 +121,18 @@ func itemIndex(planPath, line string) int {
 	return -1
 }
 
+// insertAbove puts item on the line above the unchecked item line; false if line is not in the plan.
+func insertAbove(planPath, line, item string) bool {
+	i := itemIndex(planPath, line)
+	if i < 0 {
+		return false
+	}
+	data, _ := os.ReadFile(planPath)
+	lines := strings.Split(string(data), "\n")
+	lines = append(lines[:i], append([]string{item}, lines[i:]...)...)
+	return os.WriteFile(planPath, []byte(strings.Join(lines, "\n")), 0644) == nil
+}
+
 // The commit a milestone started from, kept under .git so QA sees the whole milestone diff across loop restarts.
 func milestonePath(repo string) string { return repo + "/.git/openloop-milestone" }
 

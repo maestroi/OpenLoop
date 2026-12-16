@@ -286,6 +286,11 @@ func main() {
 				reopened[line] = true
 				log.log("QA reopened: %s", line)
 				appendNote(repo, fmt.Sprintf("- [qa] reopened %q: %s", firstLines(line, 1), firstLines(why, 3)))
+				if role == "devops" && insertAbove(planPath, line, "- [ ] fix: what QA found checking the release docs; make the product (or, if only the docs are wrong, the docs) match GOAL.md: "+strings.Join(strings.Fields(tail(why, 600)), " ")) {
+					// DevOps may not touch source, so a product defect QA finds in release prep needs a builder first
+					// (run C 2026-12-16: the flicker went back to release prep, which could only change the words)
+					gitCommit(repo, "openloop: QA's finding runs before release prep again")
+				}
 				lastFail = "\n\nQA checked this item and it is not met yet (your commits are kept; fix what QA found):\n" + tail(why, 1500)
 				if contradictionRe.MatchString(why) {
 					greens = triageEvery // QA says the item cannot be met as written: the lead rules on it before the next session
@@ -382,6 +387,9 @@ func main() {
 			}
 			if contains(changedFiles(repo, headBefore), "verify.sh") {
 				why = "session modified verify.sh, which is not allowed"
+			} else if contains(changedFiles(repo, headBefore), "GOAL.md") {
+				// bench 2026-12-16 run C: release prep rewrote GOAL.md's "redrawn in place" to match a flicker, and QA passed it
+				why = "session modified GOAL.md, which only a person changes: make the product and docs meet it instead"
 			} else if w := roleGuard(role, changedFiles(repo, headBefore)); w != "" {
 				why = w
 			} else if w := review(repo, headBefore, line, log); w != "" {

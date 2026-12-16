@@ -982,3 +982,14 @@ func TestPremiseFalseSpotted(t *testing.T) {
 		t.Fatal("a normal reply counts as disputed")
 	}
 }
+
+func TestInsertAbove(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "PLAN.md")
+	os.WriteFile(p, []byte("# P\n- [x] a\n- [ ] [devops] b\n- [ ] c\n"), 0644)
+	if !insertAbove(p, "[devops] b", "- [ ] fix: x") || insertAbove(p, "nope", "- [ ] fix: y") {
+		t.Fatal("insertAbove result")
+	}
+	if b, _ := os.ReadFile(p); string(b) != "# P\n- [x] a\n- [ ] fix: x\n- [ ] [devops] b\n- [ ] c\n" {
+		t.Fatalf("got %q", b)
+	}
+}
