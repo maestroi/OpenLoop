@@ -2,10 +2,12 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Real qwen8080 command lines (2026-12-14): the shapes keep how the program is driven and drop plumbing and heredoc bodies.
@@ -73,6 +75,23 @@ func TestVerifyOnlyRe(t *testing.T) {
 	for cmd, want := range map[string]bool{"./verify.sh": true, "./verify.sh && echo $?": true, "sh ./verify.sh": true, "./verify.sh && cargo run": false, "./checks/cpm01.sh": false} {
 		if verifyOnlyRe.MatchString(cmd) != want {
 			t.Errorf("%q: want %v", cmd, want)
+		}
+	}
+}
+
+func TestRecordedChecksDigest(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "main").Run()
+	os.WriteFile(filepath.Join(dir, "CHECKS.md"), []byte("- **ok**: `true`\n- **bad**: `false`\n- **new**: `true`\n"), 0644)
+	if d := recordedChecksDigest(dir); d != "" {
+		t.Fatalf("no runs yet: %q", d)
+	}
+	appendCheckRun(dir, checkRun{Check: "ok", Pass: true, Time: time.Now().Unix()})
+	appendCheckRun(dir, checkRun{Check: "bad", Tail: "x\nwrong output", Time: time.Now().Unix()})
+	d := recordedChecksDigest(dir)
+	for _, want := range []string{"1 pass", "`bad` (", "wrong output", "never run: `new`", "never loop over the checks"} {
+		if !strings.Contains(d, want) {
+			t.Fatalf("missing %q in %q", want, d)
 		}
 	}
 }

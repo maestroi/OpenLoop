@@ -187,3 +187,43 @@ func slowChecksDigest(repo string) string {
 	}
 	return fmt.Sprintf("\n\nOne round of the acceptance checks takes %s (%d timed checks; the DONE gate runs them all, earlier goals' included). Slowest: %s. If one costs far more than what it proves needs, add ONE `- [ ] fix: ...` item directly above the next unchecked milestone that makes the slowest one faster without making it weaker: the same inputs and the same assertions, but run headless instead of in a terminal where it does not test the terminal itself, drive a terminal with `openloop play` (waiting for text) instead of fixed sleeps, use the release build, or run a duplicate assertion once (when two checks prove the same thing, retire one in CHECKS.md with `- **<old>** retired (superseded by <new>): <why>`). Its `(check: ...)` runs the faster check and it must pass. Never drop or loosen an assertion to save time. At most one such item per review.", fmtDur(time.Duration(total)*time.Second), len(rs), strings.Join(lines, "; "))
 }
+
+// recordedChecksDigest gives the lead each acceptance check's latest recorded result, so it re-runs none of them: qwen8080's
+// lead looped over every cpm*.sh (timeout 400 each) and spent its session waiting, as the full gate had before it.
+func recordedChecksDigest(repo string) string {
+	latest := latestRuns(readCheckRuns(repo, 5000))
+	var pass int
+	var fail, none []string
+	for _, c := range acceptanceChecks(repo) {
+		r, ok := latest[c.Name]
+		switch {
+		case !ok:
+			none = append(none, "`"+c.Name+"`")
+		case r.Pass:
+			pass++
+		default:
+			last := strings.TrimSpace(r.Tail)
+			if i := strings.LastIndex(last, "\n"); i >= 0 {
+				last = last[i+1:]
+			}
+			fail = append(fail, fmt.Sprintf("`%s` (%s ago: %s)", c.Name, fmtDur(time.Since(time.Unix(r.Time, 0)).Round(time.Minute)), tail(last, 120)))
+		}
+	}
+	if pass+len(fail) == 0 {
+		return ""
+	}
+	top := func(l []string) string {
+		if len(l) > 15 {
+			return strings.Join(l[:15], ", ") + fmt.Sprintf(" and %d more", len(l)-15)
+		}
+		return strings.Join(l, ", ")
+	}
+	s := fmt.Sprintf("\n\nThe loop's latest recorded check results stand in for running them: %d pass", pass)
+	if len(fail) > 0 {
+		s += "; failing: " + top(fail)
+	}
+	if len(none) > 0 {
+		s += "; never run: " + top(none)
+	}
+	return s + ". Run only a failing or never-run check whose output you need, one at a time; never loop over the checks and never re-run one that passes (the DONE gate re-runs them all)."
+}
