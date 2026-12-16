@@ -1545,15 +1545,32 @@ func changedProtected(repo, base string) []string {
 // increment path rejects such a change, the solo path committed it (qwen8080 2026-12-15: a session rewrote the user's
 // "*BYE returns to the shell" as "returns to CP/M", and the lead later closed the user's ticket on that line).
 func restoreProtected(repo, base string) []string {
-	var put []string
+	var put, failed []string
+	var created, changed []string
 	for _, f := range changedProtected(repo, base) {
-		restore := exec.Command("git", "-C", repo, "checkout", base, "--", f)
 		if exec.Command("git", "-C", repo, "cat-file", "-e", base+":"+f).Run() != nil {
-			restore = exec.Command("git", "-C", repo, "rm", "-q", "-f", "--", f) // the session created it: remove it
+			created = append(created, f)
+		} else {
+			changed = append(changed, f)
 		}
-		if restore.Run() == nil {
+	}
+	// removals first: on a case-insensitive filesystem (macOS) removing goal.md after restoring GOAL.md deletes the restore
+	for _, f := range created {
+		if exec.Command("git", "-C", repo, "rm", "-q", "-f", "--", f).Run() == nil {
 			put = append(put, f)
+		} else {
+			failed = append(failed, f)
 		}
+	}
+	for _, f := range changed {
+		if exec.Command("git", "-C", repo, "checkout", base, "--", f).Run() == nil {
+			put = append(put, f)
+		} else {
+			failed = append(failed, f)
+		}
+	}
+	if len(failed) > 0 {
+		fmt.Fprintf(os.Stderr, "openloop: could not put back %s; it stays changed\n", strings.Join(failed, ", "))
 	}
 	if len(put) > 0 {
 		gitCommit(repo, "openloop: put back "+strings.Join(put, ", ")+" (only a person changes them)")
