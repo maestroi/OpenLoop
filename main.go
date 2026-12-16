@@ -1426,12 +1426,24 @@ const soloPrompt = "You are the only builder of this project in %s. Read GOAL.md
 	"works by building it, running the tests and using it the way a person would (for a terminal program, drive it with " +
 	"`openloop play` as TOOLS.md shows: start it, press the keys a person would, look at the screen); fix whatever does not " +
 	"hold; if it does not exist yet, build it. Keep ./verify.sh passing. Commit as you go, with messages saying what changed. " +
+	"Keep each milestone's proof as you verify it: a small script checks/mN.sh per ACCEPTANCE.md milestone that exits 0 exactly " +
+	"when it holds, judged from the product as a person sees it (run it, drive it with `openloop play`), never needing a merge, " +
+	"a pushed tag or a published release, each listed in CHECKS.md as `- **mN** (MN): `sh checks/mN.sh``. " +
 	"Finally append a short `- [solo]` block to NOTES.md: what you verified (each command and its real output) and what you " +
 	"could not. Do not create DONE: independent checks and a tester decide whether the goal is met."
 
 const fastReleaseCheck = "test -s README.md && test -s CHANGELOG.md && " + tryItCheck
 
-func fastPlan() string {
+// fastPlan: the [checks] item only when the solo session left no checks (bench 2026-12-16: in three fast runs it took
+// 9-12 min and found nothing, while the solo had verified every milestone with commands it could have kept).
+func fastPlan(withChecks bool) string {
+	checks := ""
+	if withChecks {
+		checks = "- [ ] [checks] One small check script per ACCEPTANCE.md milestone, checks/m1.sh, checks/m2.sh, …, each exiting 0 exactly " +
+			"when that milestone is met, judged from the product as a person would see it (run it, drive it with `openloop play`), " +
+			"never from PLAN.md, NOTES.md or the author's claims, and never needing a merge, a pushed tag or a published release (prove a release locally); list each in CHECKS.md as `- **mN** (MN): `sh checks/mN.sh``; " +
+			"run each once and record in NOTES.md which pass (check: ls checks/m1.sh)\n"
+	}
 	// the play comes first: its fixes land before the check scripts and docs are written, so those match the final code
 	// (cursorfast 2026-12-16: the play after release prep found two defects, and the docs predated their fixes)
 	return "# PLAN.md\n\nFast path: a solo session built toward the whole goal; these items judge it independently. A failing check " +
@@ -1439,10 +1451,7 @@ func fastPlan() string {
 		"- [ ] [ux] First play: a fresh tester, blind to the author's notes, installs the product the way the README says and " +
 		"uses it like a first-time person (for a game: plays it), and judges whether it is what such a person expects and what " +
 		"GOAL.md promises\n" +
-		"- [ ] [checks] One small check script per ACCEPTANCE.md milestone, checks/m1.sh, checks/m2.sh, …, each exiting 0 exactly " +
-		"when that milestone is met, judged from the product as a person would see it (run it, drive it with `openloop play`), " +
-		"never from PLAN.md, NOTES.md or the author's claims, and never needing a merge, a pushed tag or a published release (prove a release locally); list each in CHECKS.md as `- **mN** (MN): `sh checks/mN.sh``; " +
-		"run each once and record in NOTES.md which pass (check: ls checks/m1.sh)\n" +
+		checks +
 		"- [ ] [devops] Release prep: README covers every user-facing feature of GOAL.md, CHANGELOG.md has this goal's section, " +
 		"TRY-IT.md is " + tryItGuide + " (check: `" + fastReleaseCheck + "`)\n"
 }
@@ -1458,7 +1467,7 @@ func fastStart(repo string, log *logger) bool {
 		log.log("fast path: the solo session did not finish; planning the full loop from the code as it is")
 		return false
 	}
-	if err := os.WriteFile(repo+"/PLAN.md", []byte(fastPlan()), 0644); err != nil {
+	if err := os.WriteFile(repo+"/PLAN.md", []byte(fastPlan(len(readChecks(repo)) == 0)), 0644); err != nil {
 		return false
 	}
 	gitCommit(repo, "openloop: fast-path plan")

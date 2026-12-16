@@ -950,7 +950,10 @@ func TestTryItCheckNeedsGuideAfterGoal(t *testing.T) {
 
 func TestFastPlanChecksParse(t *testing.T) {
 	var lines []string
-	for _, l := range strings.Split(fastPlan(), "\n") {
+	if n := strings.Count(fastPlan(false), "- [ ]"); n != 2 || strings.Contains(fastPlan(false), "[checks]") {
+		t.Fatalf("with the solo's checks the plan is the play and release prep, got %d items", n)
+	}
+	for _, l := range strings.Split(fastPlan(true), "\n") {
 		if strings.HasPrefix(l, "- [ ]") {
 			lines = append(lines, l)
 		}
