@@ -1487,11 +1487,17 @@ func fastStart(repo string, log *logger) bool {
 	log.log("fast path: one solo session toward the whole goal, then independent checks and a tester")
 	defer func(prev string) { curIncrement = prev }(curIncrement)
 	curIncrement = "the whole goal (fast path: build or fix, try it like a person, commit)"
+	before := gitHead(repo)
 	ok := runSession(repo, "solo", modelFor("increment", 0), fmt.Sprintf(soloPrompt, repo), log)
 	gitCommit(repo, "openloop: solo")
 	if !ok {
-		log.log("fast path: the solo session did not finish; planning the full loop from the code as it is")
-		return false
+		// a solo cut off by its cap with green work keeps the fast path: the tester, the gate and the lead's re-plan find
+		// what is missing (run E goal 2, 2026-12-16: cut at 45m with M1-M4 already passing, then 7m of full planning)
+		if _, err := verify(repo); gitHead(repo) == before || err != nil {
+			log.log("fast path: the solo session did not finish; planning the full loop from the code as it is")
+			return false
+		}
+		log.log("fast path: the solo session was cut off, but its work passes verify.sh; the judges find what is missing")
 	}
 	if err := os.WriteFile(repo+"/PLAN.md", []byte(fastPlan(len(readChecks(repo)) == 0)), 0644); err != nil {
 		return false
