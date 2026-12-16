@@ -1015,6 +1015,12 @@ func TestGateRunsOnlyTheNamedChecks(t *testing.T) {
 func TestFastPlayFilesFixes(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(fastPlan(nil)), 0644)
+	if p := rolePrompt("ux", dir, "[ux] re-check: the flicker fix", ""); !strings.Contains(p, recheckBudget) || strings.Contains(p, fullPlayBudget) {
+		t.Fatal("a re-check keeps the first play's budget")
+	}
+	if p := rolePrompt("ux", dir, "[ux] First play", ""); !strings.Contains(p, fullPlayBudget) {
+		t.Fatal("the first play lost its budget")
+	}
 	if p := rolePrompt("ux", dir, "[ux] First play", ""); !strings.Contains(p, fastFixRule) || strings.Contains(p, "Fix items are only for milestones already closed") {
 		t.Fatal("fast plan: the tester must file fixes, with no closed-milestone rule left to contradict it")
 	}
