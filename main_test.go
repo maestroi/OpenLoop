@@ -1015,11 +1015,11 @@ func TestGateRunsOnlyTheNamedChecks(t *testing.T) {
 func TestFastPlayFilesFixes(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(fastPlan(nil)), 0644)
-	if p := rolePrompt("ux", dir, "[ux] First play", ""); !strings.Contains(p, "every ACCEPTANCE.md milestone counts as closed") {
-		t.Fatal("fast plan: the tester must file fixes")
+	if p := rolePrompt("ux", dir, "[ux] First play", ""); !strings.Contains(p, fastFixRule) || strings.Contains(p, "Fix items are only for milestones already closed") {
+		t.Fatal("fast plan: the tester must file fixes, with no closed-milestone rule left to contradict it")
 	}
 	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [ ] M1 x\n"), 0644)
-	if p := rolePrompt("ux", dir, "[ux] First play", ""); strings.Contains(p, "counts as closed") {
+	if p := rolePrompt("ux", dir, "[ux] First play", ""); strings.Contains(p, "counts as closed") || !strings.Contains(p, closedOnlyRule) {
 		t.Fatal("normal plan keeps the closed-milestone rule")
 	}
 }
