@@ -77,3 +77,9 @@ Success: fast-on reaches goal met at least 2x sooner with no more bugs left than
 The normal loop on the same start had run 1h15 with 9 items open when stopped; plain opencode took 6 min and missed the
 flicker and `--help`. Changes from this run (0a0eb3c): the tester plays first, then the check scripts and release prep,
 so docs and checks see the final code; no QA on a tester's play in fast mode.
+
+**Bench goal 1 from empty, fast** (2026-12-16, 0a0eb3c): solo 24 min; first play, check scripts and release prep found
+nothing; the lead found the flicker; its fix was green at **1h12** (normal loop: done in 3h55). The play script passes on
+the result (Esc, burst solve and undo, flag errors with exit 1, one full-screen clear at start). The run then stalled: its
+ACCEPTANCE M7 needed a merge and a pushed tag, which the bench only does after DONE. Fixed in 6acb224: no acceptance check
+may need a merge, a pushed tag or a published release.
