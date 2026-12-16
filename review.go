@@ -559,6 +559,11 @@ func recoverLeftover(repo string, log *logger) {
 // A passing QA appends its evidence to NOTES.md; a failing or silent QA rejects the attempt. A QA session that cannot run
 // is retried (a model outage is waited out) and never passes the work unverified. OPENLOOP_QA=off disables it.
 func qa(repo, head, line string, log *logger) string {
+	if strings.HasPrefix(line, coverageItem) {
+		if missing := missingProofs(repo); len(missing) > 0 {
+			return "CHECKS.md still lacks current-goal checks for " + strings.Join(missing, ", ") + ". Use unique names and tag each with its milestone."
+		}
+	}
 	if os.Getenv("OPENLOOP_QA") == "off" {
 		return ""
 	}
@@ -619,6 +624,29 @@ var leadPlanEmpty bool
 
 // planEmptyNote: with no unchecked items left the lead also does what the refine session used to.
 const planEmptyNote = "\n\nNo unchecked items remain in PLAN.md. Reconsider each blocked `- [!]` item using NOTES.md: if it is still needed, add a different approach as a new `- [ ]` item (leave the `- [!]` line). Every unmet GOAL.md success criterion or ACCEPTANCE.md milestone becomes one `- [ ]` item. A check whose only failing part is the release tag or release that exists only after a person merges (OpenLoop tags after the merge) counts as passing: the DONE gate re-runs it with that tag set. Only if every check you ran passes and every GOAL.md criterion is met, create a file named DONE with the evidence (each command and its key real output)."
+
+// nextWork coalesces startup, scheduled and end-of-plan reviews. A lead that
+// starts with work can prune the last item, but only an empty-plan review
+// can claim DONE. Never run two empty-plan reviews for the same decision.
+func nextWork(repo string, greens *int, log *logger) (string, int, error) {
+	plan := repo + "/PLAN.md"
+	line, idx, err := nextIncrement(plan)
+	if err == nil && line != "" && *greens >= triageEvery {
+		maybeTriage(repo, greens, log)
+		line, idx, err = nextIncrement(plan)
+	}
+	if err != nil || line != "" {
+		return line, idx, err
+	}
+	log.log("plan exhausted: the lead checks the goal and re-plans")
+	*greens = triageEvery
+	maybeTriage(repo, greens, log)
+	line, idx, err = nextIncrement(plan)
+	if line != "" && os.Remove(repo+"/DONE") == nil {
+		gitCommit(repo, "openloop: DONE not trusted, triage found failing checks")
+	}
+	return line, idx, err
+}
 
 // maybeTriage turns failing ground-truth checks (test ROMs, reference-image compares, the evidence script) into narrow PLAN.md
 // increments, so wrong output drives the plan instead of unit-test greens alone. It only edits PLAN.md/HINTS.md; the model still does the debugging.

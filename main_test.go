@@ -953,10 +953,10 @@ func TestTryItCheckNeedsGuideAfterGoal(t *testing.T) {
 
 func TestFastPlanChecksParse(t *testing.T) {
 	var lines []string
-	if n := strings.Count(fastPlan(false), "- [ ]"); n != 2 || strings.Contains(fastPlan(false), "[checks]") {
+	if n := strings.Count(fastPlan(nil), "- [ ]"); n != 2 || strings.Contains(fastPlan(nil), "[checks]") {
 		t.Fatalf("with the solo's checks the plan is the play and release prep, got %d items", n)
 	}
-	for _, l := range strings.Split(fastPlan(true), "\n") {
+	for _, l := range strings.Split(fastPlan([]string{"M2", "M4"}), "\n") {
 		if strings.HasPrefix(l, "- [ ]") {
 			lines = append(lines, l)
 		}
@@ -967,8 +967,8 @@ func TestFastPlanChecksParse(t *testing.T) {
 	if got := milestoneCheck(lines[0]); got != "" || roleOf(strings.TrimPrefix(lines[0], "- [ ] ")) != "ux" {
 		t.Fatalf("the first play has no check and is a tester's: %q %q", got, roleOf(strings.TrimPrefix(lines[0], "- [ ] ")))
 	}
-	if got := milestoneCheck(lines[1]); got != "ls checks/m1.sh" {
-		t.Fatalf("checks item parses to %q", got)
+	if milestoneCheck(lines[1]) != "" || !strings.HasPrefix(lines[1], "- [ ] "+coverageItem+" for M2, M4.") {
+		t.Fatalf("wrong coverage item: %q", lines[1])
 	}
 	if got := milestoneCheck(lines[2]); got != fastReleaseCheck {
 		t.Fatalf("release prep parses to %q", got)
@@ -1014,7 +1014,7 @@ func TestGateRunsOnlyTheNamedChecks(t *testing.T) {
 // qwenban run F 2026-12-16: on the fast plan no milestone is `- [x]`, so the first play filed none of the gaps it found.
 func TestFastPlayFilesFixes(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(fastPlan(false)), 0644)
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(fastPlan(nil)), 0644)
 	if p := rolePrompt("ux", dir, "[ux] First play", ""); !strings.Contains(p, "every ACCEPTANCE.md milestone counts as closed") {
 		t.Fatal("fast plan: the tester must file fixes")
 	}

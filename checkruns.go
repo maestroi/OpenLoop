@@ -15,13 +15,15 @@ import (
 )
 
 type checkRun struct {
-	Check  string   `json:"check"`
-	Commit string   `json:"commit"`
-	Time   int64    `json:"time"`
-	Pass   bool     `json:"pass"`
-	Metric *float64 `json:"metric,omitempty"`
-	Tail   string   `json:"tail,omitempty"`
-	Secs   int64    `json:"secs,omitempty"` // how long the check took (the slow-check digest reads it)
+	Check      string   `json:"check"`
+	Commit     string   `json:"commit"`
+	CommandKey string   `json:"commandKey,omitempty"`
+	LocalTag   string   `json:"localTag,omitempty"`
+	Time       int64    `json:"time"`
+	Pass       bool     `json:"pass"`
+	Metric     *float64 `json:"metric,omitempty"`
+	Tail       string   `json:"tail,omitempty"`
+	Secs       int64    `json:"secs,omitempty"` // how long the check took (the slow-check digest reads it)
 }
 
 const checkRunsReadMax = 1 << 20

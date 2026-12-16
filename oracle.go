@@ -11,6 +11,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"html"
 	"io"
@@ -498,10 +499,33 @@ func runCheck(dir, cmd string) bool {
 
 // recordCheck runs a check, times it and appends its run (the result, the output's tail and the duration).
 func recordCheck(repo, name, cmd, head string) (bool, string) {
+	return recordAttempt(repo, cmd, checkRun{Check: name, Commit: head})
+}
+
+func recordAttempt(repo, cmd string, r checkRun) (bool, string) {
 	t := time.Now()
 	ok, out := runCheckOut(repo, cmd)
-	appendCheckRun(repo, checkRun{Check: name, Commit: head, Time: time.Now().Unix(), Pass: ok, Metric: parseMetric(out), Tail: redact(out), Secs: int64(time.Since(t).Seconds())})
+	r.Time, r.Secs = time.Now().Unix(), int64(time.Since(t).Seconds())
+	r.Pass, r.Metric, r.Tail = ok, parseMetric(out), redact(out)
+	if r.LocalTag != "" {
+		r.Tail = "Temporary local tag " + r.LocalTag + "\n" + r.Tail
+	}
+	appendCheckRun(repo, r)
 	return ok, out
+}
+
+// The gate accepts a check under either setup. History selects the order,
+// never the verdict. Record both attempts so the lead sees the final result.
+func gateCheck(repo, head string, c check, taggedFirst map[string]bool) bool {
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Name+"\x00"+c.Cmd)))
+	run := func(tag string) bool {
+		ok, _ := recordAttempt(repo, c.Cmd, checkRun{Check: c.Name, Commit: head, CommandKey: key, LocalTag: tag})
+		return ok
+	}
+	if taggedFirst[key] {
+		return withReleaseTag(repo, run) || run("")
+	}
+	return run("") || withReleaseTag(repo, run)
 }
 
 // runCheckOut is runCheck that also returns the last 2 KB of the combined output.

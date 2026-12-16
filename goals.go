@@ -312,6 +312,11 @@ var cargoVersionRe = regexp.MustCompile(`(?m)^version\s*=\s*"([^"]+)"`)
 // (qwen8080 2026-12-16: about 8h of sessions on an M7 gate whose one red clause was that tag).
 // ponytail: a check reading the remote's tags (ls-remote) still fails here; teach it the remote when one does.
 func passesOnceTagged(repo, cmd string) bool {
+	return withReleaseTag(repo, func(string) bool { return runCheck(repo, cmd) })
+}
+
+// Remove the temporary local tag before the loop moves to another check.
+func withReleaseTag(repo string, check func(tag string) bool) bool {
 	v := projectVersion(repo, "")
 	if v == "" {
 		return false
@@ -324,8 +329,7 @@ func passesOnceTagged(repo, cmd string) bool {
 		return false
 	}
 	defer exec.Command("git", "-C", repo, "tag", "-d", tag).Run()
-	ok, _ := runCheckOut(repo, cmd)
-	return ok
+	return check(tag)
 }
 
 func projectVersion(repo, rev string) string {

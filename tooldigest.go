@@ -193,7 +193,7 @@ func slowChecksDigest(repo string) string {
 func recordedChecksDigest(repo string) string {
 	latest := latestRuns(readCheckRuns(repo, 5000))
 	var pass int
-	var fail, none []string
+	var fail, none, tagged []string
 	for _, c := range acceptanceChecks(repo) {
 		r, ok := latest[c.Name]
 		switch {
@@ -201,6 +201,9 @@ func recordedChecksDigest(repo string) string {
 			none = append(none, "`"+c.Name+"`")
 		case r.Pass:
 			pass++
+			if r.LocalTag != "" {
+				tagged = append(tagged, "`"+c.Name+"`")
+			}
 		default:
 			last := strings.TrimSpace(r.Tail)
 			if i := strings.LastIndex(last, "\n"); i >= 0 {
@@ -219,6 +222,9 @@ func recordedChecksDigest(repo string) string {
 		return strings.Join(l, ", ")
 	}
 	s := fmt.Sprintf("\n\nThe loop's latest recorded check results stand in for running them: %d pass", pass)
+	if len(tagged) > 0 {
+		s += "; passed with a temporary local release tag: " + top(tagged)
+	}
 	if len(fail) > 0 {
 		s += "; failing: " + top(fail)
 	}
