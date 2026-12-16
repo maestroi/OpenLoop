@@ -1530,6 +1530,23 @@ func fastPlan(missing []string) string {
 		"TRY-IT.md is " + tryItGuide + " (check: `" + fastReleaseCheck + "`)\n"
 }
 
+// restoreProtected puts GOAL.md and verify.sh back to base when a session changed them, keeping the rest of its work: the
+// increment path rejects such a change, the solo path committed it (qwen8080 2026-12-15: a session rewrote the user's
+// "*BYE returns to the shell" as "returns to CP/M", and the lead later closed the user's ticket on that line).
+func restoreProtected(repo, base string) []string {
+	var put []string
+	for _, f := range []string{"GOAL.md", "verify.sh"} {
+		if contains(changedFiles(repo, base), f) {
+			exec.Command("git", "-C", repo, "checkout", base, "--", f).Run()
+			put = append(put, f)
+		}
+	}
+	if len(put) > 0 {
+		gitCommit(repo, "openloop: put back "+strings.Join(put, ", ")+" (only a person changes them)")
+	}
+	return put
+}
+
 // fastStart writes the judging plan when the solo finishes or leaves verified progress.
 func fastStart(repo string, log *logger) bool {
 	log.log("fast path: one solo session toward the whole goal, then independent checks and a tester")
@@ -1538,6 +1555,9 @@ func fastStart(repo string, log *logger) bool {
 	before := gitHead(repo)
 	ok := runSession(repo, "solo", modelFor("increment", 0), fmt.Sprintf(soloPrompt, repo), log)
 	gitCommit(repo, "openloop: solo")
+	if put := restoreProtected(repo, before); len(put) > 0 {
+		log.log("fast path: the solo changed %s; put back as it was (only a person changes them)", strings.Join(put, ", "))
+	}
 	if !ok {
 		// a solo cut off by its cap with green work keeps the fast path: the tester, the gate and the lead's re-plan find
 		// what is missing (run E goal 2, 2026-12-16: cut at 45m with M1-M4 already passing, then 7m of full planning)

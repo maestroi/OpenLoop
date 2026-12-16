@@ -1039,3 +1039,23 @@ func TestUnitOfCgroup(t *testing.T) {
 		t.Fatal("stop must end us, a stray signal must not")
 	}
 }
+
+func TestRestoreProtectedKeepsTheRest(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "main").Run()
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("BYE returns to the shell\n"), 0644)
+	gitCommit(dir, "goal")
+	base := gitHead(dir)
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("BYE returns to CP/M\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0644)
+	gitCommit(dir, "solo")
+	if put := restoreProtected(dir, base); len(put) != 1 || put[0] != "GOAL.md" {
+		t.Fatalf("put back %v", put)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "GOAL.md")); string(b) != "BYE returns to the shell\n" || gitDirty(dir) {
+		t.Fatalf("GOAL.md %q, dirty %v", b, gitDirty(dir))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "main.go")); err != nil {
+		t.Fatal("the solo's other work was lost")
+	}
+}
