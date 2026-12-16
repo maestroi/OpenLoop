@@ -947,3 +947,24 @@ func TestTryItCheckNeedsGuideAfterGoal(t *testing.T) {
 		t.Fatal("a guide newer than GOAL.md failed")
 	}
 }
+
+func TestFastPlanChecksParse(t *testing.T) {
+	var lines []string
+	for _, l := range strings.Split(fastPlan(), "\n") {
+		if strings.HasPrefix(l, "- [ ]") {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) != 3 {
+		t.Fatalf("want 3 items, got %d", len(lines))
+	}
+	if got := milestoneCheck(lines[0]); got != "ls checks/m1.sh" {
+		t.Fatalf("checks item parses to %q", got)
+	}
+	if got := milestoneCheck(lines[1]); got != fastReleaseCheck {
+		t.Fatalf("release prep parses to %q", got)
+	}
+	if got := milestoneCheck(lines[2]); got != "" {
+		t.Fatalf("the release play has no check, got %q", got)
+	}
+}

@@ -728,6 +728,9 @@ func preflight(repo string, log *logger) bool {
 		if _, err := os.Stat(repo + "/" + s.file); err == nil {
 			continue
 		}
+		if s.file == "PLAN.md" && os.Getenv("OPENLOOP_FAST") == "on" && fastStart(repo, log) {
+			continue
+		}
 		log.log("%s missing, bootstrapping", s.file)
 		if !runSession(repo, "bootstrap "+s.file, modelFor("bootstrap", 0), fmt.Sprintf(s.prompt, repo), log) {
 			log.log("bootstrap of %s failed", s.file)
@@ -805,6 +808,8 @@ func timeoutFor(name string) time.Duration {
 		return 12 * time.Minute // editing PLAN.md, not debugging: a longer one is a spiral
 	case "increment":
 		return incrementTimeout
+	case "solo":
+		return 45 * time.Minute // the fast path's cap: past it the full loop takes over
 	case "review", "qa":
 		return 10 * time.Minute
 	case "handoff":
@@ -1405,4 +1410,49 @@ func boundSSH() {
 		cur = "ssh"
 	}
 	os.Setenv("GIT_SSH_COMMAND", cur+opts)
+}
+
+// Fast path (OPENLOOP_FAST=on, docs/plans/2026-12-16-fast-path-design.md): one solo session builds or fixes toward the
+// whole goal, as a person would ask a single agent; then the judges run as the only plan items (check scripts written by a
+// session that did not build it, release prep, a blind tester play). A failing judge puts the loop on its normal path:
+// the lead plans the rest from there. Same model, same start, plain opencode fixed Cursor's Sokoban in 6 min where the
+// loop took 1h15 (2026-12-16).
+const soloPrompt = "You are the only builder of this project in %s. Read GOAL.md, REFERENCES.md, TOOLS.md and ACCEPTANCE.md. " +
+	"Make everything under GOAL.md's \"Success looks like\" and \"Done means\" hold: if code exists, first find out what really " +
+	"works by building it, running the tests and using it the way a person would (for a terminal program, drive it with " +
+	"`openloop play` as TOOLS.md shows: start it, press the keys a person would, look at the screen); fix whatever does not " +
+	"hold; if it does not exist yet, build it. Keep ./verify.sh passing. Commit as you go, with messages saying what changed. " +
+	"Finally append a short `- [solo]` block to NOTES.md: what you verified (each command and its real output) and what you " +
+	"could not. Do not create DONE: independent checks and a tester decide whether the goal is met."
+
+const fastReleaseCheck = "test -s README.md && test -s CHANGELOG.md && " + tryItCheck
+
+func fastPlan() string {
+	return "# PLAN.md\n\nFast path: a solo session built toward the whole goal; these items judge it independently. A failing check " +
+		"or a tester's fix item sends the loop back to its normal path.\n\n" +
+		"- [ ] [checks] One small check script per ACCEPTANCE.md milestone, checks/m1.sh, checks/m2.sh, …, each exiting 0 exactly " +
+		"when that milestone is met, judged from the product as a person would see it (run it, drive it with `openloop play`), " +
+		"never from PLAN.md, NOTES.md or the author's claims; list each in CHECKS.md as `- **mN** (MN): `sh checks/mN.sh``; " +
+		"run each once and record in NOTES.md which pass (check: ls checks/m1.sh)\n" +
+		"- [ ] [devops] Release prep: README covers every user-facing feature of GOAL.md, CHANGELOG.md has this goal's section, " +
+		"TRY-IT.md is " + tryItGuide + " (check: `" + fastReleaseCheck + "`)\n" +
+		"- [ ] [ux] Release play: a fresh tester, blind to the author's notes, installs the product the way the README says and " +
+		"uses it like a first-time person (for a game: plays it), and judges whether it is what such a person expects\n"
+}
+
+// fastStart runs the solo session and writes the judging plan. False (solo failed or timed out): bootstrap PLAN.md as usual.
+func fastStart(repo string, log *logger) bool {
+	log.log("fast path: one solo session toward the whole goal, then independent checks and a tester")
+	ok := runSession(repo, "solo", modelFor("increment", 0), fmt.Sprintf(soloPrompt, repo), log)
+	gitCommit(repo, "openloop: solo")
+	if !ok {
+		log.log("fast path: the solo session did not finish; planning the full loop from the code as it is")
+		return false
+	}
+	if err := os.WriteFile(repo+"/PLAN.md", []byte(fastPlan()), 0644); err != nil {
+		return false
+	}
+	gitCommit(repo, "openloop: fast-path plan")
+	planBootstrapped = true
+	return true
 }

@@ -1,0 +1,60 @@
+# Fast path: one solo session first, the full loop only when it is needed
+
+## Why
+
+The same model on the same card, starting from the same code (Cursor's Sokoban at 2c0321b), 2026-12-16:
+
+| | plain opencode, one session | OpenLoop (cursorban) |
+|---|---|---|
+| `--level 0`, unknown flag | 2 min | 25 min |
+| freeze after Esc | 5 min | 1h00 |
+| flicker (full clear every frame) | missed | 1h08 |
+| total | 6 min | 1h15, stopped before done |
+
+Before the loop's first fix it had spent ~18 min on setup (PLAN.md 8m, a lead 7m), 7 min writing check scripts, and
+5-6 min per tester play plus a QA reopen. The model can do the work; the process is the cost. What the loop adds that a
+solo session lacks: an independent judge (checks from ACCEPTANCE.md, a blind tester), so a miss like the flicker is caught.
+
+## Design
+
+At a goal start, after verify.sh and ACCEPTANCE.md are bootstrapped (both cheap, ~2.5 min, and they define "done"
+independently of the builder):
+
+1. **Solo.** One builder session gets the goal as a person would give it: GOAL.md, REFERENCES.md, TOOLS.md
+   (`openloop play`), "make everything under Success and Done hold; build, test and use it the way a person would; commit
+   as you go". Time cap 45 min. It may write DONE.
+2. **Judge.** Independent of the solo session, in this order, stopping at the first failure:
+   - verify.sh;
+   - a check script per ACCEPTANCE.md milestone, written by a separate session that has not seen the solo session
+     (today's `[checks]` item);
+   - one blind tester play (today's `[ux] Release play`).
+3. **Done or fall back.** All pass: release prep and TRY-IT.md as today, then the goal is met. Anything fails, or solo
+   hits its cap: the findings go to NOTES.md and the loop continues as today (bootstrap PLAN.md from the code as it now
+   is, milestones, testers). The fallback starts from more working code than an empty repo, so it costs less than now.
+
+Nothing else changes: the gate (`goalMet`), the release-after-merge rules, the roles in the fallback.
+
+## Cost and risk
+
+- Best case (small goals, fixing existing code): minutes of solo plus ~15 min of judging, instead of hours.
+- Worst case: the 45-min cap is added on top of today's loop. The fallback bounds it.
+- A small model in one long session can lose the thread (compaction on a 168K context). The cap and the judge catch it;
+  the bench measures how often.
+- Untested: building from an empty repo solo (the opencode test only checked and fixed existing code). Goal 1 of the
+  Sokoban bench is the test.
+
+## Implementation (small)
+
+- `preflight`: after ACCEPTANCE.md, if `OPENLOOP_FAST=on` and no PLAN.md: run the solo session (`timeoutFor("solo")` = 45 min).
+- Then queue, as the only PLAN.md items, `[checks]`, `[ux] Release play`, release prep, try-it; the existing loop runs them.
+  A failing check or a tester's `fix:` item puts the loop on its normal path: the lead plans the rest from there.
+- Off by default; on per project in its .env.
+
+## How we measure
+
+Bench (Sokoban), `OPENLOOP_FAST=on` vs off, same rev otherwise:
+- wall time to goal met, for goal 1 (from empty) and the cursorban start (from Cursor's code);
+- person-visible bugs left: the fixed play script (Esc then keys, burst solve, flags, flicker count) on the result;
+- how often solo hands over to the fallback, and how much of the fallback's time it saved.
+
+Success: fast-on reaches goal met at least 2x sooner with no more bugs left than fast-off.
