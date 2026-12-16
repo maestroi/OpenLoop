@@ -1058,4 +1058,13 @@ func TestRestoreProtectedKeepsTheRest(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "main.go")); err != nil {
 		t.Fatal("the solo's other work was lost")
 	}
+	base = gitHead(dir)
+	os.WriteFile(filepath.Join(dir, "goal.md"), []byte("a second goal\n"), 0644) // created under another case
+	gitCommit(dir, "solo 2")
+	if put := restoreProtected(dir, base); len(put) != 1 || put[0] != "goal.md" {
+		t.Fatalf("put back %v", put)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "goal.md")); err == nil || gitDirty(dir) {
+		t.Fatal("a goal file the session created must be removed")
+	}
 }

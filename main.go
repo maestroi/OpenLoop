@@ -394,7 +394,7 @@ func main() {
 			}
 			if contains(changedFiles(repo, headBefore), "verify.sh") {
 				why = "session modified verify.sh, which is not allowed"
-			} else if contains(changedFiles(repo, headBefore), "GOAL.md") {
+			} else if len(changedProtected(repo, headBefore)) > 0 {
 				// bench 2026-12-16 run C: release prep rewrote GOAL.md's "redrawn in place" to match a flicker, and QA passed it
 				why = "session modified GOAL.md, which only a person changes: make the product and docs meet it instead"
 			} else if w := roleGuard(role, changedFiles(repo, headBefore)); w != "" {
@@ -1530,14 +1530,28 @@ func fastPlan(missing []string) string {
 		"TRY-IT.md is " + tryItGuide + " (check: `" + fastReleaseCheck + "`)\n"
 }
 
+// changedProtected lists the changed files only a person changes: the repo's goal file (any spelling or case) and verify.sh.
+func changedProtected(repo, base string) []string {
+	var out []string
+	for _, c := range changedFiles(repo, base) {
+		if strings.EqualFold(c, goalFile) || strings.EqualFold(c, "GOAL.md") || c == "verify.sh" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // restoreProtected puts GOAL.md and verify.sh back to base when a session changed them, keeping the rest of its work: the
 // increment path rejects such a change, the solo path committed it (qwen8080 2026-12-15: a session rewrote the user's
 // "*BYE returns to the shell" as "returns to CP/M", and the lead later closed the user's ticket on that line).
 func restoreProtected(repo, base string) []string {
 	var put []string
-	for _, f := range []string{"GOAL.md", "verify.sh"} {
-		if contains(changedFiles(repo, base), f) {
-			exec.Command("git", "-C", repo, "checkout", base, "--", f).Run()
+	for _, f := range changedProtected(repo, base) {
+		restore := exec.Command("git", "-C", repo, "checkout", base, "--", f)
+		if exec.Command("git", "-C", repo, "cat-file", "-e", base+":"+f).Run() != nil {
+			restore = exec.Command("git", "-C", repo, "rm", "-q", "-f", "--", f) // the session created it: remove it
+		}
+		if restore.Run() == nil {
 			put = append(put, f)
 		}
 	}
