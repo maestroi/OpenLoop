@@ -111,10 +111,13 @@ func benchSolutions() map[int]string {
 // benchScore is what the bench's own checker found: goal 1 levels the game reports solved for the reference solution
 // (and the checker agrees), goal 2 hard levels its solver answered correctly in time.
 type benchScore struct {
-	Replay   int `json:"replay"`
-	ReplayOf int `json:"replayOf"`
-	Solve    int `json:"solve"`
-	SolveOf  int `json:"solveOf"`
+	Replay   int    `json:"replay"`
+	ReplayOf int    `json:"replayOf"`
+	Solve    int    `json:"solve"`
+	SolveOf  int    `json:"solveOf"`
+	UX       int    `json:"ux,omitempty"` // uxQwenban: GOAL.md statements a person sees, which replay and solve miss
+	UXOf     int    `json:"uxOf,omitempty"`
+	UXFailed string `json:"uxFailed,omitempty"` // comma-separated check names
 }
 
 // The level sets the scorer uses; variables so tests can use small fixtures.

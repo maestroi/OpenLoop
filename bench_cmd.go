@@ -224,8 +224,8 @@ func (c *controller) benchRun(name string, runs int, budget time.Duration) error
 		if err := os.WriteFile(f, b, 0644); err != nil {
 			return err
 		}
-		fmt.Printf("run %d: %s in %s, replay %d/%d, solve %d/%d -> %s\n", n, outcome, time.Since(start).Round(time.Minute),
-			score.Replay, score.ReplayOf, score.Solve, score.SolveOf, f)
+		fmt.Printf("run %d: %s in %s, replay %d/%d, solve %d/%d, ux %s %s -> %s\n", n, outcome, time.Since(start).Round(time.Minute),
+			score.Replay, score.ReplayOf, score.Solve, score.SolveOf, uxSummary(score), score.UXFailed, f)
 	}
 	return nil
 }
@@ -263,7 +263,9 @@ func (c *controller) benchScoreMain(env map[string]string) benchScore {
 		return benchScore{ReplayOf: len(levels), SolveOf: len(benchHardSet())}
 	}
 	defer os.RemoveAll(filepath.Dir(bin))
-	return scoreQwenban(bin, 10*time.Second, 10*time.Second)
+	s := scoreQwenban(bin, 10*time.Second, 10*time.Second)
+	s.UX, s.UXOf, s.UXFailed = uxQwenban(bin)
+	return s
 }
 
 // benchRecord reads one run's numbers from the project's own logs.
@@ -325,10 +327,10 @@ func benchCompare(dir string) string {
 	sort.Slice(rs, func(i, j int) bool { return rs[i].Started.Before(rs[j].Started) })
 	hm := func(s int64) string { return fmt.Sprintf("%dh%02d", s/3600, s%3600/60) }
 	var b strings.Builder
-	fmt.Fprintf(&b, "%-9s %3s %-8s %6s %6s %6s %7s %6s %9s %7s %7s\n", "rev", "run", "outcome", "wall", "g1", "g2", "reverts", "checks", "done-gate", "replay", "solve")
+	fmt.Fprintf(&b, "%-9s %3s %-8s %6s %6s %6s %7s %6s %9s %7s %7s %5s\n", "rev", "run", "outcome", "wall", "g1", "g2", "reverts", "checks", "done-gate", "replay", "solve", "ux")
 	for _, r := range rs {
-		fmt.Fprintf(&b, "%-9s %3d %-8s %6s %6s %6s %7d %6s %9s %7s %7s\n", r.Rev, r.Run, r.Outcome, hm(r.WallSecs), hm(r.GoalSecs[0]), hm(r.GoalSecs[1]),
-			r.Failed, hm(r.CheckSecs), hm(r.DoneGateSecs), fmt.Sprintf("%d/%d", r.Score.Replay, r.Score.ReplayOf), fmt.Sprintf("%d/%d", r.Score.Solve, r.Score.SolveOf))
+		fmt.Fprintf(&b, "%-9s %3d %-8s %6s %6s %6s %7d %6s %9s %7s %7s %5s\n", r.Rev, r.Run, r.Outcome, hm(r.WallSecs), hm(r.GoalSecs[0]), hm(r.GoalSecs[1]),
+			r.Failed, hm(r.CheckSecs), hm(r.DoneGateSecs), fmt.Sprintf("%d/%d", r.Score.Replay, r.Score.ReplayOf), fmt.Sprintf("%d/%d", r.Score.Solve, r.Score.SolveOf), uxSummary(r.Score))
 	}
 	return b.String()
 }
