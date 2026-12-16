@@ -23,7 +23,7 @@ while IFS= read -rsn1 k; do
       case "$rest" in
         '[B') lvl=$((lvl+1)) ;;
         '[A') [ -n "$FLICKER" ] && printf '\033[2J'; printf '\033[5;1Hmoved' ;;
-        *) printf 'level list\r\n' ;;
+        *) printf '\033[2J\033[Hlevel list\r\n' ;;
       esac ;;
   esac
 done
