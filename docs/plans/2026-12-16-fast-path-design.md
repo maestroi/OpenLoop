@@ -58,3 +58,22 @@ Bench (Sokoban), `OPENLOOP_FAST=on` vs off, same rev otherwise:
 - how often solo hands over to the fallback, and how much of the fallback's time it saved.
 
 Success: fast-on reaches goal met at least 2x sooner with no more bugs left than fast-off.
+
+## Results
+
+**cursorfast** (2026-12-16, 09a09e7, from Cursor's code at 2c0321b): goal met in **1h25**.
+
+| step | minutes | found |
+|---|---|---|
+| bootstrap verify.sh, ACCEPTANCE.md, ARCHITECTURE.md | 2.7 | |
+| solo session | 15.3 | Esc freeze (fixed at 8 min), `--level 0` and flag errors (12.5 min) |
+| check scripts + review + QA | 11.5 | nothing: all six pass |
+| release prep + review + QA, reopened, redone | 23.5 | a wrong TRY-IT step (QA, valid) |
+| blind tester play | 4.2 | full-screen clear every frame (flicker), no `--help` |
+| two fixes with review + QA | 11 | |
+| tester re-check + QA on it | 12.2 | nothing (QA alone 8.3) |
+| lead + DONE gate | 3.2 | |
+
+The normal loop on the same start had run 1h15 with 9 items open when stopped; plain opencode took 6 min and missed the
+flicker and `--help`. Changes from this run (0a0eb3c): the tester plays first, then the check scripts and release prep,
+so docs and checks see the final code; no QA on a tester's play in fast mode.
