@@ -958,13 +958,13 @@ func TestFastPlanChecksParse(t *testing.T) {
 	if len(lines) != 3 {
 		t.Fatalf("want 3 items, got %d", len(lines))
 	}
-	if got := milestoneCheck(lines[0]); got != "ls checks/m1.sh" {
+	if got := milestoneCheck(lines[0]); got != "" || roleOf(strings.TrimPrefix(lines[0], "- [ ] ")) != "ux" {
+		t.Fatalf("the first play has no check and is a tester's: %q %q", got, roleOf(strings.TrimPrefix(lines[0], "- [ ] ")))
+	}
+	if got := milestoneCheck(lines[1]); got != "ls checks/m1.sh" {
 		t.Fatalf("checks item parses to %q", got)
 	}
-	if got := milestoneCheck(lines[1]); got != fastReleaseCheck {
+	if got := milestoneCheck(lines[2]); got != fastReleaseCheck {
 		t.Fatalf("release prep parses to %q", got)
-	}
-	if got := milestoneCheck(lines[2]); got != "" {
-		t.Fatalf("the release play has no check, got %q", got)
 	}
 }

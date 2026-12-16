@@ -276,6 +276,10 @@ func main() {
 				// the tester filed fix items and a re-check: rerunning the play before the fixes run makes the next
 				// tester do the fixes itself (qwenchip-8 2026-12-12: M12 reopened four times, ~1h50m)
 				log.log("ux: the tester filed fixes, the re-check judges them; no QA reopen")
+			} else if role == "ux" && os.Getenv("OPENLOOP_FAST") == "on" {
+				// fast path: the play is the judge, and every fix it filed already had review and QA (cursorfast
+				// 2026-12-16: QA re-played a passing re-check for 8m19s and found nothing)
+				log.log("ux: the play is the judge; no QA on it (fast path)")
 			} else if why := qa(repo, milestoneBase(repo, line, headBefore), line, log); why != "" {
 				continues[line]++ // a reopen counts toward the cap too
 				reopened[line] = true
@@ -1428,16 +1432,19 @@ const soloPrompt = "You are the only builder of this project in %s. Read GOAL.md
 const fastReleaseCheck = "test -s README.md && test -s CHANGELOG.md && " + tryItCheck
 
 func fastPlan() string {
+	// the play comes first: its fixes land before the check scripts and docs are written, so those match the final code
+	// (cursorfast 2026-12-16: the play after release prep found two defects, and the docs predated their fixes)
 	return "# PLAN.md\n\nFast path: a solo session built toward the whole goal; these items judge it independently. A failing check " +
 		"or a tester's fix item sends the loop back to its normal path.\n\n" +
+		"- [ ] [ux] First play: a fresh tester, blind to the author's notes, installs the product the way the README says and " +
+		"uses it like a first-time person (for a game: plays it), and judges whether it is what such a person expects and what " +
+		"GOAL.md promises\n" +
 		"- [ ] [checks] One small check script per ACCEPTANCE.md milestone, checks/m1.sh, checks/m2.sh, …, each exiting 0 exactly " +
 		"when that milestone is met, judged from the product as a person would see it (run it, drive it with `openloop play`), " +
 		"never from PLAN.md, NOTES.md or the author's claims; list each in CHECKS.md as `- **mN** (MN): `sh checks/mN.sh``; " +
 		"run each once and record in NOTES.md which pass (check: ls checks/m1.sh)\n" +
 		"- [ ] [devops] Release prep: README covers every user-facing feature of GOAL.md, CHANGELOG.md has this goal's section, " +
-		"TRY-IT.md is " + tryItGuide + " (check: `" + fastReleaseCheck + "`)\n" +
-		"- [ ] [ux] Release play: a fresh tester, blind to the author's notes, installs the product the way the README says and " +
-		"uses it like a first-time person (for a game: plays it), and judges whether it is what such a person expects\n"
+		"TRY-IT.md is " + tryItGuide + " (check: `" + fastReleaseCheck + "`)\n"
 }
 
 // fastStart runs the solo session and writes the judging plan. False (solo failed or timed out): bootstrap PLAN.md as usual.
