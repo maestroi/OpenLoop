@@ -98,6 +98,16 @@ func TestRetiredChecks(t *testing.T) {
 			t.Fatal("the done gate still runs the retired check through its plan item")
 		}
 	}
+	// qwen8080: the lead retires a plan item's check by the name the gate reported; it held no CHECKS.md bullet.
+	os.WriteFile(d+"/PLAN-archive.md", []byte("- [x] M1 the TUI quits on Esc (check: ./checks/m1.sh)\n- [x] fix: BYE leaves to A>\n  (check: ./checks/bye-old.sh)\n"), 0644)
+	f, _ := os.OpenFile(d+"/CHECKS.md", os.O_APPEND|os.O_WRONLY, 0644)
+	f.WriteString("- **plan fix: BYE leaves to A>** retired (superseded by m11): GOAL.md now says it leaves to the shell\n")
+	f.Close()
+	for _, c := range acceptanceChecks(d) {
+		if c.Cmd == "./checks/bye-old.sh" {
+			t.Fatal("the done gate still runs a plan item's check the lead retired by its gate name")
+		}
+	}
 	if r := retired(d)["m1"]; r != "superseded by m11: Esc returns to the list, GOAL.md says so" {
 		t.Fatalf("reason = %q", r)
 	}

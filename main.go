@@ -1356,7 +1356,9 @@ func acceptanceChecks(repo string) []check {
 			if cmd := milestoneCheck(blockAt(lines, i)); cmd != "" && !seen[cmd] && !journalCheckRe.MatchString(cmd) {
 				seen[cmd] = true
 				r := []rune(strings.TrimSpace(strings.TrimSpace(l)[5:]))
-				cs = append(cs, check{Name: "plan " + string(r[:min(60, len(r))]), Cmd: cmd})
+				if name := "plan " + string(r[:min(60, len(r))]); gone[name] == "" {
+					cs = append(cs, check{Name: name, Cmd: cmd})
+				}
 			}
 		}
 	}

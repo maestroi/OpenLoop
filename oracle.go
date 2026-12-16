@@ -442,7 +442,8 @@ var retireRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s+retired\\s*\\(superse
 
 // retired maps each retired check to "superseded by <new>: <why>". A retirement holds only while the superseding
 // check is itself an active check whose last run passed, so retiring cannot hide a failure: when <new> fails or
-// goes, the old check runs again. Two checks that contradict each other end this way, not in a deadlock.
+// goes, the old check runs again. Two checks that contradict each other end this way, not in a deadlock. The old one
+// may also be a finished plan item's check, by the name the gate reports (`plan <item>`).
 func retired(repo string) map[string]string {
 	text := readFirst(repo, "CHECKS.md")
 	names := map[string]bool{}
@@ -462,7 +463,7 @@ func retired(repo string) map[string]string {
 	out := map[string]string{}
 	for old, c := range claims {
 		by := c[0]
-		if _, byRetired := claims[by]; by == old || byRetired || !names[by] || !names[old] || !latest[by].Pass {
+		if _, byRetired := claims[by]; by == old || byRetired || !names[by] || !(names[old] || strings.HasPrefix(old, "plan ")) || !latest[by].Pass {
 			continue
 		}
 		out[old] = "superseded by " + by + ": " + c[1]
