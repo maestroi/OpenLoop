@@ -1402,7 +1402,7 @@ var premiseFalseRe = regexp.MustCompile(`(?i)premise (is )?false|premise false`)
 var contradictionRe = regexp.MustCompile(`(?i)human ruling|needs? a human|contradict`)
 
 // tryItGuide is what TRY-IT.md must hold: release prep writes it, the try-it regression only if release prep did not.
-const tryItGuide = "the guide a person follows to check this goal themselves: what to install or build, then numbered steps, each with the exact command or keys to type and what they should see (quote the real output or name the screenshot from .git/openloop-evidence it should match), ending with how to quit. Take every step from what the play tests and checks actually ran (their evidence), never from memory, and cover each outcome in GOAL.md's \"Success looks like\". Run each command yourself before writing it down."
+const tryItGuide = "the guide a person follows to check this goal themselves: what to install or build, then numbered steps, each with the exact command or keys to type and what they should see (quote the real output or name the screenshot from .git/openloop-evidence it should match), ending with how to quit. Take every step from what the play tests and checks actually ran (their evidence under .git/openloop-evidence and their real output in NOTES.md), never from memory, and cover each outcome in GOAL.md's \"Success looks like\". Run a command yourself only when no such evidence of it exists yet: replaying a play that was already recorded adds nothing."
 
 // tryItCheck is tryItCurrent as a shell check: `test -s TRY-IT.md` passed on the previous goal's guide, so the item
 // closed with no session and the DONE gate rejected the claim again (qwenchip-8 2026-12-15).
