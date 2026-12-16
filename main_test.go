@@ -971,3 +971,14 @@ func TestFastPlanChecksParse(t *testing.T) {
 		t.Fatalf("release prep parses to %q", got)
 	}
 }
+
+func TestPremiseFalseSpotted(t *testing.T) {
+	for _, s := range []string{"premise false: the 28-move string is not a solution", "## The filed fix item's premise is false — the engine does not corrupt state"} {
+		if !premiseFalseRe.MatchString(s) {
+			t.Fatalf("missed %q", s)
+		}
+	}
+	if premiseFalseRe.MatchString("fixed the premise check; all tests pass") {
+		t.Fatal("a normal reply counts as disputed")
+	}
+}
