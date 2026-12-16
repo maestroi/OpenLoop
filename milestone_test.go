@@ -413,3 +413,19 @@ func TestPushRecoversFromOwnRewrite(t *testing.T) {
 		t.Fatal("a commit someone else pushed was overwritten")
 	}
 }
+
+func TestPassesOnceTagged(t *testing.T) {
+	dir, commit := gitRepo(t)
+	os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte("[package]\nname = \"x\"\nversion = \"0.4.0\"\n"), 0644)
+	commit(true)
+	tagCheck := `git tag -l v0.4.0 | grep -q .`
+	if !passesOnceTagged(dir, tagCheck) {
+		t.Fatal("a check missing only the release tag should pass once tagged")
+	}
+	if passesOnceTagged(dir, "false") {
+		t.Fatal("a check failing for another reason passed")
+	}
+	if out, _ := exec.Command("git", "-C", dir, "tag", "-l").Output(); len(out) != 0 {
+		t.Fatalf("the temporary tag stayed: %q", out)
+	}
+}

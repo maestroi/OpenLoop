@@ -307,6 +307,27 @@ var cargoVersionRe = regexp.MustCompile(`(?m)^version\s*=\s*"([^"]+)"`)
 
 // projectVersion reads version from Cargo.toml ([package] or [workspace.package]) or package.json; "" when none.
 // projectVersion reads the version from the working tree, or from commit rev when rev is set.
+// passesOnceTagged: cmd fails now but passes once the release tag OpenLoop places after the merge exists (v<version> on
+// HEAD, set locally only while cmd runs). Such a check is met as far as the loop can go: the merge is a person's step
+// (qwen8080 2026-12-16: about 8h of sessions on an M7 gate whose one red clause was that tag).
+// ponytail: a check reading the remote's tags (ls-remote) still fails here; teach it the remote when one does.
+func passesOnceTagged(repo, cmd string) bool {
+	v := projectVersion(repo, "")
+	if v == "" {
+		return false
+	}
+	tag := "v" + v
+	if exec.Command("git", "-C", repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag).Run() == nil {
+		return false // the tag is there already: the check fails for another reason
+	}
+	if exec.Command("git", "-C", repo, "tag", tag).Run() != nil {
+		return false
+	}
+	defer exec.Command("git", "-C", repo, "tag", "-d", tag).Run()
+	ok, _ := runCheckOut(repo, cmd)
+	return ok
+}
+
 func projectVersion(repo, rev string) string {
 	read := func(f string) ([]byte, error) {
 		if rev == "" {

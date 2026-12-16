@@ -257,7 +257,10 @@ func main() {
 		}
 		baseOK := false // the check passes before the session starts: the item is already met, no session needed
 		if check != "" {
-			baseOK, _ = runCheckOut(repo, check)
+			if baseOK, _ = runCheckOut(repo, check); !baseOK && passesOnceTagged(repo, check) {
+				log.log("the check passes once the release tag exists, which OpenLoop places after the merge: met as far as the loop can go")
+				baseOK = true
+			}
 		}
 		finish := func() (reopenedNow bool) { // QA once per milestone, on its whole diff; a fail reopens it, nothing is reset
 			if role == "ux" && openCount(planPath) > openBefore && planMilestoneRe.MatchString(line) {
@@ -1266,7 +1269,7 @@ func failingChecks(repo string) []check {
 		if key != "" && key == verifiedKey && verifyOnlyRe.MatchString(c.Cmd) {
 			continue // the DONE gate ran verify.sh on this very tree a moment ago
 		}
-		if ok, _ := recordCheck(repo, c.Name, c.Cmd, head); !ok {
+		if ok, _ := recordCheck(repo, c.Name, c.Cmd, head); !ok && !passesOnceTagged(repo, c.Cmd) {
 			failed = append(failed, c)
 		} else if key != "" {
 			if len(seen) > 1<<20 { // ponytail: keep it small; only the current tree's passes matter
