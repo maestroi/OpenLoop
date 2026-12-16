@@ -27,7 +27,7 @@ const ms = computed(() => milestoneShare(props.o.milestones))
     <div v-if="o.milestones && o.milestones.length" class="chips">
       <router-link v-for="m in o.milestones" :key="m.id" class="chip" :class="m.state" :to="`/p/${encodeURIComponent(o.name)}/proof${m.id === 'DONE' ? '' : '?m=' + m.id}`" :title="(m.at ? `${m.title} (closed ${m.at} into the run)` : m.title) + ' — click for its proof'">{{ m.id }}<span v-if="m.id !== 'DONE'" class="name">{{ milestoneName(m.title) }}</span><b v-if="isMVP(m.title)" class="mvp" title="from here a person can really use it">playable</b><small v-if="m.at" class="at">{{ m.at }}</small></router-link>
     </div>
-    <p class="nowline" :title="o.now?.increment"><template v-if="o.now"><span class="live">●</span> now: <b>{{ roleLabel(o.now.role) }}</b> on {{ o.now.increment }}</template><span v-else class="dim">{{ o.state === 'running' ? 'between sessions' : o.state }}</span></p>
+    <p class="nowline" :title="o.now?.increment"><template v-if="o.now"><span class="live">●</span> now: <b>{{ roleLabel(o.now.role) }}</b><template v-if="o.now.increment"> on {{ o.now.increment }}</template><span class="dim"> · {{ o.now.steps }} steps<template v-if="o.now.calls?.length"> · latest: {{ o.now.calls[o.now.calls.length - 1] }}</template></span></template><span v-else class="dim">{{ o.state === 'running' ? 'between sessions' : o.state }}</span></p>
     <div class="stats">
       <div><b>{{ o.uptime || '–' }}</b><small>uptime</small></div>
       <div><b>{{ o.age || '–' }}</b><small>since first start</small></div>

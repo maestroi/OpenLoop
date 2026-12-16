@@ -1443,6 +1443,8 @@ func fastPlan() string {
 // fastStart runs the solo session and writes the judging plan. False (solo failed or timed out): bootstrap PLAN.md as usual.
 func fastStart(repo string, log *logger) bool {
 	log.log("fast path: one solo session toward the whole goal, then independent checks and a tester")
+	defer func(prev string) { curIncrement = prev }(curIncrement)
+	curIncrement = "the whole goal (fast path: build or fix, try it like a person, commit)"
 	ok := runSession(repo, "solo", modelFor("increment", 0), fmt.Sprintf(soloPrompt, repo), log)
 	gitCommit(repo, "openloop: solo")
 	if !ok {
