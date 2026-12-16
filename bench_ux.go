@@ -28,7 +28,7 @@ func uxQwenban(bin string) (passed, of int, failed string) {
 		{"no-full-clear-per-move", func() bool { return noClearPerMove(env, dir, bin) }},
 		{"keys-work-after-esc", func() bool {
 			// Down opens another level whether the list is a column (2) or a grid (11).
-			steps := "sleep 1\nkey Enter\nwait Level 1/100\nkey Escape\ngone Level 1/100\nkey Down\nkey Enter\nwait /100\nabsent Level 1/100\nkey q\nended\n"
+			steps := "sleep 1\nkey Enter\nwait Level 1/100\nkey Escape\ngone Level 1/100\nkey Down\nkey Enter\nwait moves 0\nabsent Level 1/100\nkey q\nended\n"
 			return play([]string{"--timeout", "5s", "--", bin}, strings.NewReader(steps), io.Discard) == 0
 		}},
 	}
