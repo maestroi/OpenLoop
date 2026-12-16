@@ -50,6 +50,9 @@ export function useProject(name: string): { state: Ref<Overview | null>; connect
   const load = async () => {
     try { state.value = await getJSON<Overview>(projectPath(name)); error.value = ''; touch() } catch (e: any) { error.value = String(e.message ?? e) }
   }
+  // uptime and the stats are formatted by the server: re-read the snapshot each minute too, so they never sit stale
+  const every = setInterval(load, 60_000)
+  if (getCurrentScope()) onScopeDispose(() => clearInterval(every))
   connectEvents(name, {
     onopen: () => { connected.value = true; load() },
     onerror: () => { connected.value = false },
