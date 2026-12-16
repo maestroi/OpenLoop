@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -51,8 +52,8 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "ci" {
 		runCI(os.Args[2:])
 	}
-	if len(os.Args) > 1 && os.Args[1] == "gate" { // the DONE gate's checks, all of them: exit 1 if any fails
-		failed := failingChecks(".")
+	if len(os.Args) > 1 && os.Args[1] == "gate" { // the DONE gate's checks (all, or the named ones): exit 1 if any fails
+		failed := failingChecks(".", os.Args[2:]...)
 		for _, c := range failed {
 			fmt.Printf("FAIL %s: %s\n", c.Name, c.Cmd)
 		}
@@ -564,17 +565,21 @@ func goalMet(repo string, log *logger) bool {
 	if failed := failingChecks(repo); len(failed) > 0 {
 		// one item for every failing check, closed only when all pass together: one at a time, qwen8080 ping-ponged
 		// between "exactly 13 checks/m*.sh" and a 14th script M8's check needs, each fix breaking the other
-		var list []string
+		var list, names []string
 		for i, c := range failed {
-			if i == 8 {
+			if i < 8 {
+				list = append(list, fmt.Sprintf("`%s`", c.Cmd))
+			} else if i == 8 {
 				list = append(list, fmt.Sprintf("and %d more", len(failed)-8))
-				break
 			}
-			list = append(list, fmt.Sprintf("`%s`", c.Cmd))
+			names = append(names, "'"+strings.ReplaceAll(c.Name, "'", `'\''`)+"'")
 		}
+		// only the failing checks: qwen8080's full gate took 1h, so a `gate` check plus a session told to run it spent the
+		// whole session cap waiting; the next DONE claim re-runs every check anyway
+		gate := selfExe() + " gate " + strings.Join(names, " ")
 		log.log("DONE claimed but %d check(s) fail, first %q; removing DONE", len(failed), tail(failed[0].Name, 80))
 		os.Remove(repo + "/DONE")
-		queueRegression(repo+"/PLAN.md", "done-gate", fmt.Sprintf("- [ ] regression [done-gate]: %d check(s) fail at the DONE claim: %s. Run `%s gate` first: it runs every acceptance check and lists each that fails. Make them all pass together without weakening any; if two contradict (fixing one breaks another), change the outdated one's files or layout so both hold, and say which in NOTES.md; when they cannot both hold and GOAL.md settles which is right, retire the outdated one by adding `- **<old>** retired (superseded by <new>): <why, quoting GOAL.md>` to CHECKS.md (it holds only while <new> passes). (check: `%s gate`)", len(failed), strings.Join(list, "; "), selfExe(), selfExe()))
+		queueRegression(repo+"/PLAN.md", "done-gate", fmt.Sprintf("- [ ] regression [done-gate]: %d check(s) fail at the DONE claim: %s. Run `%s` to see them fail (never the bare gate: it runs every check and can outlast your session; the next DONE claim does that). Make them all pass together without weakening any; if two contradict (fixing one breaks another), change the outdated one's files or layout so both hold, and say which in NOTES.md; when they cannot both hold and GOAL.md settles which is right, retire the outdated one by adding `- **<old>** retired (superseded by <new>): <why, quoting GOAL.md>` to CHECKS.md (it holds only while <new> passes). (check: `%s`)", len(failed), strings.Join(list, "; "), gate, gate))
 		gitCommit(repo, "openloop: goal not met (checks fail)")
 		return false
 	}
@@ -1256,12 +1261,15 @@ var journalCheckRe = regexp.MustCompile(`\b(NOTES|PLAN|LESSONS|DIRECTION)(-archi
 // failingChecks runs every acceptance check and returns those that fail.
 // A check that passed on the same source tree is not run again: the gate ran twice on one tree, as an item's check and
 // then at DONE after refine and the lead had only edited journals, ~13 minutes each (qwen8080 2026-12-14).
-func failingChecks(repo string) []check {
+func failingChecks(repo string, only ...string) []check {
 	key, passed := sourceKey(repo), gitSub(repo, "openloop-gate-passed")
 	seen, _ := os.ReadFile(passed)
 	head := gitHead(repo)
 	var failed []check
 	for _, c := range acceptanceChecks(repo) {
+		if len(only) > 0 && !slices.Contains(only, c.Name) {
+			continue
+		}
 		line := key + " " + c.Cmd + "\n"
 		if key != "" && strings.Contains(string(seen), line) {
 			continue

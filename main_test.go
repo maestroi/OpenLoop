@@ -796,6 +796,9 @@ func TestGoalMetRunsWrappedItemChecks(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "PLAN.md")); !strings.Contains(string(b), "- [ ] regression [done-gate]: 1 check(s) fail at the DONE claim: `test -f built`") {
 		t.Fatalf("failing check not queued:\n%s", b)
 	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "PLAN.md")); strings.Contains(string(b), " gate`") || !strings.Contains(string(b), " gate '") {
+		t.Fatalf("the regression must re-run only the failing checks, never the whole gate:\n%s", b)
+	}
 	os.WriteFile(filepath.Join(dir, "built"), nil, 0644)
 	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(plan), 0644)
 	os.WriteFile(filepath.Join(dir, "TRY-IT.md"), []byte("1. run it\n"), 0644)
@@ -991,5 +994,19 @@ func TestInsertAbove(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p); string(b) != "# P\n- [x] a\n- [ ] fix: x\n- [ ] [devops] b\n- [ ] c\n" {
 		t.Fatalf("got %q", b)
+	}
+}
+
+// qwen8080 2026-12-16: the full gate took 1h, so a done-gate regression that ran it spent its whole session waiting.
+func TestGateRunsOnlyTheNamedChecks(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "main").Run()
+	os.WriteFile(filepath.Join(dir, "CHECKS.md"), []byte("- **ok**: `true`\n- **bad one**: `false`\n"), 0644)
+	gitCommit(dir, "base")
+	if f := failingChecks(dir, "ok"); len(f) != 0 {
+		t.Fatalf("named ok: %v", f)
+	}
+	if f := failingChecks(dir, "bad one"); len(f) != 1 {
+		t.Fatalf("named bad: %v", f)
 	}
 }
