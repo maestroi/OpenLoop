@@ -337,6 +337,7 @@ func benchCompare(dir string) string {
 
 // runBench is `openloop bench reset|run|compare [project] [runs]`, run on the VM where the web service's config lives.
 func runBench(args []string) {
+	guardTERM(func(m string) { fmt.Println(m) })
 	c := benchController()
 	cfg := c.CfgDir
 	usage := func() {

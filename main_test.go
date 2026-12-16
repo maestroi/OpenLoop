@@ -1023,3 +1023,19 @@ func TestFastPlayFilesFixes(t *testing.T) {
 		t.Fatal("normal plan keeps the closed-milestone rule")
 	}
 }
+
+func TestUnitOfCgroup(t *testing.T) {
+	for cg, want := range map[string]string{
+		"0::/user.slice/user-1001.slice/user@1001.service/app.slice/openloop@qwenban.service\n":     "openloop@qwenban.service",
+		"0::/user.slice/user-1001.slice/user@1001.service/app.slice/openloop-bench-qwenban.service": "openloop-bench-qwenban.service",
+		"0::/user.slice/user-1000.slice/session-3.scope\n":                                          "",
+		"0::/user.slice/user-1001.slice/user@1001.service\n":                                        "",
+	} {
+		if got, user := unitOfCgroup(cg); got != want || (got != "" && !user) {
+			t.Errorf("%q: got %q user=%v", cg, got, user)
+		}
+	}
+	if unitStillActive("deactivating") || !unitStillActive("active") {
+		t.Fatal("stop must end us, a stray signal must not")
+	}
+}

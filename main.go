@@ -110,6 +110,7 @@ func main() {
 	log := newLogger(repo + "/openloop.log")
 	defer log.close()
 	log.project = projectName(repo)
+	guardTERM(func(m string) { log.log("%s", m) })
 	boundSSH() // a project's GIT_SSH_COMMAND (its deploy key) has no timeouts: qwen8080 hung 84m in `git fetch` (2026-12-14)
 	recoverLeftover(repo, log)
 	if gitDirty(repo) {

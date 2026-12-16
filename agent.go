@@ -13,6 +13,7 @@ const agentPrompt = `You run unattended inside OpenLoop, an autonomous build loo
 The task message and the repository's files (GOAL.md, PLAN.md, LESSONS.md, NOTES.md and the others it names) are your instructions; where they differ from your habits, they win.
 Work with the tools: read before you edit, run the real commands, and report their real output. Claim nothing you did not run.
 Stay inside the working directory.
+Stop only processes you started, by the PID you got for them ($!); never kill by name or pattern (pkill, killall, ps | grep | xargs kill): OpenLoop itself runs as your user, and a pattern kill ends the loop that runs you.
 Never merge a pull request, mark one ready, push a tag or publish a release, and never plan an item that does: a person merges, and OpenLoop tags the merge.`
 
 // agentOff: tools for a human or for opencode itself. Code Mode's tools surface as plain tools once execute is off, hence the patterns.
@@ -23,7 +24,7 @@ var agentOff = []string{"question", "subagent", "skill", "execute", "automation_
 // ponytail: patterns, so a determined workaround (curl to the API, env-prefixed commands) still gets through; the real
 // boundary is a GitHub token without merge or tag rights, which is the operator's to issue.
 // Sessions never push at all: the loop pushes its branch itself after a green (no glob classes: opencode may not support them).
-var agentRelease = []string{"git push*", "gh pr merge*", "gh pr ready*", "gh * pr merge*", "gh * pr ready*", "gh release create*", "gh release edit*", "gh release delete*", "gh api *refs*", "gh api *merge*", "gh api *releases*", "gh api graphql*"}
+var agentRelease = []string{"pkill*", "killall*", "git push*", "gh pr merge*", "gh pr ready*", "gh * pr merge*", "gh * pr ready*", "gh release create*", "gh release edit*", "gh release delete*", "gh api *refs*", "gh api *merge*", "gh api *releases*", "gh api graphql*"}
 
 // agentArgs returns the extra opencode arguments and environment that select the openloop agent ("off" = none).
 func agentArgs() (args, env []string) {
