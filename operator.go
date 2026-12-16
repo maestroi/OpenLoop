@@ -16,8 +16,8 @@ import (
 // for stuck-loop diagnosis and harness suggestions. Complementary to the automatic cursor-agent consultant.
 
 const (
-	operatorTimeout   = 10 * time.Minute
-	operatorPromptMax = 4000
+	operatorTimeout    = 10 * time.Minute
+	operatorPromptMax  = 4000
 	defaultOperatorMax = 10
 )
 

@@ -253,7 +253,7 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			Ladder    string `json:"ladder"`
 			Managed   bool   `json:"managed"`
 			Endpoints []ep   `json:"endpoints"`
-			Consult  struct {
+			Consult   struct {
 				Key   bool   `json:"key"` // whether the shared key file exists; never its value
 				On    bool   `json:"on"`
 				Model string `json:"model"`
