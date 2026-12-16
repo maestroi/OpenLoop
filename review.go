@@ -618,7 +618,7 @@ var leadIdle, leadSkipped bool
 var leadPlanEmpty bool
 
 // planEmptyNote: with no unchecked items left the lead also does what the refine session used to.
-const planEmptyNote = "\n\nNo unchecked items remain in PLAN.md. Reconsider each blocked `- [!]` item using NOTES.md: if it is still needed, add a different approach as a new `- [ ]` item (leave the `- [!]` line). Every unmet GOAL.md success criterion or ACCEPTANCE.md milestone becomes one `- [ ]` item. Only if every check you ran passes and every GOAL.md criterion is met, create a file named DONE with the evidence (each command and its key real output)."
+const planEmptyNote = "\n\nNo unchecked items remain in PLAN.md. Reconsider each blocked `- [!]` item using NOTES.md: if it is still needed, add a different approach as a new `- [ ]` item (leave the `- [!]` line). Every unmet GOAL.md success criterion or ACCEPTANCE.md milestone becomes one `- [ ]` item. A check whose only failing part is the release tag or release that exists only after a person merges (OpenLoop tags after the merge) counts as passing: the DONE gate re-runs it with that tag set. Only if every check you ran passes and every GOAL.md criterion is met, create a file named DONE with the evidence (each command and its key real output)."
 
 // maybeTriage turns failing ground-truth checks (test ROMs, reference-image compares, the evidence script) into narrow PLAN.md
 // increments, so wrong output drives the plan instead of unit-test greens alone. It only edits PLAN.md/HINTS.md; the model still does the debugging.
