@@ -411,6 +411,7 @@ func TestTagMergedGoalAfterMovingOn(t *testing.T) {
 	if got := tagMergedGoal(repo, "", nil); got != "" {
 		t.Fatalf("the new branch has no merged PR: tagged %q", got)
 	}
+	git(repo, "tag", "v0.2.0", "HEAD") // a DONE gate cut off mid-run left its temporary local release tag (qwen8080 v0.4.0)
 	if got := tagMergedGoal(repo, old, nil); got != "v0.2.0" {
 		t.Fatalf("got %q want v0.2.0 (the merge commit's version)", got)
 	}

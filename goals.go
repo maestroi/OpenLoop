@@ -433,7 +433,12 @@ func tagMergedGoal(repo, branch string, log *logger) string {
 		return ""
 	}
 
-	if err := gitRun(repo, "tag", tag, mergeSHA); err != nil {
+	// -f: the remote lacks the tag (checked above), so a local one is a leftover, e.g. the DONE gate's temporary
+	// release tag from a run that was cut off; it must not block the real release.
+	if err := gitRun(repo, "tag", "-f", tag, mergeSHA); err != nil {
+		if log != nil {
+			log.log("release %s: tagging failed: %v", tag, err)
+		}
 		return ""
 	}
 	push := exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "push", remote, tag)
