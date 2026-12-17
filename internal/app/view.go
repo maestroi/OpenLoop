@@ -754,7 +754,19 @@ func goalMilestones(repo, acceptance string, checks []check, latest map[string]c
 			ticked[m[1]] = true
 		}
 	}
-	return addMilestoneTimes(parseMilestones(acceptance, tagged, latest), log, checks, latest, ticked)
+	ms := parseMilestones(acceptance, tagged, latest)
+	// passing checks alone never close a milestone the plan still has open: helper checks tagged with it (test ROMs
+	// fetched, a compare script's own tests) pass before its real check exists (qwengb M3/M4, 2026-12-17)
+	plan, _ := os.ReadFile(filepath.Join(repo, "PLAN.md"))
+	for _, l := range strings.Split(string(plan), "\n") {
+		m := openMilestoneRe.FindStringSubmatch(l)
+		for i := range ms {
+			if m != nil && ms[i].ID == m[1] && ms[i].State == "done" && !ticked[m[1]] {
+				ms[i].State = "todo"
+			}
+		}
+	}
+	return addMilestoneTimes(ms, log, checks, latest, ticked)
 }
 
 var tickedMilestoneRe = regexp.MustCompile(`(?m)^- \[x\] \[?(M\d+)\b`)

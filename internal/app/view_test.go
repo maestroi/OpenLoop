@@ -315,3 +315,16 @@ func TestEarlierGoalChecksDoNotLightNewMilestones(t *testing.T) {
 		t.Fatalf("want only M1 active: %+v", ms)
 	}
 }
+
+// qwengb 2026-12-17: helper checks tagged M3/M4 (ROMs downloaded, PNG compare works) passed before either milestone's own
+// check existed, so both chips showed done while PLAN.md still had them open. An open plan item keeps it from done.
+func TestOpenPlanItemKeepsMilestoneOpen(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(d+"/CHECKS.md", []byte("- **roms** (M3): `true`\n- **m2** (M2): `true`\n"), 0644)
+	os.WriteFile(d+"/PLAN.md", []byte("- [x] M2 Info\n- [x] M3a Wire it\n- [ ] M3 Screenshot matches reference\n"), 0644)
+	now := time.Now().Unix()
+	ms := goalMilestones(d, "M2: info\nM3: screenshot\n", readChecks(d), map[string]checkRun{"roms": {Pass: true, Time: now}, "m2": {Pass: true, Time: now}})
+	if ms[0].State != "done" || ms[1].State != "active" {
+		t.Fatalf("want M2 done, M3 active (open in PLAN.md): %+v", ms)
+	}
+}
