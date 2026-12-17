@@ -10,6 +10,7 @@ export const router = createRouter({
     { path: '/operator', component: () => import('./pages/Operator.vue') },
     { path: '/agent', redirect: '/operator' },
     { path: '/projects/new', component: () => import('./pages/CreateProject.vue') },
+    { path: '/ideas', component: () => import('./pages/Ideas.vue') },
     { path: '/projects', component: () => import('./pages/Projects.vue') },
     { path: '/p/:name', redirect: (to) => `/p/${to.params.name}/overview` },
     { path: '/p/:name/overview', component: () => import('./pages/Overview.vue') },

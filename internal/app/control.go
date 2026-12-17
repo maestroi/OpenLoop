@@ -91,6 +91,7 @@ func parseSlots(s string) map[string]int {
 }
 
 func (c *controller) projDir() string         { return filepath.Join(c.CfgDir, "projects") }
+func (c *controller) ideasPath() string       { return filepath.Join(c.CfgDir, "IDEAS.md") }
 func (c *controller) envPath(n string) string { return filepath.Join(c.projDir(), n+".env") }
 func (c *controller) keyPath(n string) string { return filepath.Join(c.CfgDir, "keys", n) }
 
@@ -755,6 +756,22 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 		}
 		writeJSON(w, c.pilotList(scope))
 	})
+	// ponytail: the idea backlog is one markdown file the person edits whole; last save wins.
+	mux.HandleFunc("GET /api/workspace/ideas", func(w http.ResponseWriter, r *http.Request) {
+		if !isAdmin(r) {
+			http.Error(w, "admin token required", http.StatusForbidden)
+			return
+		}
+		b, _ := os.ReadFile(c.ideasPath())
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, map[string]string{"text": string(b)})
+	})
+	mux.HandleFunc("POST /api/workspace/ideas", wrap("ideas", func(_ string, b apiBody) (map[string]any, error) {
+		if err := os.WriteFile(c.ideasPath(), []byte(b.Text), 0644); err != nil {
+			return nil, apiErr{500, err.Error()}
+		}
+		return map[string]any{"message": "Saved."}, nil
+	}))
 	mux.HandleFunc("POST /api/workspace/chat", wrap("workspace-chat", c.workspaceChat))
 	mux.HandleFunc("POST /api/projects/{name}/chat", wrap("chat", c.chat))
 	mux.HandleFunc("POST /api/projects/{name}/operator", wrap("operator", func(n string, b apiBody) (map[string]any, error) { return c.operator(n, b) }))

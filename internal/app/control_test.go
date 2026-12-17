@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -289,5 +290,34 @@ func TestWithProjectSSHSetsAndRestores(t *testing.T) {
 	restore()
 	if got := os.Getenv("GIT_SSH_COMMAND"); got != "ssh -i web" {
 		t.Fatalf("after: %q", got)
+	}
+}
+
+func TestIdeasAPI(t *testing.T) {
+	c, _ := newTestCtl(t)
+	srv := httptest.NewServer(newHandler(webCfg{Projects: func() []project { return nil }, Token: "viewer-token", AdminToken: "admin-token-0123456789", Ctl: c}))
+	defer srv.Close()
+	do := func(method, bearer, body string) (int, string) {
+		req, _ := http.NewRequest(method, srv.URL+"/api/workspace/ideas", bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		req.Header.Set("X-OpenLoop", "1")
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, string(b)
+	}
+	if code, _ := do("POST", "viewer-token", `{"text":"x"}`); code != 403 {
+		t.Fatalf("viewer must not write ideas: %d", code)
+	}
+	if code, _ := do("GET", "viewer-token", ""); code != 403 {
+		t.Fatalf("viewer must not read ideas: %d", code)
+	}
+	if code, body := do("POST", "admin-token-0123456789", `{"text":"- Game Boy CPU\n"}`); code != 200 {
+		t.Fatalf("admin save: %d %s", code, body)
+	}
+	if code, body := do("GET", "admin-token-0123456789", ""); code != 200 || !strings.Contains(body, "Game Boy CPU") {
+		t.Fatalf("admin read: %d %s", code, body)
 	}
 }

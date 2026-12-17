@@ -18,7 +18,7 @@ const links = [
   ['settings','Settings','M4 7h4m4 0h8M4 17h8m4 0h4M8 5h4v4H8zM12 15h4v4h-4z'],
 ]
 const page = computed(() => route.path.split('/').filter(Boolean).pop())
-const titles: Record<string, string> = {projects:'All projects',new:'New project',legacy:'Claude inbox tools'}
+const titles: Record<string, string> = {projects:'All projects',new:'New project',legacy:'Claude inbox tools',ideas:'Ideas'}
 const title = computed(() => links.find(([id]) => id === page.value)?.[1] ||
   titles[page.value || ''] || 'OpenLoop')
 const drawer = ref(false)
@@ -54,6 +54,7 @@ const demo = document.documentElement.hasAttribute('data-demo')
       <router-link v-if="isAdmin()" class="workspace-link" to="/operator">◎　Workspace chat</router-link>
       <router-link v-if="isAdmin()" class="create" to="/projects/new">＋　New project</router-link>
       <router-link to="/projects">All projects</router-link>
+      <router-link v-if="isAdmin()" to="/ideas">Ideas</router-link>
       <h2>Projects</h2>
       <div v-for="project in projects" :key="project.name" class="tree">
         <button class="branch" :aria-expanded="!!expanded[project.name]" @click="expanded[project.name]=!expanded[project.name]">
