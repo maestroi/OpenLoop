@@ -2,11 +2,14 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { getJSON, post, projectPath } from '../api'
 import { useProject } from '../store'
+import ChatTicket from './ChatTicket.vue'
 import ProofCard from './ProofCard.vue'
 import Markdown from './Markdown.vue'
 
 const { name } = defineProps<{ name: string }>()
-const { state, connected, error } = useProject(name)
+const globalChat = !name
+const { state, connected, error } = name ? useProject(name) : {state:null,connected:false,error:''}
+const endpoint = name ? projectPath(name) : '/api/workspace'
 const base = '/p/' + encodeURIComponent(name)
 const modes = {
   Project: ['What changed recently?', 'Why is this run stuck?', 'What should I verify next?'],
@@ -14,7 +17,7 @@ const modes = {
   Development: ['Diagnose repeated failures', 'Suggest a regression test', 'Write a coding agent brief'],
 }
 type Mode = keyof typeof modes
-type Turn = { question: string; answer: string }
+type Turn = { provider?: string; goal?: boolean; question: string; answer: string }
 type Thread = { mode: Mode; provider: string; turns: Turn[] }
 type Settings = { demo?: boolean; token: boolean; codex: boolean; today: number; max: number }
 const settings = ref<Settings>()
@@ -31,16 +34,47 @@ const current = computed(() => threads.value[index.value])
 const text = ref('')
 const busy = ref(false)
 const message = ref('')
+const input = ref<HTMLTextAreaElement>()
+const ticket = ref<string | null>(null)
+const commands = [
+  ['/goal', 'Refine a goal with the local skill'],
+  ['/project', 'Plan a new project'],
+  ['/ticket', 'Draft a ticket for review'],
+  ['/help', 'Show available commands'],
+]
+const commandsOpen = ref(false)
+const matches = computed(() => {
+  if (!commandsOpen.value && !/^\/\S*$/.test(text.value)) return []
+  return commands.filter(([cmd]) => (commandsOpen.value || cmd.startsWith(text.value))
+    && (cmd !== '/ticket' || current.value?.mode !== 'Benchmark'))
+})
+function insert(cmd: string) {
+  const draft = text.value.replace(/^\/\S*\s*/, '')
+  commandsOpen.value = cmd === '/help'
+  text.value = commandsOpen.value ? draft : cmd + ' ' + draft
+  input.value?.focus()
+}
+function filed(project: string) {
+  ticket.value = null
+  text.value = ''
+  message.value = settings.value?.demo ? 'Demo only. No ticket was filed.' : 'Ticket sent to ' + project
+}
+function brief(answer: string) {
+  return answer.slice(answer.search(/^# Goal\b/im)).split(/^#{1,2} REFERENCES\.md/im)[0].trim().replace(/\n```$/, '')
+}
+
 const feed = ref<HTMLElement>()
 const inShell = !!document.getElementById('chat-links')
 const inspector = ref(false)
-const total = computed(() => state.value ? state.value.done + state.value.open + state.value.blocked : 0)
+const total = computed(() => state?.value ? state.value.done + state.value.open + state.value.blocked : 0)
 
 function save() {
   try { sessionStorage.setItem(key, JSON.stringify(threads.value)) }
   catch { message.value = 'Unable to save this conversation in this tab.' }
 }
 function select(i: number) {
+  ticket.value = null
+  commandsOpen.value = false
   index.value = i
   text.value = message.value = ''
   scroll()
@@ -48,6 +82,7 @@ function select(i: number) {
 function start(mode: Mode = 'Project') {
   const provider = providers.value.includes(current.value?.provider) ? current.value.provider : providers.value[0] || ''
   if (current.value && !current.value.turns.length) {
+    ticket.value = null
     current.value.mode = mode
     current.value.provider = provider
   } else {
@@ -67,11 +102,14 @@ function scroll() {
 }
 onMounted(async () => {
   try {
-    const config = await getJSON<{ operator: Settings; rev: string; ladder: string }>(projectPath(name, '/settings'))
+    const config = await getJSON<{ operator: Settings; rev: string; ladder: string }>(endpoint + '/settings')
     settings.value = config.operator
     revision.value = config.rev
     ladder.value = config.ladder
     try { threads.value = JSON.parse(sessionStorage.getItem(key) || '[]') } catch { threads.value = [] }
+    for (const thread of threads.value) {
+      for (const turn of thread.turns) turn.provider ??= thread.provider
+    }
     if (!threads.value.length) start()
     scroll()
   } catch { message.value = 'Could not load operator settings. Reload to retry.' }
@@ -79,15 +117,34 @@ onMounted(async () => {
 async function send() {
   const thread = current.value
   const question = text.value.trim()
-  if (!question || busy.value || !settings.value || !providers.value.includes(thread.provider)) return
-  const history = thread.turns.slice(-4).map(t => [t.question.slice(0,600), t.answer.slice(0,1600)])
+  if (!question || busy.value || !settings.value) return
+  commandsOpen.value = false
+  const [cmd] = question.split(/\s+/)
+  const detail = question.slice(cmd.length).trim()
+  if (cmd === '/help' || cmd === '/') { insert('/help'); return }
+  if (cmd === '/ticket') {
+    if (thread.mode === 'Benchmark') { message.value = 'Benchmark chat is observation only.'; return }
+    message.value = ''
+    ticket.value = detail
+    return
+  }
+  if (cmd.startsWith('/') && !['/goal','/refine-goal','/project'].includes(cmd)) {
+    message.value = 'Unknown command. Type / for available commands.'
+    return
+  }
+  if (!providers.value.includes(thread.provider)) { message.value = 'Select an available provider.'; return }
+  const goal = globalChat || cmd.startsWith('/') || !!thread.turns.at(-1)?.goal
+  const prompt = cmd.startsWith('/') ? (cmd === '/project' ? 'Help me plan a new project. ' : 'Refine the goal. ') + detail : question
+  const recent = thread.turns.slice(-4)
+  const history = recent.map((t, i) => [t.question.slice(0,600),
+    t.answer.slice(0,goal && i===recent.length-1 ? 6500 : 1600)])
   busy.value = true
   message.value = text.value = ''
-  thread.turns.push({question, answer:''})
+  thread.turns.push({question, provider:thread.provider, goal, answer:''})
   scroll()
   try {
-    const result = await post<{answer:string; today:number}>(projectPath(name, '/chat'), {
-      provider:thread.provider, scope:thread.mode, text:question, history,
+    const result = await post<{answer:string; today:number}>(endpoint + '/chat', {
+      provider:thread.provider, scope:thread.mode, text:prompt, history, kind:goal ? 'goal' : '',
     })
     thread.turns.at(-1)!.answer = result.answer
     settings.value.today = result.today
@@ -105,7 +162,7 @@ async function copy(answer:string) {
 </script>
 
 <template>
-  <div class="workspace">
+  <div class="workspace" :class="{global:globalChat}">
     <Teleport to="#chat-links" :disabled="!inShell">
       <button :disabled="busy" class="new chat-new" @click="start()">＋　New chat</button>
       <h2>Chats in this tab</h2>
@@ -113,48 +170,63 @@ async function copy(answer:string) {
     </Teleport>
     <section>
       <Teleport to="#chat-actions" :disabled="!inShell">
-        <button class="inspect" @click="inspector=!inspector">Run</button>
+        <button v-if="name" class="inspect" @click="inspector=!inspector">Run</button>
         <button v-if="current?.turns.length" :disabled="busy" @click="remove">Delete chat</button>
       </Teleport>
       <div ref="feed" class="feed" aria-live="polite">
         <article v-if="current">
           <div v-if="!current.turns.length" class="welcome">
             <div class="mark">◎</div>
+            <template v-if="globalChat">
+              <h1>What do you want to build?</h1>
+              <p>Start with an idea. Refine the goal here, then review it in project setup.</p>
+              <button v-for="([cmd,label]) in commands.slice(0,3)" :key="cmd" class="suggest" @click="insert(cmd)"><b>{{ cmd }}</b>　{{ label }} <span>↘</span></button>
+            </template>
+            <template v-else>
             <h1>What should we investigate?</h1>
             <p>Ask about {{ name }} without interrupting the worker.</p>
             <div class="modes">
               <button v-for="(_,m) in modes" :key="m" :class="{active:m===current.mode}" @click="start(m)">{{ m }}</button>
             </div>
             <button v-for="question in modes[current.mode]" :key="question" class="suggest" @click="text=question">{{ question }} <span>↘</span></button>
+            </template>
           </div>
           <template v-for="(turn,i) in current.turns" :key="i">
             <div class="question">{{ turn.question }}</div>
-            <b>◎　{{ current.provider }} · {{ current.mode }}</b>
+            <b>◎　{{ turn.provider }} · {{ globalChat ? 'Workspace' : current.mode }}</b>
             <Markdown v-if="turn.answer" :src="turn.answer"/>
-            <p v-else>Reviewing project evidence…</p>
+            <p v-else>Thinking…</p>
             <button v-if="turn.answer" @click="copy(turn.answer)">Copy answer</button>
+            <router-link v-if="turn.answer && turn.goal && /^# Goal\b/im.test(turn.answer)" class="handoff" :to="{path:'/projects/new',state:{goalDraft:brief(turn.answer)}}">Use goal in new project →</router-link>
+            <button v-if="turn.answer && current.mode!=='Benchmark' && !busy && ticket===null" @click="ticket=turn.answer">Draft ticket</button>
           </template>
         </article>
       </div>
       <footer>
         <p v-if="message" role="status">{{ message }}</p>
         <template v-if="settings && current">
-          <p v-if="!providers.includes(current.provider)">Provider unavailable. Check the service account login and start a new chat.</p>
-          <form @submit.prevent="send">
-            <textarea v-model="text" aria-label="Question" placeholder="Ask about this run…" maxlength="4000" :disabled="busy" @keydown.enter.exact="!$event.isComposing && ($event.preventDefault(),send())"/>
+          <p v-if="!providers.includes(current.provider)">Choose an available provider or check the service account login.</p>
+          <ChatTicket v-if="ticket!==null" :name="name" :draft="ticket" @close="ticket=null" @sent="filed"/>
+          <form v-else @submit.prevent="send">
+            <div v-if="matches.length" class="commands">
+              <button v-for="[cmd,label] in matches" :key="cmd" type="button" @click="insert(cmd)"><b>{{ cmd }}</b>{{ label }}</button>
+            </div>
+            <textarea ref="input" v-model="text" @input="commandsOpen=false" @keydown.esc="commandsOpen=false" aria-label="Question" placeholder="Ask a question or type / for commands…" maxlength="4000" :disabled="busy" @keydown.enter.exact="!$event.isComposing && ($event.preventDefault(),send())"/>
             <div class="tools">
-              <select v-model="current.provider" aria-label="Provider" :disabled="!!current.turns.length" @change="save">
+              <button type="button" class="slash" :disabled="busy" aria-label="Commands" @click="commandsOpen=!commandsOpen; input?.focus()">/</button>
+              <select v-model="current.provider" aria-label="Provider" :disabled="busy" @change="save">
+                <option v-if="!providers.length" disabled value="">No provider</option>
                 <option v-for="p in providers" :key="p">{{ p }}</option>
               </select>
-              <span>{{ current.mode }} · {{ settings.today }}/{{ settings.max }} today</span>
-              <button :disabled="busy || !text.trim() || !providers.includes(current.provider)" aria-label="Send">↑</button>
+              <span>{{ globalChat ? 'Workspace' : current.mode }} · {{ settings.today }}/{{ settings.max }} today</span>
+              <button class="send" :disabled="busy || !text.trim()" aria-label="Send"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17V3m-6 6 6-6 6 6"/></svg></button>
             </div>
           </form>
-          <small>{{ current.mode === 'Benchmark' ? 'Includes service-wide Sokoban results. ' : '' }}Sends project evidence and up to four recent exchanges to {{ current.provider || 'the selected provider' }}. No worker instructions.</small>
+          <small v-if="ticket===null">{{ current.mode === 'Benchmark' ? 'Includes service-wide Sokoban results. ' : '' }}Sends {{ globalChat ? 'your message' : 'project evidence' }} and up to four recent exchanges to {{ current.provider || 'the selected provider' }}. No worker instructions.</small>
         </template>
       </footer>
     </section>
-    <aside class="right" :class="{visible:inspector}">
+    <aside v-if="name" class="right" :class="{visible:inspector}">
       <button class="inspect" @click="inspector=false">Close</button>
       <h2>Run inspector</h2>
       <p v-if="error">{{ error }}</p>

@@ -3,12 +3,12 @@ import { ref } from 'vue'
 import { post, projectPath } from '../api'
 import { useWhoami } from '../whoami'
 
-const props = defineProps<{ name: string }>()
+const props = defineProps<{ name: string; draft?: string }>()
 const emit = defineEmits<{ sent: [] }>()
 const { isAdmin } = useWhoami()
 const kind = ref('bug')
 const urgency = ref('normal')
-const text = ref('')
+const text = ref(props.draft ?? '')
 const msg = ref('')
 const busy = ref(false)
 
@@ -38,7 +38,7 @@ async function submit() {
     <select v-model="urgency" class="urgency" aria-label="urgency">
       <option>low</option><option>normal</option><option>urgent</option>
     </select>
-    <textarea v-model="text" rows="3" placeholder="what should change" required></textarea>
+    <textarea v-model="text" rows="3" maxlength="4000" placeholder="what should change" required></textarea>
     <button class="btn" :disabled="busy || !text.trim()">file ticket</button>
     <p v-if="msg" class="dim">{{ msg }}</p>
   </form>

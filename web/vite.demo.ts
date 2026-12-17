@@ -57,7 +57,23 @@ export default defineConfig({
         }
         res.setHeader('Content-Type','application/json')
         const send = (value:unknown) => res.end(JSON.stringify(value))
-        if (path.endsWith('/chat')) return setTimeout(()=>send({answer:'**Sample response**\n\nQA rejected P16. Undo history passed, but campaign progression still needs a check after restart.',today:3}),500)
+        if (path.endsWith('/chat')) {
+          let body = ''
+          req.on('data', chunk => { body += chunk })
+          req.on('end', () => {
+            let input
+            try { input = JSON.parse(body) } catch { res.statusCode = 400; return send({error:'Invalid request'}) }
+            const idea = String(input.text).replace(/^(Help me plan a new project|Refine the goal)\.\s*/, '').trim()
+            const answer = input.kind === 'goal'
+              ? ['# Goal', idea || 'Build a local task manager for terminal users.', '## How a person uses it',
+                'Open the app and complete the primary task.', '## Success looks like',
+                'Complete the task, reopen the app and verify the result.', '## Done means',
+                'A working local build with setup instructions.', '## Constraints', 'Sample draft. Review assumptions before creation.'].join('\n\n')
+              : '**Sample response**\n\nQA rejected P16. Undo history passed, but campaign progression still needs a check after restart.'
+            setTimeout(() => send({answer,today:3}), 350)
+          })
+          return
+        }
         if (req.method !== 'GET') return send({message:'Preview only. Nothing was saved or started.'})
         if (path === '/whoami') return send({role:'admin'})
         if (path === '/models') return send(models)

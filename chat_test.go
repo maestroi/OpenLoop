@@ -60,3 +60,25 @@ echo ghp_1234567890123456789012345
 		t.Fatalf("MCP %v %s", err, out.String())
 	}
 }
+
+func TestWorkspaceGoalWithoutProject(t *testing.T) {
+	home, _ := operatorFixture(t)
+	c, _ := newTestCtl(t)
+	os.WriteFile(filepath.Join(home, "openloop", "claude.token"), []byte("private-token"), 0600)
+	fake := filepath.Join(home, "claude")
+	os.WriteFile(fake, []byte("#!/bin/sh\ncat\n"), 0700)
+	t.Setenv("OPENLOOP_OPERATOR_CMD", fake)
+	t.Setenv("OPENLOOP_OPERATOR_MAX", "1")
+	b := apiBody{Provider: "Claude", Text: "Draft a project", Scope: "Benchmark"}
+	result, err := c.workspaceChat("ignored", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := result["answer"].(string)
+	if !strings.Contains(got, "How a person uses it") || strings.Contains(got, "Service-wide") || strings.Contains(got, "failed again") {
+		t.Fatal("workspace should use the skill without project data")
+	}
+	if _, err := c.workspaceChat("", b); err == nil {
+		t.Fatal("expected independent workspace budget")
+	}
+}

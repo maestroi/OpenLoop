@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -55,15 +56,17 @@ func (c *controller) chatEvidence(repo, scope string) (string, error) {
 	return instruction + "\n" + capText(evidence, 48000), nil
 }
 
+//go:embed .claude/skills/refine-goal/SKILL.md
+var refineGoalSkill string
+
+// This budget key cannot be a managed project name.
+const workspaceKey = ".workspace"
+
+func (c *controller) workspaceChat(_ string, b apiBody) (map[string]any, error) {
+	return c.runChat(workspaceKey, workspaceKey, b, true)
+}
+
 func (c *controller) chat(name string, b apiBody) (map[string]any, error) {
-	prompt, err := buildOperatorPrompt("", b.Text)
-	if err != nil {
-		return nil, err
-	}
-	history, _ := json.Marshal(b.History)
-	if len(b.History) > 4 || len(history) > 40000 {
-		return nil, apiErr{400, "history too long"}
-	}
 	env, err := c.readEnv(name)
 	if err != nil {
 		return nil, err
@@ -71,6 +74,18 @@ func (c *controller) chat(name string, b apiBody) (map[string]any, error) {
 	repo := env["REPO"]
 	if !repoReady(repo) {
 		return nil, apiErr{409, "project has no repo yet"}
+	}
+	return c.runChat(name, repo, b, false)
+}
+
+func (c *controller) runChat(name, repo string, b apiBody, workspace bool) (map[string]any, error) {
+	prompt, err := buildOperatorPrompt("", b.Text)
+	if err != nil {
+		return nil, err
+	}
+	history, _ := json.Marshal(b.History)
+	if len(b.History) > 4 || len(history) > 40000 {
+		return nil, apiErr{400, "history too long"}
 	}
 	if !tryLockOperator(name) {
 		return nil, apiErr{409, "operator already running for this project"}
@@ -98,9 +113,15 @@ func (c *controller) chat(name string, b apiBody) (map[string]any, error) {
 	default:
 		return nil, apiErr{400, "unknown provider"}
 	}
-	evidence, err := c.chatEvidence(repo, b.Scope)
-	if err != nil {
-		return nil, err
+	evidence := "You are the OpenLoop workspace assistant. Help plan new projects and draft goals. You have no project checkout or live project context. The human reviews the brief, chooses worker models, and creates a stopped project."
+	if !workspace {
+		evidence, err = c.chatEvidence(repo, b.Scope)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if workspace || b.Kind == "goal" {
+		evidence += "\nFor goal refinement follow this guide. You have no browsing or file tools. Ask for sources or mark unresolved facts. Do not invent references. When drafting, return plain Markdown starting with # Goal, without an outer code fence. Separate any references using # REFERENCES.md.\n" + refineGoalSkill
 	}
 	// Keep project hooks and configuration out of the CLI working directory.
 	dir, err := os.MkdirTemp("", "openloop-chat-")

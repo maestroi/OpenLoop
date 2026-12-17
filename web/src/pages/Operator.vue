@@ -2,7 +2,7 @@
 import { useRoute } from 'vue-router'
 import { useWhoami } from '../whoami'
 import OperatorChat from '../components/OperatorChat.vue'
-const name = String(useRoute().params.name)
+const name = String(useRoute().params.name ?? '')
 const { isAdmin, role } = useWhoami()
 </script>
 

@@ -3,10 +3,10 @@ import { ref, watch } from 'vue'
 import { post } from '../api'
 import RungSelect from './RungSelect.vue'
 
-const props = defineProps<{ models: string[] }>()
+const props = defineProps<{ models: string[]; initialBrief?: string }>()
 const emit = defineEmits<{ created: []; message: [text: string, bad: boolean] }>()
 const name = ref('')
-const brief = ref('')
+const brief = ref(props.initialBrief ?? '')
 const evidence = ref(true)
 const tdd = ref(true)
 const remote = ref('')

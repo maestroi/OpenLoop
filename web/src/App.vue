@@ -51,6 +51,7 @@ const demo = document.documentElement.hasAttribute('data-demo')
     <button v-if="drawer" class="shade" aria-label="Close navigation" @click="drawer=false"/>
     <aside class="rail" :class="{reveal:drawer}" @click="($event.target as Element).closest('a') && (drawer=false)">
       <router-link class="logo" to="/projects"><span>◎</span> OpenLoop</router-link>
+      <router-link v-if="isAdmin()" class="workspace-link" to="/operator">◎　Workspace chat</router-link>
       <router-link v-if="isAdmin()" class="create" to="/projects/new">＋　New project</router-link>
       <router-link to="/projects">All projects</router-link>
       <h2>Projects</h2>
@@ -69,14 +70,14 @@ const demo = document.documentElement.hasAttribute('data-demo')
           </template>
         </nav>
       </div>
-      <div id="chat-links" v-show="page==='operator' && expanded[name]" @click="drawer=false"/>
+      <div id="chat-links" v-show="page==='operator' && (!name || expanded[name])" @click="drawer=false"/>
       <a v-if="!demo" class="exit" href="/logout">Sign out</a>
     </aside>
     <div class="canvas">
       <header class="crumb">
         <button aria-label="Toggle navigation" @click="drawer=!drawer">☰</button>
         <span v-if="name">{{ name }}　/</span>
-        <strong>{{ title }}</strong>
+        <strong>{{ !name && page==='operator' ? 'Workspace chat' : title }}</strong>
         <small v-if="demo">Demo · simulated data</small>
         <router-link v-if="name && page!=='operator' && isAdmin()" :to="'/p/'+encodeURIComponent(name)+'/operator'">Open chat</router-link>
         <div id="chat-actions" v-show="page==='operator'"/>

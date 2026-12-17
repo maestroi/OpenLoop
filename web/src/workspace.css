@@ -88,3 +88,4 @@
   .shell .prooftable td { padding:3px 0 }
   .shell .prooftable tr.proofrow { padding:14px }
 }
+.rail .workspace-link.router-link-exact-active { background:#272c31; color:var(--accent) }

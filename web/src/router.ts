@@ -7,6 +7,7 @@ export const router = createRouter({
   scrollBehavior: (to) => (to.hash && to.hash !== '#new' ? { el: to.hash, behavior: 'smooth' } : { top: 0 }),
   routes: [
     { path: '/', redirect: '/projects' },
+    { path: '/operator', component: () => import('./pages/Operator.vue') },
     { path: '/projects/new', component: () => import('./pages/CreateProject.vue') },
     { path: '/projects', component: () => import('./pages/Projects.vue') },
     { path: '/p/:name', redirect: (to) => `/p/${to.params.name}/overview` },

@@ -8,7 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('keeps follow-ups in their thread, locks provider, and isolates benchmark history', async () => {
+it('keeps follow-ups in their thread, switches providers, and isolates benchmark history', async () => {
   const calls: any[] = []
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (init?.body) {
@@ -26,16 +26,47 @@ it('keeps follow-ups in their thread, locks provider, and isolates benchmark his
     await flushPromises()
   }
   await ask('Where?')
-  expect(w.get('select').attributes('disabled')).toBeDefined()
+  expect(w.get('select').attributes('disabled')).toBeUndefined()
+  await w.get('select').setValue('Claude')
   w.unmount()
   w = open()
   await flushPromises()
   await ask('Why?')
-  expect(calls[1]).toMatchObject({url:'/api/projects/demo/chat',provider:'Codex',history:[['Where?','Check P1']]})
+  expect(calls[1]).toMatchObject({url:'/api/projects/demo/chat',provider:'Claude',history:[['Where?','Check P1']]})
+  expect(w.text()).toContain('Codex · Project')
+  expect(w.text()).toContain('Claude · Project')
   await w.get('.chat-new').trigger('click')
   await w.findAll('.modes button')[1].trigger('click')
   await w.get('select').setValue('Claude')
   await ask('Compare')
   expect(calls[2]).toMatchObject({scope:'Benchmark',provider:'Claude',history:[]})
+  await ask('/ticket Fix a regression')
+  expect(w.text()).toContain('observation only')
+  expect(calls).toHaveLength(3)
+  w.unmount()
+})
+
+it('uses workspace chat without a project and opens a ticket for review without posting', async () => {
+  const calls: string[] = []
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.body) {
+      calls.push(url)
+      expect(JSON.parse(String(init.body)).kind).toBe('goal')
+      return Response.json({answer:'# Goal\nBuild a CLI', today:1})
+    }
+    if (url === '/api/projects') return Response.json([{name:'alpha'}])
+    return Response.json({operator:{token:false,codex:true,max:10,today:0}})
+  })
+  const w = mount(OperatorChat, {props:{name:''},global:{stubs:{RouterLink:true}}})
+  await flushPromises()
+  await w.get('textarea').setValue('/goal a CLI')
+  await w.get('form').trigger('submit')
+  await flushPromises()
+  expect(w.find('.handoff').exists()).toBe(true)
+  await w.get('textarea').setValue('/ticket preserve commas')
+  await w.get('form').trigger('submit')
+  await flushPromises()
+  expect(w.get('.ticket-review').text()).toContain('Choose a project')
+  expect(calls).toEqual(['/api/workspace/chat'])
   w.unmount()
 })

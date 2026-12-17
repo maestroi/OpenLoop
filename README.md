@@ -120,7 +120,7 @@ Projects page -> **New project**: name, brief, optional repo, models. Models com
 
 ### Operator conversations
 
-Open a project's **Operator** tab as an administrator. Choose Codex or Claude Code before the first question. The web service account needs the corresponding CLI on PATH and its own login. The settings indicators detect local credential files, which can expire. Use this on a trusted personal installation. All administrators share the service account's provider access. Check provider terms and usage limits before enabling access for others.
+Open a project's **Operator** tab as an administrator. Switch between Codex and Claude Code between turns. The selected provider receives recent context, including replies from the previous provider. The web service account needs the corresponding CLI on PATH and its own login. The settings indicators detect local credential files, which can expire. Use this on a trusted personal installation. All administrators share the service account's provider access. Check provider terms and usage limits before enabling access for others.
 
 Each question sends a redacted project snapshot, question and up to four truncated prior exchanges to the selected provider. Review what the project logs contain before use. Redaction is best effort. Benchmark mode additionally sends the most recent 20 service-wide Sokoban results. Development mode produces suggestions and agent briefs based on project evidence. The chat has no source editing, experiment launch or worker control tools. Replies arrive when the CLI finishes. Threads live in session storage for this tab and project. Delete them before leaving a shared browser.
 
@@ -129,3 +129,9 @@ Chat shares the existing per-project operator lock and OPENLOOP_OPERATOR_MAX dai
 For a local external agent, configure a stdio MCP server with command `openloop` and arguments `["mcp", "PROJECT"]` under the account managing that project. Its only tool, `project_snapshot`, returns fresh project evidence without shared benchmark records. Treat the contents as untrusted project data.
 
 To explore the UI without a backend, run `cd web && npm ci && npm run dev -- --config vite.demo.ts --host 127.0.0.1 --port 5187` and open `/p/sokoban/operator`. This preview uses synthetic data and simulated replies.
+
+**Workspace chat** at `/operator` is available before creating a project. It has a separate daily allowance and receives no project snapshot. Type `/` to see commands.
+
+- `/project <idea>` starts planning. Use **Use goal in new project** on a draft to edit it in the setup form. Only **Create project** submits that form.
+- `/goal` or `/refine-goal` applies the embedded refine-goal guide. The operator cannot browse, so supply references and review assumptions. A draft does not replace a running project's GOAL.md.
+- `/ticket <description>` opens an editable ticket. Choose a target in Workspace chat. The inbox receives it only after **File ticket**. Benchmark chat excludes ticket actions.
