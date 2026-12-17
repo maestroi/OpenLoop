@@ -1084,3 +1084,13 @@ func TestSessionCommandScope(t *testing.T) {
 		t.Fatalf("scope: got %s %v", n, a)
 	}
 }
+
+func TestSplitsInLogCountsSinceLastGreen(t *testing.T) {
+	log := "[t] split [m] 1s\n[t] green: M1 x\n[t] split [m] 2s\n[t] increment: y\n[t] split [m] 3s\n"
+	if n := splitsInLog(log); n != 2 {
+		t.Fatalf("got %d, want 2", n)
+	}
+	if splitsInLog("[t] split [m]\n") != 1 || splitsInLog("") != 0 {
+		t.Fatal("no green yet: every split counts")
+	}
+}

@@ -172,7 +172,9 @@ func main() {
 	reopened := map[string]bool{} // QA found the item unmet although its check passes: a passing check no longer closes it
 	continues := map[string]int{} // sessions on one item that kept progress without meeting it (capped by maxContinues)
 	split := map[string]bool{}
-	splitsSinceGreen := 0 // a split rewrites the line, so split[line] never sees its own pieces fail again
+	// a split rewrites the line, so split[line] never sees its own pieces fail again; counted from the log because a
+	// restart (every deploy) would zero it: qwen8080 split one boot/IRQ fix ~8 times across ten restarts (2026-12-17)
+	splitsSinceGreen := splitsInLog(readFirst(repo, "openloop.log"))
 	hinted := map[string]bool{}
 	disputed := map[string]bool{} // a session showed the item's premise false: the lead ruled on it once
 	var notesSeen int64           // NOTES.md size at the last playbook curation; a repo with no LESSONS.md yet starts at 0
@@ -1638,4 +1640,12 @@ func fastStart(repo string, log *logger) bool {
 	gitCommit(repo, "openloop: fast-path plan")
 	planBootstrapped = true
 	return true
+}
+
+// splitsInLog counts the split sessions logged after the last green item.
+func splitsInLog(log string) int {
+	if i := strings.LastIndex(log, "] green: "); i >= 0 {
+		log = log[i:]
+	}
+	return strings.Count(log, "] split [")
 }
