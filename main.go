@@ -994,6 +994,9 @@ func runSession(repo, name, model, prompt string, log *logger, extra ...string) 
 	if thinkingFlag() {
 		args = append(args, "--thinking") // the model's reasoning arrives as events, so the stats can count it
 	}
+	if unit, _ := ownUnit(); unit != "" { // only a loop under systemd: never a test run or a dev shell's /tmp
+		pruneScratch(scratchMaxAge, os.TempDir(), filepath.Join(os.TempDir(), "opencode"))
+	}
 	bin, binArgs := sessionCommand(scopeProps(), "opencode", args...)
 	cmd := exec.CommandContext(ctx, bin, binArgs...)
 	// the prompt on stdin, not argv: it quotes commands ("openloop gate", "i8080 boot"), so a session's own
