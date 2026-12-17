@@ -10,7 +10,7 @@ The loops and the web UI run as systemd *user* services of the `openloop` accoun
 
 **On the VM itself** (the dashboard Agent, working in `~/OpenLoop-dev`): there is no ssh hop. Commit and push, then run
 `deploy/local.sh` (same rsync + `openloopctl update`; it runs the frontend tests and build with the account's npm when
-`web/` changed). Status commands below run as they are, without `ssh "$(cat .deploy-host)"`.
+`internal/app/web/` changed). Status commands below run as they are, without `ssh "$(cat .deploy-host)"`.
 
 ## Deploy
 1. `git status` and `go test ./...` must be clean/green; the script ships **committed HEAD only** and says so if the tree is dirty.

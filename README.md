@@ -81,7 +81,7 @@ It only shows the repos named on the command line. Without a token it only answe
 
 ## Building the dashboard UI
 
-The dashboard is a Vue app in `internal/app/web/`, embedded in the binary from `internal/app/web/dist`. A committed placeholder `internal/app/web/dist/index.html` keeps plain `go build` and `go test` working without Node. The real build runs in Docker (pinned base images, no Node on the VM): `docker build --target web .` runs the frontend tests and build, `docker build .` produces the binary with the UI inside. `deploy/deploy.sh` runs the frontend stage on your machine and ships the result with the source; release CI does the same with `npm ci && npm run build`.
+The dashboard is a Vue app in `internal/app/web/`, embedded in the binary from `internal/app/web/dist`. A committed placeholder `internal/app/web/dist/index.html` keeps plain `go build ./cmd/openloop` and `go test ./...` working without Node. The real build runs in Docker (pinned base images, no Node on the VM): `docker build --target web .` runs the frontend tests and build, `docker build .` produces the binary with the UI inside. `deploy/deploy.sh` runs the frontend stage on your machine and ships the result with the source; release CI does the same with `npm ci && npm run build`.
 
 ## Running as services on a VM (several projects, controlled from the web UI)
 
@@ -132,7 +132,7 @@ The service reads the top-level model and effort settings from the service user'
 
 Project chat makes the six read-only project MCP tools available to the selected CLI. That provider can request more evidence, including screenshots and session transcripts. Workspace planning chat has no MCP access.
 
-To explore the UI without a backend, run `cd web && npm ci && npm run dev -- --config vite.demo.ts --host 127.0.0.1 --port 5187` and open `/p/sokoban/operator`. This preview uses synthetic data and simulated replies.
+To explore the UI without a backend, run `cd internal/app/web && npm ci && npm run dev -- --config vite.demo.ts --host 127.0.0.1 --port 5187` and open `/p/sokoban/operator`. This preview uses synthetic data and simulated replies.
 
 **Workspace chat** at `/operator` is available before creating a project. It has a separate daily allowance and receives no project snapshot. Type `/` to see commands.
 
