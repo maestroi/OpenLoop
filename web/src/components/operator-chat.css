@@ -1,5 +1,5 @@
 .workspace {
-  display:grid; grid-template-columns:minmax(0,1fr) 274px;
+  display:grid; grid-template-columns:minmax(0,1fr) clamp(300px, 24vw, 560px);
   height:100%; background:#141619; color:#e7e8eb;
   --line:#2b3035; --dim:#9ca5ae; --accent:#80dfc5;
 }
@@ -41,7 +41,7 @@ footer small { text-align:center; margin:10px 0 16px }
   .workspace { grid-template-columns:minmax(0,1fr) }
   .right { display:none; right:0 }
   .inspect { display:block }
-  aside.visible { display:block; position:fixed; z-index:2; top:0; bottom:0; width:min(90%,310px); box-shadow:0 0 0 100vw #0008 }
+  aside.visible { display:block; position:fixed; z-index:2; top:0; bottom:0; width:min(94vw, 460px); box-shadow:0 0 0 100vw #0008 }
 }
 @media(max-width:760px){
   .tools { gap:4px; padding:6px }

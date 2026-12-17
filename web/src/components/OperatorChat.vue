@@ -5,6 +5,7 @@ import { useProject } from '../store'
 import ChatAllowance from './ChatAllowance.vue'
 import ChatTicket from './ChatTicket.vue'
 import ProofCard from './ProofCard.vue'
+import InspectorText from './InspectorText.vue'
 import Markdown from './Markdown.vue'
 
 const { name } = defineProps<{ name: string }>()
@@ -244,7 +245,8 @@ async function copy(answer:string) {
         {{ state.done }} of {{ total }} done · {{ state.blocked }} blocked
         <h2>Current task</h2>
         <template v-if="state.now">
-          <strong>{{ state.now.increment }} · {{ state.now.role }}</strong>
+          <strong>{{ state.now.role }}</strong>
+          <InspectorText :key="state.now.increment" :text="state.now.increment" />
           <p>{{ state.now.model }} · {{ state.now.tools }} tools</p>
         </template>
         <p v-else>No active session</p>
@@ -257,7 +259,10 @@ async function copy(answer:string) {
         <router-link class="shortcut" :to="base+'/files'">Project files</router-link>
         <router-link class="shortcut" :to="base+'/settings'">Settings &amp; controls</router-link>
         <h2>Recent activity</h2>
-        <div v-for="(event,i) in state.timeline?.slice(0,5)" :key="i" class="event"><small>{{ event.time }}</small>{{ event.text }}</div>
+        <div v-for="(event,i) in state.timeline?.slice(0,5)" :key="i" class="event">
+          <small>{{ event.time }}</small>
+          <InspectorText :key="event.time + event.text" :text="event.text" />
+        </div>
         <small>{{ settings?.demo ? 'Sample run' : connected ? 'Live updates' : 'Reconnecting…' }}</small>
       </template>
     </aside>
