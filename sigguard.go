@@ -6,6 +6,7 @@ import (
 	"os/signal"
 	"path"
 	"strings"
+	"sync"
 	"syscall"
 )
 
@@ -59,4 +60,34 @@ func unitOfCgroup(cg string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// sessionMemoryMax caps a session's processes (opencode and every command it runs) in their own scope, so a runaway
+// program a session tests is killed there instead of taking the loop down: qwenban run I (2026-12-17), the game's own
+// solver grew to 15.6 GB on a hard level and the kernel OOM-killed openloop@qwenban mid-solo.
+const sessionMemoryMax = "75%"
+
+var scopeProps = sync.OnceValue(func() []string {
+	if unit, user := ownUnit(); unit == "" || !user {
+		return nil
+	}
+	for _, props := range [][]string{
+		{"-p", "MemoryMax=" + sessionMemoryMax, "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue"},
+		{"-p", "MemoryMax=" + sessionMemoryMax, "-p", "MemorySwapMax=0"}, // older systemd: no OOMPolicy on a scope
+	} {
+		if exec.Command("systemd-run", append(append([]string{"--user", "--scope", "--quiet", "--collect"}, props...), "true")...).Run() == nil {
+			return props
+		}
+	}
+	return nil
+})
+
+// sessionCommand returns how to start name with args: inside a memory-capped scope when the loop runs as a systemd
+// user service and such a scope starts here, else as is. systemd-run --scope execs the command, so its PID and
+// process group stay the session's own.
+func sessionCommand(props []string, name string, args ...string) (string, []string) {
+	if len(props) == 0 {
+		return name, args
+	}
+	return "systemd-run", append(append(append([]string{"--user", "--scope", "--quiet", "--collect"}, props...), "--", name), args...)
 }

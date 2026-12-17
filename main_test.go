@@ -1074,3 +1074,13 @@ func TestRestoreProtectedKeepsTheRest(t *testing.T) {
 		t.Fatal("a goal file the session created must be removed")
 	}
 }
+
+func TestSessionCommandScope(t *testing.T) {
+	if n, a := sessionCommand(nil, "opencode", "run", "-x"); n != "opencode" || strings.Join(a, " ") != "run -x" {
+		t.Fatalf("no scope: got %s %v", n, a)
+	}
+	n, a := sessionCommand([]string{"-p", "MemoryMax=75%"}, "opencode", "run", "-x")
+	if n != "systemd-run" || strings.Join(a, " ") != "--user --scope --quiet --collect -p MemoryMax=75% -- opencode run -x" {
+		t.Fatalf("scope: got %s %v", n, a)
+	}
+}

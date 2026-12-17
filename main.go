@@ -994,7 +994,8 @@ func runSession(repo, name, model, prompt string, log *logger, extra ...string) 
 	if thinkingFlag() {
 		args = append(args, "--thinking") // the model's reasoning arrives as events, so the stats can count it
 	}
-	cmd := exec.CommandContext(ctx, "opencode", args...)
+	bin, binArgs := sessionCommand(scopeProps(), "opencode", args...)
+	cmd := exec.CommandContext(ctx, bin, binArgs...)
 	// the prompt on stdin, not argv: it quotes commands ("openloop gate", "i8080 boot"), so a session's own
 	// `pkill -f <that>` matched opencode's command line and killed the session (qwen8080 exit 143, 2026-12-14)
 	cmd.Stdin = strings.NewReader(prompt)
