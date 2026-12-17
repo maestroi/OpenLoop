@@ -32,7 +32,7 @@ const text = ref('')
 const busy = ref(false)
 const message = ref('')
 const feed = ref<HTMLElement>()
-const drawer = ref(false)
+const inShell = !!document.getElementById('chat-links')
 const inspector = ref(false)
 const total = computed(() => state.value ? state.value.done + state.value.open + state.value.blocked : 0)
 
@@ -43,7 +43,6 @@ function save() {
 function select(i: number) {
   index.value = i
   text.value = message.value = ''
-  drawer.value = false
   scroll()
 }
 function start(mode: Mode = 'Project') {
@@ -51,7 +50,6 @@ function start(mode: Mode = 'Project') {
   if (current.value && !current.value.turns.length) {
     current.value.mode = mode
     current.value.provider = provider
-    drawer.value = false
   } else {
     threads.value.unshift({mode, provider, turns: []})
     select(0)
@@ -108,26 +106,16 @@ async function copy(answer:string) {
 
 <template>
   <div class="workspace">
-    <aside :class="{visible:drawer}">
-      <router-link class="wordmark" to="/projects"><span>◎</span> OpenLoop</router-link>
-      <router-link class="new create" to="/projects#new">＋　New project</router-link>
-      <router-link to="/projects">All projects</router-link>
-      <h2>{{ name }}</h2>
-      <router-link v-for="page in ['overview','proof','plan','logs','files','settings']" :key="page" :to="base+'/'+page">{{ page }}</router-link>
-      <router-link v-if="!settings?.demo" :to="base+'/operator/legacy'">Claude inbox tools</router-link>
+    <Teleport to="#chat-links" :disabled="!inShell">
       <button :disabled="busy" class="new chat-new" @click="start()">＋　New chat</button>
       <h2>Chats in this tab</h2>
-      <button v-for="(t,i) in threads" :key="i" :disabled="busy" :class="{active:i===index}" @click="select(i)">{{ t.turns[0]?.question || 'New chat' }}</button>
-      <button class="mobile" @click="drawer=false">Close</button>
-    </aside>
+      <button class="thread" v-for="(t,i) in threads" :key="i" :disabled="busy" :class="{active:i===index}" @click="select(i)">{{ t.turns[0]?.question || 'New chat' }}</button>
+    </Teleport>
     <section>
-      <header>
-        <button class="mobile" @click="drawer=!drawer">☰</button>
-        <strong>{{ name }}</strong>
-        <span>{{ settings?.demo ? 'Sample data · simulated replies' : 'Read only' }}</span>
+      <Teleport to="#chat-actions" :disabled="!inShell">
         <button class="inspect" @click="inspector=!inspector">Run</button>
         <button v-if="current?.turns.length" :disabled="busy" @click="remove">Delete chat</button>
-      </header>
+      </Teleport>
       <div ref="feed" class="feed" aria-live="polite">
         <article v-if="current">
           <div v-if="!current.turns.length" class="welcome">
@@ -181,13 +169,13 @@ async function copy(answer:string) {
         </template>
         <p v-else>No active session</p>
         <ProofCard :name="name" :proof="state.proof" />
-        <router-link class="shortcut" :to="base+'/overview'">Run details &amp; metrics ↗</router-link>
+        <router-link class="shortcut" :to="base+'/overview'">Run details &amp; metrics</router-link>
         <h2>Configuration</h2>
         <small>Model ladder</small>
         <div>{{ ladder || state.ladder || 'Default' }}</div>
         <small>OpenLoop {{ revision }}</small>
-        <router-link class="shortcut" :to="base+'/files'">Project files ↗</router-link>
-        <router-link class="shortcut" :to="base+'/settings'">Settings &amp; controls ↗</router-link>
+        <router-link class="shortcut" :to="base+'/files'">Project files</router-link>
+        <router-link class="shortcut" :to="base+'/settings'">Settings &amp; controls</router-link>
         <h2>Recent activity</h2>
         <div v-for="(event,i) in state.timeline?.slice(0,5)" :key="i" class="event"><small>{{ event.time }}</small>{{ event.text }}</div>
         <small>{{ settings?.demo ? 'Sample run' : connected ? 'Live updates' : 'Reconnecting…' }}</small>

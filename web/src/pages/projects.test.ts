@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import Projects from './Projects.vue'
+import CreateProject from './CreateProject.vue'
 import { resetWhoami } from '../whoami'
 
 let role = 'viewer'
@@ -22,11 +23,11 @@ afterEach(() => vi.unstubAllGlobals())
 const mountPage = async (hash = '') => {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/projects', component: Projects }],
+    routes: [{ path: '/projects', component: Projects }, { path: '/projects/new', component: CreateProject }],
   })
   await router.push(`/projects${hash}`)
   await router.isReady()
-  return mount(Projects, {
+  return mount({template:'<router-view />'}, {
     global: {
       plugins: [router],
       stubs: { RouterLink: RouterLinkStub },
@@ -63,6 +64,7 @@ describe('Projects', () => {
     expect(cards[1].findAll('button').map((b) => b.text())).toContain('start')
     expect(w.find('form.newproject').exists()).toBe(false)
     await w.find('.plist-head .btn').trigger('click')
+    await flushPromises()
     expect(w.find('form.newproject').exists()).toBe(true)
     role = 'viewer'
   })

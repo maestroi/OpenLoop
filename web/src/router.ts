@@ -4,10 +4,10 @@ const NotFound = { template: '<main class="stub"><p>Not found. <a href="/project
 
 export const router = createRouter({
   history: createWebHistory(),
-  // "New project" links to /projects#new: Projects page opens the create panel
   scrollBehavior: (to) => (to.hash && to.hash !== '#new' ? { el: to.hash, behavior: 'smooth' } : { top: 0 }),
   routes: [
     { path: '/', redirect: '/projects' },
+    { path: '/projects/new', component: () => import('./pages/CreateProject.vue') },
     { path: '/projects', component: () => import('./pages/Projects.vue') },
     { path: '/p/:name', redirect: (to) => `/p/${to.params.name}/overview` },
     { path: '/p/:name/overview', component: () => import('./pages/Overview.vue') },

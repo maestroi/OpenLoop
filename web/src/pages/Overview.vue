@@ -6,7 +6,6 @@ import { since } from '../format'
 import { getJSON, post, projectPath } from '../api'
 import { useWhoami } from '../whoami'
 import type { Overview as OverviewState } from '../types'
-import TopBar from '../components/TopBar.vue'
 import HeaderStrip from '../components/HeaderStrip.vue'
 import GoalModal from '../components/GoalModal.vue'
 import NowCard from '../components/NowCard.vue'
@@ -59,7 +58,6 @@ async function startNext() {
 </script>
 
 <template>
-  <TopBar :name="name" />
   <main class="overview">
     <p v-if="error" class="err">{{ error }}</p>
     <p v-if="!state && !error" class="dim">loading…</p>

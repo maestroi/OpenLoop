@@ -3,12 +3,11 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getJSON, post, projectPath } from '../api'
 import { useWhoami } from '../whoami'
-import TopBar from '../components/TopBar.vue'
 import ProjectControls from '../components/ProjectControls.vue'
 import RungSelect from '../components/RungSelect.vue'
 
 interface Consult { key: boolean; on: boolean; model: string; today: number; max: number }
-interface Operator { codex: boolean; token: boolean; today: number; max: number }
+interface Operator { demo?: boolean; codex: boolean; token: boolean; today: number; max: number }
 interface Settings { path: string; rev: string; ladder: string; managed: boolean; endpoints: { name: string; up: boolean }[]; consult: Consult; operator: Operator }
 const route = useRoute()
 const name = computed(() => String(route.params.name))
@@ -43,7 +42,6 @@ async function save() {
 </script>
 
 <template>
-  <TopBar :name="name" />
   <main class="settings">
     <section v-if="s" class="card">
       <h2>Project</h2>
@@ -68,6 +66,7 @@ async function save() {
           <span v-if="consultMsg" class="dim"> · {{ consultMsg }}</span>
         </p>
         <h2>Operator chat</h2>
+        <router-link v-if="!s.operator?.demo" :to="'/p/'+encodeURIComponent(name)+'/operator/legacy'">Claude inbox tools</router-link>
         <p>Codex · {{ s.operator?.codex ? 'CLI and credentials detected' : 'Set up codex login on the service account' }}</p>
         <p>Claude Code · {{ s.operator?.token ? 'Credentials detected' : 'Run claude auth login on the service account' }}</p>
         <p v-if="s.operator" class="dim">{{ s.operator.today }}/{{ s.operator.max }} calls today across both providers. Logins may expire.</p>

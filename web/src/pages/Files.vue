@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getText, projectPath } from '../api'
 import { copyText } from '../clipboard'
-import TopBar from '../components/TopBar.vue'
 import Markdown from '../components/Markdown.vue'
 
 // the server's allow-list (serve.go viewable); the client never names a path
@@ -32,7 +31,6 @@ const download = () => {
 </script>
 
 <template>
-  <TopBar :name="name" />
   <main class="files">
     <nav class="flist"><a v-for="[k, n] in FILES" :key="k" href="#" :class="{ on: k === key }" @click.prevent="key = k">{{ n }}</a></nav>
     <section class="card">

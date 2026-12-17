@@ -44,7 +44,7 @@ export default defineConfig({
   plugins: [vue(), {
     name: 'operator-demo',
     transformIndexHtml(html) {
-      return html.replace('</body>', '<div style="position:fixed;bottom:0;right:0;font:11px system-ui;color:#98d7c6;background:#142522;padding:2px 6px;pointer-events:none;z-index:9999">Demo · no changes saved</div></body>')
+      return html.replace('<html', '<html data-demo').replace('</body>', '<div style="position:fixed;bottom:0;right:0;font:11px system-ui;color:#98d7c6;background:#142522;padding:2px 6px;pointer-events:none;z-index:9999">Demo · no changes saved</div></body>')
     },
     configureServer(server) {
       server.middlewares.use('/evidence', (_req,res) => res.end('Sample QA report\nCleared level 1, closed the game, reopened.\nExpected level 2. Observed level 1.'))

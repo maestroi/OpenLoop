@@ -1,17 +1,15 @@
 .workspace {
-  display:grid; grid-template-columns:230px minmax(0,1fr) 274px;
-  height:100dvh; background:#141619; color:#e7e8eb;
+  display:grid; grid-template-columns:minmax(0,1fr) 274px;
+  height:100%; background:#141619; color:#e7e8eb;
   --line:#2b3035; --dim:#9ca5ae; --accent:#80dfc5;
 }
 aside { padding:24px 16px; background:#101214; overflow:auto; border-right:1px solid var(--line); color:#b9c1c8 }
 .right { border-left:1px solid var(--line); padding:28px 22px; background:#16191c; overflow-wrap:anywhere }
 button, aside a,select { color:inherit; background:none; border:none; font:inherit; padding:9px 12px; border-radius:8px; cursor:pointer; text-decoration:none }
-aside a,aside button { display:block; text-align:left; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-aside a { text-transform:capitalize }
+aside a,aside button,.chat-new,.thread { display:block; text-align:left; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 button:hover,aside a:hover,.active,select { background:#272c31; color:white }
 button:disabled { opacity:.55; cursor:default }
-.wordmark { font-size:18px; font-weight:650; color:white; padding:0 6px 22px }
-.wordmark span,.mark,b { color:var(--accent) }
+.mark,b { color:var(--accent) }
 .new { border:1px solid #394047; color:white }
 h2 { margin:30px 10px 10px; font-size:11px; letter-spacing:.1em }
 .right h2 { margin-left:0 }
@@ -19,10 +17,7 @@ h2 { margin:30px 10px 10px; font-size:11px; letter-spacing:.1em }
 progress { width:100%; display:block; accent-color:var(--accent); margin:18px 0 8px; height:8px }
 .event { padding:12px 0; border-top:1px solid var(--line) }
 section { display:grid; grid-template-rows:auto minmax(0,1fr) auto; min-height:0 }
-header,.tools,.modes { display:flex; align-items:center; gap:12px }
-header { padding:14px 22px; border-bottom:1px solid var(--line); min-height:64px; flex-wrap:wrap }
-header span,.tools span,small,p { color:var(--dim); font-size:13px }
-header span { margin-right:auto }
+.tools,.modes { display:flex; align-items:center; gap:12px }
 .feed { overflow:auto }
 article,footer { width:min(92%,740px); margin:auto; overflow-wrap:anywhere }
 article { padding:30px 0; font-size:15px; line-height:1.65 }
@@ -41,26 +36,20 @@ textarea { width:100%; background:none; color:inherit; border:0; outline:none; r
 .tools button { margin-left:auto; background:var(--accent); color:#102820; font-size:22px; padding:3px 12px; border-radius:50% }
 small { display:block; font-size:12px; margin:5px 0 }
 footer small { text-align:center; margin:10px 0 16px }
-.mobile,.inspect { display:none }
+.inspect { display:none }
 @media(max-width:1100px){
-  .workspace { grid-template-columns:210px minmax(0,1fr) }
+  .workspace { grid-template-columns:minmax(0,1fr) }
   .right { display:none; right:0 }
   .inspect { display:block }
   aside.visible { display:block; position:fixed; z-index:2; top:0; bottom:0; width:min(90%,310px); box-shadow:0 0 0 100vw #0008 }
 }
 @media(max-width:760px){
-  .workspace { grid-template-columns:minmax(0,1fr) }
-  aside { display:none; left:0 }
-  .right { left:auto }
-  .mobile { display:block }
-  header,.tools { gap:4px; padding:6px }
-  header span { font-size:11px }
+  .tools { gap:4px; padding:6px }
   .modes button { padding:8px }
   .welcome { padding-top:2vh }
 }
 aside a { text-transform:none }
 aside a::first-letter { text-transform:uppercase }
-aside .create { background:#204039; color:var(--accent); margin-bottom:5px }
 .chat-new { margin-top:20px }
 .right .proof { margin:18px 0 8px; padding:12px }
 .right .shortcut { color:var(--accent); padding:6px 0; font-size:13px }

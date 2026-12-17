@@ -5,7 +5,6 @@ import { getJSON, projectPath } from '../api'
 import { useProject } from '../store'
 import type { ProofRow } from '../types'
 import { countByStatus, milestoneSortKey, type StatusFilter } from '../proof'
-import TopBar from '../components/TopBar.vue'
 import ProofList from '../components/ProofList.vue'
 import { milestoneName } from '../format'
 
@@ -41,7 +40,6 @@ const setMilestone = (m: string) => {
 </script>
 
 <template>
-  <TopBar :name="name" />
   <main class="proofpage">
     <p v-if="error" class="err">{{ error }}</p>
     <div class="proof-toolbar">
