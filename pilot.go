@@ -231,7 +231,7 @@ func parsePilotLine(line []byte) []pilotEvent {
 		Type, Subtype, Text, Result string
 		IsError                     bool `json:"is_error"`
 		NumTurns                    int  `json:"num_turns"`
-		Message                     struct{ Content json.RawMessage }
+		Message                     json.RawMessage // an object for assistant/user lines, a string on some system lines
 		Denials                     []struct {
 			Tool  string          `json:"tool_name"`
 			Input json.RawMessage `json:"tool_input"`
@@ -244,7 +244,9 @@ func parsePilotLine(line []byte) []pilotEvent {
 		Type, Text, Name string
 		Input, Content   json.RawMessage
 	}
-	json.Unmarshal(m.Message.Content, &blocks)
+	var msg struct{ Content json.RawMessage }
+	json.Unmarshal(m.Message, &msg)
+	json.Unmarshal(msg.Content, &blocks)
 	var evs []pilotEvent
 	switch m.Type {
 	case "user_input":

@@ -28,6 +28,7 @@ cat >/dev/null
 echo '{"type":"system","subtype":"init"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"on it"},{"type":"tool_use","name":"Bash","input":{"command":"go test ./... | tail -3"}}]}}'
 echo '{"type":"user","message":{"content":[{"type":"tool_result","content":"ok  openloop"}]}}'
+echo '{"type":"system","subtype":"permission_denied","tool_name":"Bash","message":"needs approval"}'
 echo '{"type":"result","subtype":"success","num_turns":2,"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"systemctl --user restart openloop@x && echo hi"}}]}'
 `), 0755)
 	t.Setenv("OPENLOOP_OPERATOR_CMD", fake)
