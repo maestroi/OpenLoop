@@ -160,6 +160,20 @@ func dropIfExecutable(path string) bool {
 	return false
 }
 
+// refLine reads one REFERENCES.md bullet: its URL and the optional `file name` right after it. "- https://…/TAP_format:
+// what it says, as `.tap`" has neither the colon in its URL nor `.tap` as its name (qwen8080 ZX: 404, 2026-12-17).
+func refLine(l string) (url, name string) {
+	url = strings.TrimRight(refURLRe.FindString(l), ":.,;")
+	if url == "" {
+		return "", ""
+	}
+	_, after, _ := strings.Cut(l, url)
+	if m := refNameRe.FindStringSubmatch(strings.TrimLeft(after, " ")); m != nil {
+		name = m[1]
+	}
+	return url, name
+}
+
 // fetchReferences downloads the URLs listed in REFERENCES.md (bullets with a URL, optional `file name`; https to public hosts, no executables) into refDir
 // and writes INDEX.md there. Already-downloaded files are kept. Failures are logged and skipped.
 func fetchReferences(repo string, log *logger) {
@@ -173,7 +187,7 @@ func fetchReferences(repo string, log *logger) {
 		if strings.HasPrefix(strings.TrimSpace(l), "#") {
 			continue
 		}
-		raw := refURLRe.FindString(l)
+		raw, given := refLine(l)
 		if raw == "" {
 			continue
 		}
@@ -182,8 +196,8 @@ func fetchReferences(repo string, log *logger) {
 			continue
 		}
 		name := filepath.Base(u.Path)
-		if m := refNameRe.FindStringSubmatch(strings.Replace(l, raw, "", 1)); m != nil { // optional `file name` after the URL
-			name = filepath.Base(m[1])
+		if given != "" {
+			name = filepath.Base(given)
 		}
 		if name == "." || name == "/" || name == "" {
 			continue
@@ -403,7 +417,7 @@ var (
 	mdCheckRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s*(?:\\(([^)]*)\\))?\\s*[:|\\-]*\\s*`([^`]+)`") // any (tag); its first M<n> is the milestone
 	bulletRe  = regexp.MustCompile(`^[-*]\s+`)
 	refURLRe  = regexp.MustCompile("https?://[^\\s)>\\]`]+")
-	refNameRe = regexp.MustCompile("`([^`]+)`")
+	refNameRe = regexp.MustCompile("^`([^`]+)`")
 )
 
 // readFirst returns the content of the first existing file (CHECKS.md before the older CHECKS.txt).
