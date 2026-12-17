@@ -297,3 +297,21 @@ func TestNewGoalMilestonesUseThisGoalsRuns(t *testing.T) {
 		t.Fatalf("want M1 done from this goal's run and M2 not from the earlier goal's: %+v", ms)
 	}
 }
+
+func TestEarlierGoalChecksDoNotLightNewMilestones(t *testing.T) {
+	d := t.TempDir()
+	git := func(a ...string) { exec.Command("git", append([]string{"-C", d}, a...)...).Run() }
+	git("init", "-q")
+	os.WriteFile(d+"/CHECKS.md", []byte("- **old1** (M1): `true`\n- **old2** (M2): `true`\n- **old3** (M3): `true`\n"), 0644)
+	os.WriteFile(d+"/GOAL.md", []byte("next goal"), 0644)
+	git("add", "-A")
+	git("commit", "-qm", "goal")
+	later := time.Now().Add(time.Minute).Format("2006-01-02 15:04")
+	os.WriteFile(d+"/openloop.log", []byte("  ◯ OPENLOOP  started 2000-01-01 00:00  rev x\n  ◯ OPENLOOP  started "+later+"  rev x\n"), 0644)
+	now := time.Now().Unix() + 5 // the earlier goal's checks ran again during this goal, and pass
+	latest := map[string]checkRun{"old1": {Pass: true, Time: now}, "old2": {Pass: true, Time: now}, "old3": {Pass: true, Time: now}}
+	ms := goalMilestones(d, "M1: a\nM2: b\nM3: c\n", readChecks(d), latest)
+	if ms[0].State != "active" || ms[1].State != "todo" || ms[2].State != "todo" {
+		t.Fatalf("want only M1 active: %+v", ms)
+	}
+}

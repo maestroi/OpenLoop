@@ -727,15 +727,22 @@ func goalMilestones(repo, acceptance string, checks []check, latest map[string]c
 	if cut {
 		// a new goal's checks reuse the earlier goal's names (m1, m2, …): only runs since this goal began count
 		// (qwenban bench goal 2: the fast path labels no item M<n>, so its milestones stayed open after the goal was met)
+		// and the earlier goal's own checks never count: their (M1)…(M13) tags name its milestones, and they keep passing,
+		// so every new milestone sharing a number showed active at once (qwen8080 ZX goal, 2026-12-17)
 		tagged = nil
-		if since, ok := goalChanged(repo); ok {
+		if earlier, since := goalChange(repo); !since.IsZero() {
 			fresh := map[string]checkRun{}
 			for k, r := range latest {
 				if r.Time >= since.Unix() {
 					fresh[k] = r
 				}
 			}
-			tagged, latest = checks, fresh
+			for _, c := range checks {
+				if !earlier[c.Name] {
+					tagged = append(tagged, c)
+				}
+			}
+			latest = fresh
 		}
 	}
 	ticked := map[string]bool{}
