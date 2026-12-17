@@ -266,6 +266,9 @@ func (c *controller) pilotSend(_ string, b apiBody) (map[string]any, error) {
 	if t := operatorToken(); t != "" {
 		cmd.Env = append(cmd.Env, "CLAUDE_CODE_OAUTH_TOKEN="+t)
 	}
+	// Every tool step re-reads the whole context: one 39-step turn at 365k was 12.8M tokens. Compact at ~200k of a 1M
+	// window instead of near 1M. ponytail: a percent of the window, so a 200k-window model compacts at 40k; set per model if that bites.
+	cmd.Env = append(cmd.Env, "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=20")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	pilotMu.Lock()
 	defer pilotMu.Unlock()
