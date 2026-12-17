@@ -168,6 +168,7 @@ async function send(body: { text?: string; allow?: string[] }) {
 }
 async function submit() {
   const t = text.value.trim()
+  if (t === '/clear') { text.value = ''; open(null); return } // like the terminal: a fresh session; the old one stays in the list
   if (t && !busy.value && await send({ text: t })) text.value = ''
 }
 async function stop() {
@@ -251,7 +252,7 @@ const suggestions = name
       </div>
       <ChatAllowance v-if="offer && (current?.provider || provider) !== 'Local'" :provider="current?.provider || provider" :today="0" :max="0" :revision="usage"/>
       <form @submit.prevent="submit">
-        <textarea v-model="text" :placeholder="current ? 'Message ' + label(current) + '…' : 'Start a chat…'" maxlength="4000" aria-label="Message"
+        <textarea v-model="text" :placeholder="current ? 'Message ' + label(current) + '… (/clear starts fresh' + (current.provider === 'Claude' ? ', /compact shrinks' : '') + ')' : 'Start a chat…'" maxlength="4000" aria-label="Message"
           @keydown.enter.exact="!$event.isComposing && ($event.preventDefault(), submit())"/>
         <div class="tools">
           <div v-if="!current && offer" class="provider" role="group" aria-label="Model">

@@ -143,3 +143,10 @@ func TestPilotLocalContextAndClaudeLimits(t *testing.T) {
 		t.Fatalf("limits not remembered: %+v", w)
 	}
 }
+
+func TestPilotCompactBoundary(t *testing.T) {
+	e := parsePilotLine([]byte(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":27281,"post_tokens":10696}}`))
+	if len(e) != 1 || e[0].Kind != "result" || e[0].Text != "compacted 27k → 10k tokens" || e[0].Ctx != 10696 {
+		t.Fatalf("compact %+v", e)
+	}
+}

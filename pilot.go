@@ -387,6 +387,10 @@ func parsePilotLine(line []byte) []pilotEvent {
 		IsError                            bool `json:"is_error"`
 		NumTurns                           int  `json:"num_turns"`
 		Usage                              pilotUsage
+		Compact                            struct {
+			Pre  int `json:"pre_tokens"`
+			Post int `json:"post_tokens"`
+		} `json:"compact_metadata"`
 		Message                            json.RawMessage // an object for assistant/user lines, a string on some system lines
 		Part                               struct {
 			Tool, Text string
@@ -441,6 +445,9 @@ func parsePilotLine(line []byte) []pilotEvent {
 		_, _, limits := decodeChat(line, &chatModel{})
 		rememberLimits(limits)
 	case "system":
+		if m.Subtype == "compact_boundary" { // /compact, or Claude's own auto-compact
+			evs = append(evs, pilotEvent{Kind: "result", Text: fmt.Sprintf("compacted %dk → %dk tokens", m.Compact.Pre/1000, m.Compact.Post/1000), Ctx: m.Compact.Post})
+		}
 		if chatSetting.MatchString(m.Model) {
 			evs = append(evs, pilotEvent{Kind: "model", Text: m.Model})
 		}

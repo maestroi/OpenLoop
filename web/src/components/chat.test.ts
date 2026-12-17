@@ -63,3 +63,17 @@ it('starts a project chat on the local model', async () => {
   expect(posts[0]).toMatchObject({url:'/api/workspace/pilot', name:'demo', provider:'Local', text:'why is it stuck?'})
   w.unmount()
 })
+
+it('/clear starts a new chat without sending it', async () => {
+  const posts = stub([{id:'aaaaaaaa-2222-4333-8444-555555555555', provider:'Claude', title:'old', busy:false}], [{kind:'you', text:'old question'}])
+  const w = mountChat('')
+  await flushPromises(); await flushPromises()
+  expect(w.text()).toContain('old question')
+  await w.get('textarea').setValue('/clear')
+  await w.get('form').trigger('submit')
+  await flushPromises()
+  expect(posts).toEqual([])
+  expect(w.text()).not.toContain('old question')
+  expect(w.get('.chat-new').classes()).toContain('active')
+  w.unmount()
+})
