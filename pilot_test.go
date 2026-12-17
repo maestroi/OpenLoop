@@ -26,11 +26,11 @@ func pilotFixture(t *testing.T) (*controller, string) {
 	os.WriteFile(filepath.Join(bin, "claude"), []byte(`#!/bin/sh
 printf '%s\n' claude "$@" >> `+args+`; echo ---- >> `+args+`
 cat >/dev/null
-echo '{"type":"system","subtype":"init"}'
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"on it"},{"type":"tool_use","name":"Bash","input":{"command":"go test ./... | tail -3"}}]}}'
+echo '{"type":"system","subtype":"init","model":"claude-fixture"}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"on it"},{"type":"tool_use","name":"Bash","input":{"command":"go test ./... | tail -3"}}],"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":7}}}'
 echo '{"type":"user","message":{"content":[{"type":"tool_result","content":"ok  openloop"}]}}'
 echo '{"type":"system","subtype":"permission_denied","tool_name":"Bash","message":"needs approval"}'
-echo '{"type":"result","subtype":"success","num_turns":2,"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"systemctl --user restart openloop@x && echo hi"}}]}'
+echo '{"type":"result","subtype":"success","num_turns":2,"usage":{"input_tokens":120,"output_tokens":40},"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"systemctl --user restart openloop@x && echo hi"}}]}'
 `), 0755)
 	os.WriteFile(filepath.Join(bin, "opencode"), []byte(`#!/bin/sh
 printf '%s\n' opencode "$@" >> `+args+`; echo ---- >> `+args+`
@@ -67,13 +67,16 @@ func TestPilotClaudeSessionResumesAndAllows(t *testing.T) {
 	pilotWait(id)
 	st := pilotState(id, 0)
 	evs := st["events"].([]pilotEvent)
-	if kindsOf(evs) != "you text tool output result denied" {
+	if kindsOf(evs) != "you model text tool output result denied" {
 		t.Fatalf("events %s", kindsOf(evs))
 	}
-	if d := evs[5]; !slices.Equal(d.Allow, []string{"Bash(systemctl --user restart openloop@x)", "Bash(echo hi)"}) {
+	if evs[1].Kind != "model" || evs[1].Text != "claude-fixture" || evs[5].Ctx != 120 || evs[5].Out != 40 || evs[3].Ctx != 100 {
+		t.Fatalf("model and usage %q %+v %+v", evs[1].Text, evs[5], evs[3])
+	}
+	if d := evs[6]; !slices.Equal(d.Allow, []string{"Bash(systemctl --user restart openloop@x)", "Bash(echo hi)"}) {
 		t.Fatalf("allow rules %v", d.Allow)
 	}
-	if _, err := c.pilotSend("", apiBody{ID: id, Allow: evs[5].Allow}); err != nil {
+	if _, err := c.pilotSend("", apiBody{ID: id, Allow: evs[6].Allow}); err != nil {
 		t.Fatal(err)
 	}
 	pilotWait(id)

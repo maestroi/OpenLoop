@@ -338,10 +338,21 @@ func pilotState(id string, since int64) map[string]any {
 }
 
 type pilotEvent struct {
-	Kind  string   `json:"kind"` // you | text | tool | output | result | denied | error
+	Kind  string   `json:"kind"` // you | model | text | tool | output | result | denied | error
 	Text  string   `json:"text"`
 	Allow []string `json:"allow,omitempty"` // for denied: rules the owner may allow
+	Ctx   int      `json:"ctx,omitempty"`   // prompt tokens in context at this event
+	Out   int      `json:"out,omitempty"`   // output tokens of the message or turn
 }
+
+type pilotUsage struct {
+	Input  int `json:"input_tokens"`
+	Read   int `json:"cache_read_input_tokens"`
+	Write  int `json:"cache_creation_input_tokens"`
+	Output int `json:"output_tokens"`
+}
+
+func (u pilotUsage) ctx() int { return u.Input + u.Read + u.Write }
 
 // pilotEvents reads the session log from byte offset since; it returns whole lines only and the offset after them.
 func pilotEvents(path string, since int64) ([]pilotEvent, int64) {
@@ -371,11 +382,12 @@ func parsePilotLine(line []byte) []pilotEvent {
 		return nil
 	}
 	var m struct {
-		Type, Subtype, Text, Result string
-		IsError                     bool            `json:"is_error"`
-		NumTurns                    int             `json:"num_turns"`
-		Message                     json.RawMessage // an object for assistant/user lines, a string on some system lines
-		Part                        struct {
+		Type, Subtype, Text, Result, Model string
+		IsError                            bool `json:"is_error"`
+		NumTurns                           int  `json:"num_turns"`
+		Usage                              pilotUsage
+		Message                            json.RawMessage // an object for assistant/user lines, a string on some system lines
+		Part                               struct {
 			Tool, Text string
 			State      struct {
 				Input  json.RawMessage
@@ -395,7 +407,10 @@ func parsePilotLine(line []byte) []pilotEvent {
 		Type, Text, Name string
 		Input, Content   json.RawMessage
 	}
-	var msg struct{ Content json.RawMessage }
+	var msg struct {
+		Content json.RawMessage
+		Usage   pilotUsage
+	}
 	json.Unmarshal(m.Message, &msg)
 	json.Unmarshal(msg.Content, &blocks)
 	var evs []pilotEvent
@@ -409,6 +424,10 @@ func parsePilotLine(line []byte) []pilotEvent {
 		evs = append(evs, pilotEvent{Kind: "error", Text: m.Error.Message})
 	case "user_input":
 		evs = append(evs, pilotEvent{Kind: "you", Text: m.Text})
+	case "system":
+		if chatSetting.MatchString(m.Model) {
+			evs = append(evs, pilotEvent{Kind: "model", Text: m.Model})
+		}
 	case "assistant":
 		for _, b := range blocks {
 			switch b.Type {
@@ -417,6 +436,9 @@ func parsePilotLine(line []byte) []pilotEvent {
 			case "tool_use":
 				evs = append(evs, pilotEvent{Kind: "tool", Text: toolSummary(b.Name, b.Input)})
 			}
+		}
+		if len(evs) > 0 { // the last block of the message carries the turn's token counts
+			evs[len(evs)-1].Ctx, evs[len(evs)-1].Out = msg.Usage.ctx(), msg.Usage.Output
 		}
 	case "user":
 		for _, b := range blocks {
@@ -429,7 +451,7 @@ func parsePilotLine(line []byte) []pilotEvent {
 		if m.IsError {
 			summary = "stopped: " + m.Subtype + " " + m.Result
 		}
-		evs = append(evs, pilotEvent{Kind: "result", Text: summary})
+		evs = append(evs, pilotEvent{Kind: "result", Text: summary, Ctx: m.Usage.ctx(), Out: m.Usage.Output})
 		for _, d := range m.Denials {
 			evs = append(evs, pilotEvent{Kind: "denied", Text: toolSummary(d.Tool, d.Input), Allow: allowRules(d.Tool, d.Input)})
 		}
