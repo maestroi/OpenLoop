@@ -1,0 +1,16 @@
+# References
+- https://worldofspectrum.org/faq/reference/48kreference.htm: 48K hardware: frame timing (69888 T-states, 50.08 Hz), port 0xFE (border, MIC/EAR, keyboard half-rows), flash every 16 frames.
+- https://sinclair.wiki.zxnet.co.uk/wiki/Spectrum_Video_Modes: screen bitmap address layout and attributes.
+- https://sinclair.wiki.zxnet.co.uk/wiki/ZX_Spectrum_ULA: ULA, border, port 0xFE.
+- https://worldofspectrum.org/ZXBasicManual/zxmanchap16.html: colours 0-7 and the ATTR byte (FLASH 128, BRIGHT 64, PAPER×8, INK).
+- https://worldofspectrum.org/ZXBasicManual/: the Sinclair BASIC manual: keyboard, keyword entry (K/L/E modes), the symbol on each key.
+- https://sinclair.wiki.zxnet.co.uk/wiki/TAP_format: `.tap` blocks, flag, checksum, 17-byte header.
+- https://worldofspectrum.org/faq/reference/formats.htm: `.sna` 48K layout.
+- https://worldofspectrum.org/faq/reference/z80format.htm: `.z80` versions 1-3 and compression.
+- https://sourceforge.net/p/fuse-emulator/fuse/ci/master/tree/roms/48.rom?format=raw `48.rom`: the 48K ROM (16384 bytes).
+- https://sourceforge.net/p/fuse-emulator/fuse/ci/master/tree/roms/README.copyright?format=raw: Amstrad's terms for the ROMs.
+- https://github.com/raxoft/z80test/releases/download/v1.2a/z80test-1.2a.zip `z80test-1.2a.zip`: Patrik Rak's Z80 tests as `.tap` (z80doc, z80full, z80flags, ...), MIT; each ends with `Result: all tests passed.`
+- https://www.usebox.net/jjm/castaway/castaway.zip `castaway.zip`: Castaway, a 48K game by Juan J. Martinez, MIT (its README.txt): `castaway/castawy.tap`, controls O/P/Q/SPACE/H.
+- https://www.usebox.net/jjm/castaway/loading.png `loading.png`: Castaway's loading screen (reference picture).
+- https://www.usebox.net/jjm/castaway/screenshot.png `screenshot.png`: Castaway in play (reference picture).
+- https://skoolkid.github.io/rom/asm/11B7.html: 48K ROM start-up (RAM_SET 1219): prints the copyright line (1299) then sets TV-FLAG bit 5 (129C, lower screen to be cleared), so EDITOR's first WAIT-KEY (0F38, 15D4) draws no cursor; the first key clears the line (KEY-INPUT 10C1, https://skoolkid.github.io/rom/asm/10A8.html).
