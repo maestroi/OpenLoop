@@ -728,19 +728,33 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"operator": map[string]any{"codex": codexAvailable(), "token": operatorReady(), "today": operatorCallsToday(workspaceKey), "max": operatorMax()}})
 	})
-	mux.HandleFunc("POST /api/workspace/chat", wrap("workspace-chat", c.workspaceChat))
 	mux.HandleFunc("POST /api/workspace/pilot", wrap("pilot", c.pilotSend))
 	mux.HandleFunc("POST /api/workspace/pilot/stop", wrap("pilot-stop", c.pilotStop))
+	mux.HandleFunc("POST /api/workspace/pilot/delete", wrap("pilot-delete", c.pilotDelete))
 	mux.HandleFunc("GET /api/workspace/pilot", func(w http.ResponseWriter, r *http.Request) {
 		if !isAdmin(r) {
 			http.Error(w, "admin token required", http.StatusForbidden)
 			return
 		}
-		var since int64
-		fmt.Sscan(r.URL.Query().Get("since"), &since)
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, pilotState(since))
+		q := r.URL.Query()
+		if id := q.Get("session"); id != "" {
+			if !pilotIDRe.MatchString(id) {
+				http.Error(w, "bad session", http.StatusBadRequest)
+				return
+			}
+			var since int64
+			fmt.Sscan(q.Get("since"), &since)
+			writeJSON(w, pilotState(id, since))
+			return
+		}
+		scope := q.Get("scope")
+		if scope == "" {
+			scope = workspaceKey
+		}
+		writeJSON(w, c.pilotList(scope))
 	})
+	mux.HandleFunc("POST /api/workspace/chat", wrap("workspace-chat", c.workspaceChat))
 	mux.HandleFunc("POST /api/projects/{name}/chat", wrap("chat", c.chat))
 	mux.HandleFunc("POST /api/projects/{name}/operator", wrap("operator", func(n string, b apiBody) (map[string]any, error) { return c.operator(n, b) }))
 	mux.HandleFunc("POST /api/projects/{name}/ladder", wrap("ladder", func(n string, b apiBody) (map[string]any, error) { return c.setLadder(n, b.Ladder) }))

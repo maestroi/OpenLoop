@@ -1,14 +1,16 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useWhoami } from '../whoami'
-import OperatorChat from '../components/OperatorChat.vue'
-const name = String(useRoute().params.name ?? '')
+import Chat from '../components/Chat.vue'
+const route = useRoute()
+const name = computed(() => String(route.params.name ?? ''))
 const { isAdmin, role } = useWhoami()
 </script>
 
 <template>
-  <OperatorChat v-if="isAdmin()" :name="name" />
+  <Chat v-if="isAdmin()" :key="name" :name="name" />
   <template v-else-if="role">
-    <main>Operator chat requires an administrator account.</main>
+    <main>Chat requires an administrator account.</main>
   </template>
 </template>

@@ -33,7 +33,7 @@ watch(()=>props.revision,load)
     <div class="model">
       <strong>{{ model?.model || 'CLI default' }}</strong>
       <span v-if="model?.effort">{{ model.effort }} effort</span>
-      <span :class="{warn:today>=max}">OpenLoop {{ today }}/{{ max }} calls today</span>
+      <span v-if="max" :class="{warn:today>=max}">OpenLoop {{ today }}/{{ max }} calls today</span>
     </div>
     <div class="limits">
       <template v-if="windows.length">

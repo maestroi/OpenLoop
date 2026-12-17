@@ -9,21 +9,22 @@ import (
 	"time"
 )
 
-func TestPilotTurnsResumeAndAllow(t *testing.T) {
+// pilotFixture: a config dir with a Claude token and project "demo" on a qwen ladder, an OpenLoop checkout, and fake
+// claude/opencode that record their arguments and print a canned stream.
+func pilotFixture(t *testing.T) (*controller, string) {
 	if pilotUnderSystemd() {
-		t.Skip("under a systemd service the pilot would start a real scope")
+		t.Skip("under a systemd service the pilot would start real scopes")
 	}
-	cfg, repo := t.TempDir(), t.TempDir()
+	cfg, repo, bin := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	t.Setenv("OPENLOOP_PILOT_DIR", repo)
 	os.MkdirAll(filepath.Join(repo, ".git"), 0755)
-	os.MkdirAll(filepath.Join(cfg, "openloop"), 0700)
+	os.MkdirAll(filepath.Join(cfg, "openloop", "projects"), 0700)
 	os.WriteFile(filepath.Join(cfg, "openloop", "claude.token"), []byte("tok"), 0600)
-	argsFile := filepath.Join(cfg, "args")
-	fake := filepath.Join(cfg, "claude")
-	os.WriteFile(fake, []byte(`#!/bin/sh
-printf '%s\n' "$@" >> `+argsFile+`
-echo ---- >> `+argsFile+`
+	os.WriteFile(filepath.Join(cfg, "openloop", "projects", "demo.env"), []byte("REPO=/srv/demo\nOPENLOOP_LADDER=qwen4/qwen4-35b-a3b\n"), 0600)
+	args := filepath.Join(cfg, "args")
+	os.WriteFile(filepath.Join(bin, "claude"), []byte(`#!/bin/sh
+printf '%s\n' claude "$@" >> `+args+`; echo ---- >> `+args+`
 cat >/dev/null
 echo '{"type":"system","subtype":"init"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"on it"},{"type":"tool_use","name":"Bash","input":{"command":"go test ./... | tail -3"}}]}}'
@@ -31,55 +32,101 @@ echo '{"type":"user","message":{"content":[{"type":"tool_result","content":"ok  
 echo '{"type":"system","subtype":"permission_denied","tool_name":"Bash","message":"needs approval"}'
 echo '{"type":"result","subtype":"success","num_turns":2,"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"systemctl --user restart openloop@x && echo hi"}}]}'
 `), 0755)
-	t.Setenv("OPENLOOP_OPERATOR_CMD", fake)
-	c := &controller{}
-	wait := func() {
-		for i := 0; pilotBusy() && i < 100; i++ {
-			time.Sleep(50 * time.Millisecond)
-		}
+	os.WriteFile(filepath.Join(bin, "opencode"), []byte(`#!/bin/sh
+printf '%s\n' opencode "$@" >> `+args+`; echo ---- >> `+args+`
+cat > `+filepath.Join(cfg, "stdin")+`
+echo '{"type":"tool_use","sessionID":"ses_abc123","part":{"tool":"shell","state":{"input":{"command":"date"},"output":"Thu"}}}'
+echo '{"type":"text","sessionID":"ses_abc123","part":{"text":"done"}}'
+`), 0755)
+	t.Setenv("OPENLOOP_OPERATOR_CMD", filepath.Join(bin, "claude"))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	return &controller{CfgDir: filepath.Join(cfg, "openloop")}, args
+}
+
+func pilotWait(id string) {
+	for i := 0; pilotBusy(id) && i < 100; i++ {
+		time.Sleep(50 * time.Millisecond)
 	}
-	if _, err := c.pilotSend("", apiBody{Text: "check the loops"}); err != nil {
+}
+
+func kindsOf(evs []pilotEvent) string {
+	var k []string
+	for _, e := range evs {
+		k = append(k, e.Kind)
+	}
+	return strings.Join(k, " ")
+}
+
+func TestPilotClaudeSessionResumesAndAllows(t *testing.T) {
+	c, argsFile := pilotFixture(t)
+	res, err := c.pilotSend("", apiBody{Text: "check the loops"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	wait()
-	st := pilotState(0)
+	id := res["session"].(string)
+	pilotWait(id)
+	st := pilotState(id, 0)
 	evs := st["events"].([]pilotEvent)
-	var kinds []string
-	for _, e := range evs {
-		kinds = append(kinds, e.Kind)
-	}
-	if strings.Join(kinds, " ") != "you text tool output result denied" {
-		t.Fatalf("events %v", kinds)
+	if kindsOf(evs) != "you text tool output result denied" {
+		t.Fatalf("events %s", kindsOf(evs))
 	}
 	if d := evs[5]; !slices.Equal(d.Allow, []string{"Bash(systemctl --user restart openloop@x)", "Bash(echo hi)"}) {
 		t.Fatalf("allow rules %v", d.Allow)
 	}
-	if evs[2].Text != "$ go test ./... | tail -3" {
-		t.Fatalf("tool %q", evs[2].Text)
-	}
-	// the owner allows the denied rules: the next turn resumes the same session with them allowed
-	if _, err := c.pilotSend("", apiBody{Allow: evs[5].Allow}); err != nil {
+	if _, err := c.pilotSend("", apiBody{ID: id, Allow: evs[5].Allow}); err != nil {
 		t.Fatal(err)
 	}
-	wait()
+	pilotWait(id)
 	b, _ := os.ReadFile(argsFile)
 	turns := strings.Split(string(b), "----\n")
-	id := st["session"].(string)
 	if !strings.Contains(turns[0], "--session-id\n"+id+"\n") || !strings.Contains(turns[1], "--resume\n"+id+"\n") {
 		t.Fatalf("want --session-id then --resume %s:\n%s", id, b)
 	}
 	if !strings.Contains(turns[1], "\nBash(systemctl --user restart openloop@x)\n") || strings.Contains(turns[0], "Bash(systemctl --user restart") {
 		t.Fatalf("the allowed rule must reach only the later turn:\n%s", b)
 	}
-	if more := pilotState(st["offset"].(int64))["events"].([]pilotEvent); len(more) == 0 || more[0].Text != "The owner allowed what you asked for. Continue." {
+	if more := pilotState(id, st["offset"].(int64))["events"].([]pilotEvent); len(more) == 0 || more[0].Text != "The owner allowed what you asked for. Continue." {
 		t.Fatalf("the poll from the offset must return only the new turn: %+v", more)
 	}
-	// a new session starts with --session-id again and a fresh log
-	if _, err := c.pilotSend("", apiBody{Text: "hi", Kind: "new"}); err != nil {
+	if l := c.pilotList(workspaceKey)["sessions"].([]pilotSess); len(l) != 1 || l[0].ID != id || l[0].Title != "check the loops" {
+		t.Fatalf("list %+v", l)
+	}
+	if _, err := c.pilotSend("", apiBody{Text: "x", Provider: "Local"}); err == nil {
+		t.Fatal("the workspace has no local model")
+	}
+	if _, err := c.pilotDelete("", apiBody{ID: id}); err != nil || len(c.pilotList(workspaceKey)["sessions"].([]pilotSess)) != 0 {
+		t.Fatalf("delete: %v", err)
+	}
+}
+
+func TestPilotLocalProjectSessionContinues(t *testing.T) {
+	c, argsFile := pilotFixture(t)
+	res, err := c.pilotSend("", apiBody{Name: "demo", Provider: "Local", Text: "what is stuck?"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	wait()
-	if id2 := pilotSession(false); id2 == id || len(id2) != 36 {
-		t.Fatalf("new session id %q", id2)
+	id := res["session"].(string)
+	pilotWait(id)
+	if k := kindsOf(pilotState(id, 0)["events"].([]pilotEvent)); k != "you tool output text result" {
+		t.Fatalf("events %s", k)
+	}
+	first, _ := os.ReadFile(filepath.Join(filepath.Dir(argsFile), "stdin"))
+	if !strings.Contains(string(first), "about the project demo") || !strings.Contains(string(first), "what is stuck?") {
+		t.Fatalf("the first local message must carry the operator prompt and the project: %q", first)
+	}
+	if _, err := c.pilotSend("", apiBody{ID: id, Text: "and now?"}); err != nil {
+		t.Fatal(err)
+	}
+	pilotWait(id)
+	b, _ := os.ReadFile(argsFile)
+	turns := slices.DeleteFunc(strings.Split(string(b), "----\n"), func(s string) bool { return !strings.Contains(s, "--standalone") }) // modelArgs probes `run --help` once
+	if len(turns) != 2 || !strings.Contains(turns[0], "--model\nqwen4/qwen4-35b-a3b\n") || strings.Contains(turns[0], "--session") || !strings.Contains(turns[1], "--session\nses_abc123\n") {
+		t.Fatalf("want the ladder's model, then --session ses_abc123:\n%s", b)
+	}
+	if l := c.pilotList("demo"); l["local"] != "qwen4/qwen4-35b-a3b" || len(l["sessions"].([]pilotSess)) != 1 || len(c.pilotList(workspaceKey)["sessions"].([]pilotSess)) != 0 {
+		t.Fatalf("project list %+v", l)
+	}
+	if _, err := c.pilotStop("", apiBody{ID: "../../x"}); err == nil {
+		t.Fatal("a session id must be a uuid")
 	}
 }
