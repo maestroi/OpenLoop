@@ -1,0 +1,23 @@
+# References
+
+- https://gbdev.io/pandocs/Specifications.html — clock 4.194304 MHz, 160×144, 59.73 Hz.
+- https://gbdev.io/pandocs/Power_Up_Sequence.html — CPU and hardware register values after the boot ROM (DMG).
+- https://gbdev.io/pandocs/Rendering.html — frame and line timing (cycles per line and frame).
+- https://gbdev.io/pandocs/Joypad_Input.html — the 8 buttons and register $FF00.
+- https://gbdev.io/pandocs/The_Cartridge_Header.html — title, cartridge type values at $0147, header checksum.
+- https://gbdev.io/pandocs/MBC1.html — MBC1 banking.
+- https://raw.githubusercontent.com/retrio/gb-test-roms/master/cpu_instrs/readme.txt — how cpu_instrs reports (screen + serial SB/SC).
+- https://raw.githubusercontent.com/retrio/gb-test-roms/master/cpu_instrs/cpu_instrs.gb — all 11 CPU tests in one ROM (MBC1, sha1 a979a7321b63b8e744d75d6aa7866b1e00d43da8).
+- https://github.com/retrio/gb-test-roms/tree/master/cpu_instrs/individual — the 11 individual CPU test ROMs (01-special.gb …).
+- https://raw.githubusercontent.com/retrio/gb-test-roms/master/instr_timing/readme.txt — instruction timing test; needs the timer.
+- https://raw.githubusercontent.com/retrio/gb-test-roms/master/instr_timing/instr_timing.gb — the timing test ROM.
+- https://raw.githubusercontent.com/robert/gameboy-doctor/master/README.md — log line format, LY=$90, initial registers, usage (MIT).
+- https://raw.githubusercontent.com/mattcurrie/dmg-acid2/master/README.md — what the PPU test needs and how to pass it.
+- https://raw.githubusercontent.com/mattcurrie/dmg-acid2/master/img/reference-dmg.png — the exact picture a passing emulator shows.
+- https://github.com/mattcurrie/dmg-acid2/releases/download/v1.0/dmg-acid2.gb — the test ROM (ROM ONLY, sha1 e04b6f1b754fca299bea97fc54d00763a6f6b3ef).
+- https://raw.githubusercontent.com/mattcurrie/dmg-acid2/master/LICENSE — MIT.
+- https://raw.githubusercontent.com/pinobatch/libbet/master/README.md — what Libbet is and its controls.
+- https://raw.githubusercontent.com/pinobatch/libbet/master/LICENSE — zlib.
+- https://github.com/pinobatch/libbet/releases — release notes (reset combo, tutorial floor, instructions screen).
+- https://github.com/pinobatch/libbet/releases/download/v0.08/libbet.gb — the game ROM (ROM ONLY, sha1 bc173e97e0f9509051de84b33b0ce9ee3184e04e).
+- https://user-images.githubusercontent.com/13617183/47114879-ff63f380-d22a-11e8-8129-665107cea2f3.gif — what Libbet looks like (from the v0.01 release; later versions add screens).
