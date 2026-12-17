@@ -1,7 +1,7 @@
 .git
 .superpowers
-web/node_modules
-web/dist
-openloop
+internal/app/web/node_modules
+internal/app/web/dist
+/openloop
 openloop.log
 .deploy-host

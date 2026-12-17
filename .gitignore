@@ -1,9 +1,9 @@
-openloop
+/openloop
 openloop.log
 /dist/
-web/node_modules/
-web/dist/*
-!web/dist/index.html
+internal/app/web/node_modules/
+internal/app/web/dist/*
+!internal/app/web/dist/index.html
 .deploy-host
 .superpowers/
 .worktrees/
