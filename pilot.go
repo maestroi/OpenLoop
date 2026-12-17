@@ -26,7 +26,7 @@ const pilotUnit = "openloop-pilot"
 // pilotSafeTools run without asking: reads, tests, local git and status; never push, deploy, restart or delete.
 // ponytail: prefix rules; Claude Code checks each part of a compound command (`go test … | tail`) on its own.
 var pilotSafeTools = []string{
-	"Read", "Glob", "Grep", "TodoWrite",
+	"Read", "Glob", "Grep", "TodoWrite", "Skill", "mcp__openloop",
 	"Bash(go test:*)", "Bash(go vet:*)", "Bash(go build:*)", "Bash(gofmt:*)",
 	"Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git add:*)", "Bash(git commit:*)",
 	"Bash(git fetch:*)", "Bash(git pull --ff-only:*)", "Bash(git branch:*)", "Bash(git rev-parse:*)",
@@ -43,7 +43,8 @@ var pilotDenied = []string{"Read(~/.config/openloop/web.env)", "Read(~/.config/o
 const pilotPrompt = "You are the OpenLoop operator, working with its owner through the OpenLoop dashboard instead of a terminal. " +
 	"You run on the VM itself as the openloop service user, in a git checkout of OpenLoop (the working directory). " +
 	"Loops are local systemd user units: use systemctl --user, journalctl --user, openloopctl and ~/openloop-projects directly; there is no ssh hop and no .deploy-host. " +
-	"To deploy, commit, push, then run deploy/local.sh (it ships committed HEAD; a web/ change needs a workstation deploy with deploy/deploy.sh). " +
+	"To deploy, commit, push, then run deploy/local.sh (it ships committed HEAD; a web/ change needs a workstation deploy with deploy/deploy.sh); the deploy-openloop skill's ssh steps are for a workstation, here they are local. " +
+	"Use the skills (refine-goal for a GOAL.md, the plugins' process skills) and the openloop MCP tools (project snapshots, proof, evidence, benchmark compare) where they fit. " +
 	"Read HANDOFF.md first if it exists. Commands outside the safe list are denied and the owner approves them in the dashboard: when one is denied, say in one line what you wanted to run and why, then stop. " +
 	"Never print or log ~/.config/openloop/web.env, ~/.config/openloop/keys/ or ~/.config/opencode/opencode.json. Ask before restarting loops; only the owner merges pull requests. " +
 	"Keep replies short: the owner reads them in a chat pane."
@@ -89,8 +90,14 @@ func pilotBusy() bool {
 
 // pilotArgs builds one turn's claude arguments. A session that already started (its log has Claude's init) resumes.
 func pilotArgs(id string, started bool, allow []string) []string {
-	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
+	// auto: Claude Code's classifier runs what is clearly fine and denies what is risky, as in the owner's terminal;
+	// a denial still comes back for the dashboard's Allow. The safe list below skips the classifier for routine calls.
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "auto",
 		"--append-system-prompt", pilotPrompt}
+	if exe, err := os.Executable(); err == nil { // OpenLoop's own read-only workspace tools: snapshots, proof, evidence, benchmarks
+		config, _ := json.Marshal(mcpObject{"mcpServers": mcpObject{"openloop": mcpObject{"command": exe, "args": []string{"mcp", "--workspace"}}}})
+		args = append(args, "--mcp-config", string(config))
+	}
 	if started {
 		args = append(args, "--resume", id)
 	} else {
@@ -229,8 +236,8 @@ func parsePilotLine(line []byte) []pilotEvent {
 	}
 	var m struct {
 		Type, Subtype, Text, Result string
-		IsError                     bool `json:"is_error"`
-		NumTurns                    int  `json:"num_turns"`
+		IsError                     bool            `json:"is_error"`
+		NumTurns                    int             `json:"num_turns"`
 		Message                     json.RawMessage // an object for assistant/user lines, a string on some system lines
 		Denials                     []struct {
 			Tool  string          `json:"tool_name"`

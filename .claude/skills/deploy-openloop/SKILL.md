@@ -8,6 +8,10 @@ description: Deploy the current committed OpenLoop code to the VM that runs the 
 The loops and the web UI run as systemd *user* services of the `openloop` account on the VM. The host is in the gitignored
 `.deploy-host` file (one line, `user@host`) or `$OPENLOOP_DEPLOY_HOST`; read it, do not hardcode it anywhere.
 
+**On the VM itself** (the dashboard Agent, working in `~/OpenLoop-dev`): there is no ssh hop. Commit and push, then run
+`deploy/local.sh` (same rsync + `openloopctl update`, minus the frontend build; it refuses a `web/` change, which needs
+`deploy/deploy.sh` from a workstation). Status commands below run as they are, without `ssh "$(cat .deploy-host)"`.
+
 ## Deploy
 1. `git status` and `go test ./...` must be clean/green; the script ships **committed HEAD only** and says so if the tree is dirty.
    CI should be green on the pushed commit (`gh run list --limit 1`).
