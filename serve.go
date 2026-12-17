@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"html/template"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -229,6 +231,31 @@ func newHandler(cfg webCfg) http.Handler {
 			return
 		}
 		http.NotFound(w, r)
+	})
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) { // MCP over streamable HTTP: one JSON-RPC message per POST, auth as the REST API (admin token gets the write tools)
+		if cfg.Ctl == nil {
+			http.Error(w, "mcp needs the project controls", http.StatusNotFound)
+			return
+		}
+		if !need(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		var out bytes.Buffer
+		if err := (mcpServer{controller: cfg.Ctl, manage: role(r) == roleAdmin}).serve(bytes.NewReader(append(body, '\n')), &out); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(out.Bytes())
 	})
 	spa := spaHandler()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { // the Vue app; its router handles /, /projects and /p/...

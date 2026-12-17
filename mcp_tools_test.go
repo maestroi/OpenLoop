@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,6 +61,46 @@ func TestMCPScopeAndQueue(t *testing.T) {
 	}
 	if _, err := server.call(tools["stop_worker"], a); err != nil || sys.active["demo"] {
 		t.Fatal("fake stop", err)
+	}
+}
+
+func TestMCPHTTPEndpoint(t *testing.T) {
+	_, repo := operatorFixture(t)
+	c, _ := newTestCtl(t)
+	os.MkdirAll(c.projDir(), 0700)
+	os.WriteFile(c.envPath("demo"), []byte("REPO="+repo+"\n"), 0600)
+	h := newHandler(webCfg{Projects: func() []project { return loadProjects(c.projDir()) }, Token: "viewer-token", AdminToken: "admin-token-0123456789", Ctl: c})
+	post := func(tok, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/mcp", bytes.NewReader([]byte(body)))
+		if tok != "" {
+			r.Header.Set("Authorization", "Bearer "+tok)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := post("", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); w.Code != http.StatusUnauthorized {
+		t.Fatalf("no token: %d", w.Code)
+	}
+	if w := post("admin-token-0123456789", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"name":"openloop"`) {
+		t.Fatalf("initialize: %d %s", w.Code, w.Body.String())
+	}
+	if w := post("admin-token-0123456789", `{"jsonrpc":"2.0","method":"notifications/initialized"}`); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "" {
+		t.Fatalf("notification: %d %q", w.Code, w.Body.String())
+	}
+	list := post("admin-token-0123456789", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`).Body.String()
+	if !strings.Contains(list, "list_projects") || !strings.Contains(list, "file_ticket") {
+		t.Fatalf("admin tools/list: %s", list)
+	}
+	if viewer := post("viewer-token", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`).Body.String(); !strings.Contains(viewer, "list_projects") || strings.Contains(viewer, "file_ticket") {
+		t.Fatalf("viewer must get read-only tools: %s", viewer)
+	}
+	r := httptest.NewRequest("GET", "/mcp", nil)
+	r.Header.Set("Authorization", "Bearer admin-token-0123456789")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET: %d", w.Code)
 	}
 }
 
