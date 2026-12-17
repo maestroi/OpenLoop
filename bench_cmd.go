@@ -259,6 +259,7 @@ func (c *controller) benchScoreMain(env map[string]string) benchScore {
 	}
 	bin, err := buildQwenban(wt)
 	if err != nil {
+		fmt.Fprintln(os.Stderr, "bench: main does not build, it scores 0:", err) // run L scored 0 on a bench unit without go on PATH
 		levels, _ := benchReplaySet()
 		return benchScore{ReplayOf: len(levels), SolveOf: len(benchHardSet())}
 	}
@@ -341,7 +342,7 @@ func runBench(args []string) {
 	c := benchController()
 	cfg := c.CfgDir
 	usage := func() {
-		fmt.Fprintln(os.Stderr, "usage: openloop bench reset <project> | run <project> [runs] | compare")
+		fmt.Fprintln(os.Stderr, "usage: openloop bench reset <project> | run <project> [runs] | rescore <project> <run.json> | compare")
 		os.Exit(2)
 	}
 	if len(args) == 0 {
@@ -359,6 +360,22 @@ func runBench(args []string) {
 			fmt.Sscan(args[2], &runs)
 		}
 		err = c.benchRun(args[1], max(runs, 1), 8*time.Hour)
+	case args[0] == "rescore" && len(args) == 3: // score main again into a recorded run, e.g. after a broken scorer
+		var rec benchRun
+		var env map[string]string
+		b, rerr := os.ReadFile(args[2])
+		if rerr == nil {
+			rerr = json.Unmarshal(b, &rec)
+		}
+		if rerr == nil {
+			env, rerr = c.readEnv(args[1])
+		}
+		if err = rerr; err == nil {
+			rec.Score = c.benchScoreMain(env)
+			b, _ = json.MarshalIndent(rec, "", "  ")
+			err = os.WriteFile(args[2], b, 0644)
+			fmt.Printf("replay %d/%d, solve %d/%d, ux %s %s\n", rec.Score.Replay, rec.Score.ReplayOf, rec.Score.Solve, rec.Score.SolveOf, uxSummary(rec.Score), rec.Score.UXFailed)
+		}
 	default:
 		usage()
 	}
