@@ -135,15 +135,16 @@ func TestDownloadRefusesRedirectToDisallowedHost(t *testing.T) {
 }
 
 func TestRefLineParsing(t *testing.T) {
-	l := "- https://raw.githubusercontent.com/o/r/master/a.zip `a.zip` known-good traces"
-	if u := refURLRe.FindString(l); u != "https://raw.githubusercontent.com/o/r/master/a.zip" {
-		t.Fatal(u)
-	}
-	if m := refNameRe.FindStringSubmatch(strings.Replace(l, refURLRe.FindString(l), "", 1)); m == nil || m[1] != "a.zip" {
-		t.Fatal(m)
-	}
-	if u := refURLRe.FindString("- [Pan Docs](https://gbdev.io/pandocs/) the spec"); u != "https://gbdev.io/pandocs/" {
-		t.Fatal(u)
+	for l, want := range map[string][2]string{
+		"- https://raw.githubusercontent.com/o/r/master/a.zip `a.zip` known-good traces": {"https://raw.githubusercontent.com/o/r/master/a.zip", "a.zip"},
+		"- [Pan Docs](https://gbdev.io/pandocs/) the spec":                               {"https://gbdev.io/pandocs/", ""},
+		"- https://sinclair.wiki.zxnet.co.uk/wiki/TAP_format: `.tap` blocks, flag":       {"https://sinclair.wiki.zxnet.co.uk/wiki/TAP_format", ""},
+		"- https://w.org/48kreference.htm: the 48K memory map, as in `.sna`":             {"https://w.org/48kreference.htm", ""},
+		"- https://e.org/c.zip `c.zip`: a game as `castawy.tap`":                         {"https://e.org/c.zip", "c.zip"},
+	} {
+		if u, n := refLine(l); u != want[0] || n != want[1] {
+			t.Errorf("%q: got %q %q, want %q", l, u, n, want)
+		}
 	}
 }
 
