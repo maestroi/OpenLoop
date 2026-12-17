@@ -68,12 +68,17 @@ func unitOfCgroup(cg string) (string, bool) {
 const sessionMemoryMax = "75%"
 
 var scopeProps = sync.OnceValue(func() []string {
-	if unit, user := ownUnit(); unit == "" || !user {
+	unit, user := ownUnit()
+	if unit == "" || !user {
 		return nil
 	}
+	// BindsTo: a stop or restart of the loop's unit stops its session too. Unbound, qwen8080's 16:20 increment outlived
+	// a 16:22 restart and shared the model's one slot with every later session for over an hour, so each lead hit its
+	// 12-minute cap (2026-12-17); the new run discards that attempt anyway.
+	bind := []string{"-p", "BindsTo=" + unit}
 	for _, props := range [][]string{
-		{"-p", "MemoryMax=" + sessionMemoryMax, "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue"},
-		{"-p", "MemoryMax=" + sessionMemoryMax, "-p", "MemorySwapMax=0"}, // older systemd: no OOMPolicy on a scope
+		append([]string{"-p", "MemoryMax=" + sessionMemoryMax, "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue"}, bind...),
+		append([]string{"-p", "MemoryMax=" + sessionMemoryMax, "-p", "MemorySwapMax=0"}, bind...), // older systemd: no OOMPolicy on a scope
 	} {
 		if exec.Command("systemd-run", append(append([]string{"--user", "--scope", "--quiet", "--collect"}, props...), "true")...).Run() == nil {
 			return props
