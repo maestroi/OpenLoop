@@ -11,11 +11,11 @@ deployed="$(cat "$dir/.deployed-rev" 2>/dev/null || true)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 git archive HEAD | tar -x -C "$tmp"
 echo "$rev" >"$tmp/.deployed-rev"
-keep=(--exclude /web/dist)
-if ! git diff --quiet "$deployed" HEAD -- web 2>/dev/null; then
+keep=(--exclude /internal/app/web/dist)
+if ! git diff --quiet "$deployed" HEAD -- internal/app/web 2>/dev/null; then
   # the frontend changed: build it as the Dockerfile's web stage does (test, then build), with the account's node
   command -v npm >/dev/null || { echo "web/ changed since ${deployed:-?} and there is no npm here: deploy from a workstation with deploy/deploy.sh" >&2; exit 1; }
-  (cd "$tmp/web" && npm ci --no-audit --no-fund >/dev/null && npm test && npm run build) || { echo "frontend build failed; nothing deployed" >&2; exit 1; }
+  (cd "$tmp/internal/app/web" && npm ci --no-audit --no-fund >/dev/null && npm test && npm run build) || { echo "frontend build failed; nothing deployed" >&2; exit 1; }
   keep=()
 fi
 rsync -a --delete --exclude /openloop --exclude /.git "${keep[@]}" "$tmp"/ "$dir/"

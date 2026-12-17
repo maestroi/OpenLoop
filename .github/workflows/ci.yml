@@ -27,12 +27,12 @@ jobs:
       - uses: actions/setup-node@v5
         with: {node-version: 22}
       - name: build the UI
-        run: cd web && npm ci && npm test && npm run build
+        run: cd internal/app/web && npm ci && npm test && npm run build
       - name: build
         run: |
           for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
             os=${t%/*}; arch=${t#*/}
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" -o openloop .
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" -o openloop ./cmd/openloop
             tar czf "openloop_${GITHUB_REF_NAME}_${os}_${arch}.tar.gz" openloop openloopctl README.md
           done
           sha256sum *.tar.gz > checksums.txt

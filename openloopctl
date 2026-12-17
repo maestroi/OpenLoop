@@ -17,7 +17,7 @@ rand() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 do_install() {
   mkdir -p "$HOME/.local/bin" "$CFG/projects" "$CFG/keys" "$HOME/.config/systemd/user"
   chmod 700 "$CFG/keys"
-  command -v go >/dev/null && (cd "$HERE" && go build -o openloop .)
+  command -v go >/dev/null && (cd "$HERE" && go build -o openloop ./cmd/openloop)
   [[ -x "$BIN" ]] || { echo "no $BIN and no go toolchain to build it" >&2; exit 1; }
   install -m 755 "$BIN" "$HOME/.local/bin/openloop"
   ln -sf "$HERE/openloopctl" "$HOME/.local/bin/openloopctl"
@@ -88,7 +88,7 @@ do_update() {
   local rev u pid stale="" addr port code
   rev="$(cat "$HERE/.deployed-rev" 2>/dev/null || git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo dev)"
   command -v go >/dev/null || { echo "no go toolchain on this machine" >&2; exit 1; }
-  (cd "$HERE" && go build -ldflags "-X main.version=$rev" -o openloop .) || { echo "build failed; nothing changed" >&2; exit 1; }
+  (cd "$HERE" && go build -ldflags "-X openloop/internal/app.version=$rev" -o openloop ./cmd/openloop) || { echo "build failed; nothing changed" >&2; exit 1; }
   mkdir -p "$HOME/.local/bin" "$HOME/.config/systemd/user"
   install -m 755 "$HERE/openloop" "$HOME/.local/bin/openloop.new" && mv -f "$HOME/.local/bin/openloop.new" "$HOME/.local/bin/openloop"
   ln -sf "$HERE/openloopctl" "$HOME/.local/bin/openloopctl"
@@ -137,7 +137,7 @@ esac
 # web status page (read-only): openloopctl serve <addr> <repo>...   (OPENLOOP_WEB_TOKEN required off-localhost)
 if [[ "${1:-}" == serve ]]; then
   shift
-  command -v go >/dev/null && (cd "$HERE" && go build -o openloop .)
+  command -v go >/dev/null && (cd "$HERE" && go build -o openloop ./cmd/openloop)
   exec "$BIN" serve "$@"
 fi
 
@@ -188,7 +188,7 @@ do_start() {
   local pid; pid="$(find_pid)"
   [[ -z "$pid" ]] || { echo "already running (pid $pid)"; return 1; }
   # always rebuild (incremental, fast) so a start never runs a stale binary; fall back to an existing one without go
-  if command -v go >/dev/null; then (cd "$HERE" && go build -o openloop .); fi
+  if command -v go >/dev/null; then (cd "$HERE" && go build -o openloop ./cmd/openloop); fi
   [[ -x "$BIN" ]] || { echo "no $BIN and no go toolchain to build it" >&2; return 1; }
   setsid nohup "$BIN" "$repo" >/dev/null 2>"$errfile" &
   echo $! >"$pidfile"

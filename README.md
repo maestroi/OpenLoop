@@ -17,7 +17,7 @@ Run it detached with the control script:
 
 Usage without the script: `openloop <repo-dir>` (needs `opencode` and `git` on PATH; the repo must be clean).
 
-Install: download a binary from Releases, or `go build -o openloop .`.
+Install: download a binary from Releases, or `go build -o openloop ./cmd/openloop`.
 
 ## What it does
 
@@ -81,7 +81,7 @@ It only shows the repos named on the command line. Without a token it only answe
 
 ## Building the dashboard UI
 
-The dashboard is a Vue app in `web/`, embedded in the binary from `web/dist`. A committed placeholder `web/dist/index.html` keeps plain `go build` and `go test` working without Node. The real build runs in Docker (pinned base images, no Node on the VM): `docker build --target web .` runs the frontend tests and build, `docker build .` produces the binary with the UI inside. `deploy/deploy.sh` runs the frontend stage on your machine and ships the result with the source; release CI does the same with `npm ci && npm run build`.
+The dashboard is a Vue app in `internal/app/web/`, embedded in the binary from `internal/app/web/dist`. A committed placeholder `internal/app/web/dist/index.html` keeps plain `go build` and `go test` working without Node. The real build runs in Docker (pinned base images, no Node on the VM): `docker build --target web .` runs the frontend tests and build, `docker build .` produces the binary with the UI inside. `deploy/deploy.sh` runs the frontend stage on your machine and ships the result with the source; release CI does the same with `npm ci && npm run build`.
 
 ## Running as services on a VM (several projects, controlled from the web UI)
 
