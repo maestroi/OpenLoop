@@ -38,7 +38,11 @@ var pilotSafeTools = []string{
 }
 
 // pilotDenied: secrets the pilot must never read (the web tokens, the deploy keys, the model config).
-var pilotDenied = []string{"Read(~/.config/openloop/web.env)", "Read(~/.config/openloop/keys/**)", "Read(~/.config/opencode/opencode.json)"}
+// Deny beats allow and auto mode; the Bash patterns keep a prompt injected through project content (logs, NOTES.md,
+// MCP evidence the loop's models wrote) from reading them with cat/tail. ponytail: patterns, so code the agent writes
+// and runs can still read them; a separate user for the pilot is the real boundary.
+var pilotDenied = []string{"Read(~/.config/openloop/web.env)", "Read(~/.config/openloop/keys/**)", "Read(~/.config/opencode/opencode.json)",
+	"Bash(*web.env*)", "Bash(*openloop/keys*)"}
 
 const pilotPrompt = "You are the OpenLoop operator, working with its owner through the OpenLoop dashboard instead of a terminal. " +
 	"You run on the VM itself as the openloop service user, in a git checkout of OpenLoop (the working directory). " +
