@@ -221,7 +221,7 @@ const suggestions = name
               <Markdown :src="i===typed ? e.text.slice(0,typedLen) : e.text"/>
               <router-link v-if="/^# Goal\b/im.test(e.text)" class="handoff" :to="{path:'/projects/new',state:{goalDraft:brief(e.text)}}">Use goal in new project →</router-link>
             </template>
-            <code v-else-if="e.kind==='tool'" class="tool">{{ e.text }}</code>
+            <details v-else-if="e.kind==='tool'" class="toolbox"><summary>{{ e.text.length > 70 ? e.text.slice(0, 70) + '…' : e.text }}</summary><code class="tool">{{ e.text }}</code></details>
             <details v-else-if="e.kind==='output'" class="output"><summary>output</summary><pre>{{ e.text }}</pre></details>
             <small v-else-if="e.kind==='result'" class="dim">{{ e.text === 'done · 0 turns' ? 'done' : e.text }}</small>
             <div v-else-if="e.kind==='denied'" class="denied">
@@ -289,7 +289,7 @@ h1 { font-size:clamp(22px,3vw,32px); letter-spacing:-.03em; font-weight:550; mar
 .suggest span { float:right; color:var(--dim) }
 .you { background:#22272c; border-radius:10px; padding:10px 14px; margin:18px 0 8px; white-space:pre-wrap }
 .tool { display:block; color:#c9d1d9; background:#0e1012; padding:6px 10px; border-radius:6px; margin:6px 0; white-space:pre-wrap; font-size:13px }
-.output summary { color:var(--dim); cursor:pointer; font-size:12px }
+.output summary, .toolbox summary { color:var(--dim); cursor:pointer; font-size:12px }
 pre { white-space:pre-wrap; font-size:12px; background:#0e1012; padding:8px 10px; border-radius:6px; max-height:360px; overflow:auto }
 .error { color:#ff9b8e }
 .denied { border:1px solid #6b5a2a; background:#221e12; border-radius:8px; padding:8px 12px; margin:8px 0 }

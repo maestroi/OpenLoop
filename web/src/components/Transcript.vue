@@ -23,11 +23,11 @@ watch(() => props.id, async (id) => {
     <h3>{{ title || id }}</h3>
     <p v-if="error" class="err">{{ error }}</p>
     <div v-for="(p, i) in parts" :key="i" class="part" :class="p.kind">
-      <template v-if="p.kind === 'tool'">
-        <div class="toolhead"><b>{{ p.tool }}</b></div>
+      <details v-if="p.kind === 'tool'" class="part" :class="p.kind">
+        <summary><b>{{ p.tool }}</b></summary>
         <pre class="in">{{ p.input }}</pre>
         <pre class="out">{{ p.output }}</pre>
-      </template>
+      </details>
       <pre v-else class="txt">{{ p.text }}</pre>
     </div>
   </div>

@@ -26,6 +26,7 @@ it('resumes the latest session and allows a denied command as a new turn', async
   const w = mountChat('')
   await flushPromises(); await flushPromises()
   expect(w.text()).toContain('$ systemctl --user status openloop@qwenban')
+  expect(w.find('.toolbox:not([open])').exists()).toBe(true) // raw tool lines stay collapsed until asked for
   await w.get('.denied button').trigger('click')
   await flushPromises()
   expect(posts[0]).toMatchObject({url:'/api/workspace/pilot', id:'aaaaaaaa-2222-4333-8444-555555555555', allow:['Bash(systemctl --user restart openloop@qwenban)']})
