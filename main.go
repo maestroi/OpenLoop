@@ -156,6 +156,7 @@ func main() {
 	reopened := map[string]bool{} // QA found the item unmet although its check passes: a passing check no longer closes it
 	continues := map[string]int{} // sessions on one item that kept progress without meeting it (capped by maxContinues)
 	split := map[string]bool{}
+	splitsSinceGreen := 0 // a split rewrites the line, so split[line] never sees its own pieces fail again
 	hinted := map[string]bool{}
 	disputed := map[string]bool{} // a session showed the item's premise false: the lead ruled on it once
 	var notesSeen int64           // NOTES.md size at the last playbook curation; a repo with no LESSONS.md yet starts at 0
@@ -301,7 +302,7 @@ func main() {
 				return true
 			}
 			log.log("green: %s", line)
-			lastFail, idle, blockStreak = "", 0, 0
+			lastFail, idle, blockStreak, splitsSinceGreen = "", 0, 0, 0
 			if planMilestoneRe.MatchString(line) {
 				if leadIdle && !leadSkipped {
 					// qwen8080: 105 of 145 lead runs only reworded DIRECTION.md; skip every other close while that holds
@@ -463,12 +464,19 @@ func main() {
 			if contradictionRe.MatchString(reason) {
 				greens = triageEvery // the project files disagree: the lead rules on it before the next attempt
 			}
-			switch decide(attempts[line], len(ladder), tooBig, split[line], canSplit(line)) {
+			act := decide(attempts[line], len(ladder), tooBig, split[line], canSplit(line))
+			if act == doSplit && splitsSinceGreen >= maxSplitsWithoutGreen {
+				// qwen8080 ZX: four splits in a row each re-filed one boot/IRQ fix "as one whole area", ~25 min apiece,
+				// and unnumbered items have no lineage root, so nothing escalated; block it: investigator, then the lead
+				act = block
+			}
+			switch act {
 			case retry:
 				// wrong answer: next, smarter rung
 			case doSplit:
 				// too big for any rung (or every rung failed): split once; pieces start back at the first rung
 				split[line] = true
+				splitsSinceGreen++
 				if !oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read the last 60 lines of NOTES.md for why (never the whole file). FIRST decide whether it failed because a prerequisite is missing (code not wired up, a feature an earlier increment only stubbed, a tool that does not exist yet): if so, do NOT split it, insert 1-3 `- [ ]` prerequisite increments directly ABOVE it (name the exact file/function) and leave the line itself unchanged. You are PLANNING: at most 10 tool calls, no debugging, never repeat a command. If NOTES.md shows the same area already took several fix items, do NOT split it smaller: the problem is wider than its pieces, so replace the line with ONE milestone that reworks that area as a whole (name the module and the behaviour it must have, with one `(check: ...)`). Otherwise replace that line with 2-4 smaller milestones, each still something a user can see or run and each with its own `(check: ...)` command, that together reach the original one. Put investigation in its own first increment only if NOTES.md does not already record the diagnosis; never repeat an investigation that is already in NOTES.md. Do not add a trailing verify-only item."+noMergeRule+" Never plan an increment that ends with a failing test (a 'red' step): verify.sh must pass after every increment, so a new test and the fix that makes it pass belong in one increment. Never plan an increment that only edits NOTES.md or PLAN.md (recording a result belongs to the increment that produced it). Edit PLAN.md only, then stop.", line, repo)) {
 					// a split that itself failed would just reload the same failing line: park it so the loop moves on
 					log.log("blocked (split failed): %s", line)

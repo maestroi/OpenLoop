@@ -23,6 +23,9 @@ const (
 // it again only re-creates "investigate + same fix", so it gets the top rung and then blocks instead.
 const maxSplitDepth = 3
 
+// maxSplitsWithoutGreen: splits in a row with no green between; the next failure blocks instead of splitting again.
+const maxSplitsWithoutGreen = 3
+
 func canSplit(line string) bool {
 	id, _, _ := strings.Cut(line, " ")
 	id = strings.TrimRight(id, ".")
