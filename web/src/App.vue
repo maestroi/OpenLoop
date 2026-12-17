@@ -51,6 +51,7 @@ const demo = document.documentElement.hasAttribute('data-demo')
     <button v-if="drawer" class="shade" aria-label="Close navigation" @click="drawer=false"/>
     <aside class="rail" :class="{reveal:drawer}" @click="($event.target as Element).closest('a') && (drawer=false)">
       <router-link class="logo" to="/projects"><span>◎</span> OpenLoop</router-link>
+      <router-link v-if="isAdmin()" class="workspace-link" to="/agent">◎　Agent</router-link>
       <router-link v-if="isAdmin()" class="workspace-link" to="/operator">◎　Workspace chat</router-link>
       <router-link v-if="isAdmin()" class="create" to="/projects/new">＋　New project</router-link>
       <router-link to="/projects">All projects</router-link>

@@ -28,8 +28,8 @@ const settings = ref<Settings>()
 const revision = ref('')
 const ladder = ref('')
 const providers = computed(() => [
-  ...(settings.value?.codex ? ['Codex'] : []),
   ...(settings.value?.token ? ['Claude'] : []),
+  ...(settings.value?.codex ? ['Codex'] : []),
 ])
 const key = 'operator.v1.' + name
 const threads = ref<Thread[]>([])
@@ -221,7 +221,7 @@ async function copy(answer:string) {
             <div class="tools">
               <button type="button" class="slash" :disabled="busy" aria-label="Commands" @click="commandsOpen=!commandsOpen; input?.focus()">/</button>
               <div class="provider" role="group" aria-label="Provider">
-                <button v-for="p in ['Codex','Claude']" :key="p" type="button"
+                <button v-for="p in ['Claude','Codex']" :key="p" type="button"
                   :aria-pressed="current.provider===p" :disabled="busy || !providers.includes(p)"
                   :title="providers.includes(p) ? 'Use '+p+' for the next message' : p+' unavailable on the service account'"
                   @click="current.provider=p; save()">{{ p }}</button>
@@ -230,7 +230,7 @@ async function copy(answer:string) {
               <button class="send" :disabled="busy || !text.trim()" aria-label="Send"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17V3m-6 6 6-6 6 6"/></svg></button>
             </div>
           </form>
-          <small v-if="providers.length===1 && ticket===null">{{ providers[0]==='Codex' ? 'Claude' : 'Codex' }} unavailable. Check the service account login in Settings.</small>
+          <small v-if="providers.length===1 && ticket===null">{{ providers[0]==='Claude' ? 'Codex' : 'Claude' }} unavailable. Check the service account login in Settings.</small>
           <small v-if="ticket===null">{{ current.mode === 'Benchmark' ? 'Includes service-wide Sokoban results. ' : '' }}Sends {{ globalChat ? 'your message' : 'project evidence' }} and up to four recent exchanges to {{ current.provider || 'the selected provider' }}. No worker instructions.</small>
         </template>
       </footer>

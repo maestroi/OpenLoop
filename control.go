@@ -578,9 +578,10 @@ type apiBody struct {
 	Provider, Scope                             string
 	History                                     [][2]string
 	Name, Brief, Remote, Ladder, Kind, ID, Text string
-	Evidence                                    bool // append the standard evidence rule to the brief
-	TDD                                         bool // OPENLOOP_TDD=on: new tests must fail on the old source
-	On                                          bool // consult toggle
+	Evidence                                    bool     // append the standard evidence rule to the brief
+	TDD                                         bool     // OPENLOOP_TDD=on: new tests must fail on the old source
+	On                                          bool     // consult toggle
+	Allow                                       []string // pilot: permission rules the owner allowed
 }
 
 // setConsult switches the outside consultant on or off for one project. The loop reads the switch at each call: no restart.
@@ -728,6 +729,18 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 		json.NewEncoder(w).Encode(map[string]any{"operator": map[string]any{"codex": codexAvailable(), "token": operatorReady(), "today": operatorCallsToday(workspaceKey), "max": operatorMax()}})
 	})
 	mux.HandleFunc("POST /api/workspace/chat", wrap("workspace-chat", c.workspaceChat))
+	mux.HandleFunc("POST /api/workspace/pilot", wrap("pilot", c.pilotSend))
+	mux.HandleFunc("POST /api/workspace/pilot/stop", wrap("pilot-stop", c.pilotStop))
+	mux.HandleFunc("GET /api/workspace/pilot", func(w http.ResponseWriter, r *http.Request) {
+		if !isAdmin(r) {
+			http.Error(w, "admin token required", http.StatusForbidden)
+			return
+		}
+		var since int64
+		fmt.Sscan(r.URL.Query().Get("since"), &since)
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, pilotState(since))
+	})
 	mux.HandleFunc("POST /api/projects/{name}/chat", wrap("chat", c.chat))
 	mux.HandleFunc("POST /api/projects/{name}/operator", wrap("operator", func(n string, b apiBody) (map[string]any, error) { return c.operator(n, b) }))
 	mux.HandleFunc("POST /api/projects/{name}/ladder", wrap("ladder", func(n string, b apiBody) (map[string]any, error) { return c.setLadder(n, b.Ladder) }))
