@@ -250,7 +250,10 @@ func newHandler(cfg webCfg) http.Handler {
 			return
 		}
 		var out bytes.Buffer
-		if err := (mcpServer{controller: cfg.Ctl, manage: role(r) == roleAdmin}).serve(bytes.NewReader(append(body, '\n')), &out); err != nil {
+		// write tools only with a header a cross-site page cannot send (Bearer, or the REST API's same-origin gate):
+		// an admin's cookie alone would let any page POST a tools/call here
+		manage := role(r) == roleAdmin && (r.Header.Get("Authorization") != "" || sameOrigin(r))
+		if err := (mcpServer{controller: cfg.Ctl, manage: manage}).serve(bytes.NewReader(append(body, '\n')), &out); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
