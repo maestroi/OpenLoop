@@ -36,13 +36,16 @@ it('resumes the latest session and allows a denied command as a new turn', async
 it('shows the session model and the context meter from usage events', async () => {
   stub([{id:'aaaaaaaa-2222-4333-8444-555555555555', provider:'Claude', title:'t', busy:false}], [
     {kind:'model', text:'claude-fixture'},
-    {kind:'result', text:'done · 1 turns', ctx:123456, out:789},
+    {kind:'text', text:'hi', ctx:123456, out:789},
+    {kind:'result', text:'done · 1 turns', out:900, window:1000000},
+    {kind:'usage', text:'', ctx:150000},
   ])
   const w = mountChat('')
   await flushPromises(); await flushPromises()
   expect(w.text()).toContain('claude-fixture')
-  expect(w.text()).toContain('123.5k / 200k ctx')
-  expect(w.text()).toContain('+789 out')
+  expect(w.text()).toContain('150k / 1M ctx')
+  expect(w.text()).toContain('+900 out')
+  expect(w.findAll('pre.error')).toHaveLength(0) // usage events feed the meter, never the feed
   expect(w.find('.ctxline .bar i').exists()).toBe(true)
   w.unmount()
 })

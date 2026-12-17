@@ -8,7 +8,7 @@ import ChatAllowance from './ChatAllowance.vue'
 import Markdown from './Markdown.vue'
 
 const { name } = defineProps<{ name: string }>()
-type Event = { kind: 'you'|'text'|'tool'|'output'|'result'|'denied'|'error'|'model'; text: string; allow?: string[]; ctx?: number; out?: number }
+type Event = { kind: 'you'|'text'|'tool'|'output'|'result'|'denied'|'error'|'model'|'usage'; text: string; allow?: string[]; ctx?: number; out?: number; window?: number }
 type Session = { id: string; provider: string; model?: string; title: string; busy: boolean; codex?: boolean }
 type List = { sessions: Session[]; claude: boolean; codex: boolean; local: string }
 const scope = name || '.workspace'
@@ -68,14 +68,14 @@ function typeText(i: number, len: number) {
   }
   raf = requestAnimationFrame(step)
 }
-// shortcut: Claude Code windows are 200k; a 1M model only shows up in its name
-const win = computed(() => /1m/.test(model.value) ? 1000000 : 200000)
+const reported = ref(0) // the window the CLI reports at a turn's end; until then a guess from the model's name
+const win = computed(() => reported.value || (/1m/.test(model.value) ? 1000000 : 200000))
 const pct = computed(() => Math.min(100, Math.round(ctx.value / win.value * 100)))
 const ago = computed(() => { const s = Math.max(0, Math.round((now.value - ctxAt.value) / 1000)); return s < 60 ? s + 's ago' : s < 3600 ? Math.floor(s / 60) + 'm ago' : Math.floor(s / 3600) + 'h ago' })
 const elapsed = computed(() => Math.max(0, Math.round((now.value - busySince) / 1000)))
 const verbs = ['Thinking', 'Reading', 'Running commands', 'Writing']
 const verb = computed(() => verbs[Math.floor(elapsed.value / 3) % verbs.length])
-const k = (n: number) => n >= 1000 ? String(Math.round(n / 100) / 10).replace(/\.0$/, '') + 'k' : String(n)
+const k = (n: number) => n >= 1e6 ? String(Math.round(n / 1e5) / 10).replace(/\.0$/, '') + 'M' : n >= 1000 ? String(Math.round(n / 100) / 10).replace(/\.0$/, '') + 'k' : String(n)
 watch(busy, b => {
   clearInterval(nowTimer)
   if (b) { busySince = Date.now(); nowTimer = window.setInterval(() => now.value = Date.now(), 1000) }
@@ -99,15 +99,16 @@ async function poll() {
 }
 // take appends polled events: model and token usage feed the footer meter, and the newest text gets typed out.
 function take(evs: Event[]) {
-  const from = events.value.length
-  events.value.push(...evs)
-  let lastText = -1
-  for (let j = from; j < events.value.length; j++) {
-    const e = events.value[j]
+  for (const e of evs) {
     if (e.kind === 'model') model.value = e.text
-    if (e.ctx) { ctx.value = e.ctx; outTok.value = e.out || 0; ctxAt.value = Date.now() }
-    if (e.kind === 'text') lastText = j
+    if (e.window) reported.value = e.window
+    if (e.ctx) { ctx.value = e.ctx; ctxAt.value = Date.now() }
+    if (e.out) outTok.value = e.out
   }
+  const from = events.value.length
+  events.value.push(...evs.filter(e => e.kind !== 'usage')) // usage only feeds the meter
+  let lastText = -1
+  for (let j = from; j < events.value.length; j++) if (events.value[j].kind === 'text') lastText = j
   if (lastText >= 0) typeText(lastText, events.value[lastText].text.length)
 }
 function open(s: Session | null) {
@@ -116,7 +117,7 @@ function open(s: Session | null) {
   offset = 0
   busy.value = !!s?.busy
   message.value = ''
-  model.value = ''; ctx.value = 0; ctxAt.value = 0
+  model.value = ''; ctx.value = 0; ctxAt.value = 0; reported.value = 0
   cancelAnimationFrame(raf); typed.value = -1
   if (s) provider.value = s.provider
   scrollEnd(true)

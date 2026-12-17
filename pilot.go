@@ -338,11 +338,12 @@ func pilotState(id string, since int64) map[string]any {
 }
 
 type pilotEvent struct {
-	Kind  string   `json:"kind"` // you | model | text | tool | output | result | denied | error
-	Text  string   `json:"text"`
-	Allow []string `json:"allow,omitempty"` // for denied: rules the owner may allow
-	Ctx   int      `json:"ctx,omitempty"`   // prompt tokens in context at this event
-	Out   int      `json:"out,omitempty"`   // output tokens of the message or turn
+	Kind   string   `json:"kind"` // you | model | usage | text | tool | output | result | denied | error
+	Text   string   `json:"text"`
+	Allow  []string `json:"allow,omitempty"`  // for denied: rules the owner may allow
+	Ctx    int      `json:"ctx,omitempty"`    // prompt tokens in context at this event
+	Out    int      `json:"out,omitempty"`    // output tokens of the message or turn
+	Window int      `json:"window,omitempty"` // the model's context window, as the CLI reports it at a turn's end
 }
 
 type pilotUsage struct {
@@ -393,7 +394,14 @@ func parsePilotLine(line []byte) []pilotEvent {
 				Input  json.RawMessage
 				Output string
 			}
+			Tokens struct {
+				Input int
+				Cache struct{ Read, Write int }
+			}
 		}
+		ModelUsage map[string]struct {
+			ContextWindow int `json:"contextWindow"`
+		} `json:"modelUsage"`
 		Error   struct{ Message string }
 		Denials []struct {
 			Tool  string          `json:"tool_name"`
@@ -424,6 +432,14 @@ func parsePilotLine(line []byte) []pilotEvent {
 		evs = append(evs, pilotEvent{Kind: "error", Text: m.Error.Message})
 	case "user_input":
 		evs = append(evs, pilotEvent{Kind: "you", Text: m.Text})
+	case "step_finish": // opencode: the step's prompt is the context now
+		if t := m.Part.Tokens; t.Input+t.Cache.Read+t.Cache.Write > 0 {
+			evs = append(evs, pilotEvent{Kind: "usage", Ctx: t.Input + t.Cache.Read + t.Cache.Write})
+		}
+	case "rate_limit_event": // Claude's 5-hour and weekly windows, for the chat's usage line
+		// shortcut: a poll from offset 0 replays old events too; their resetsAt keeps expired windows out of the line
+		_, _, limits := decodeChat(line, &chatModel{})
+		rememberLimits(limits)
 	case "system":
 		if chatSetting.MatchString(m.Model) {
 			evs = append(evs, pilotEvent{Kind: "model", Text: m.Model})
@@ -451,7 +467,12 @@ func parsePilotLine(line []byte) []pilotEvent {
 		if m.IsError {
 			summary = "stopped: " + m.Subtype + " " + m.Result
 		}
-		evs = append(evs, pilotEvent{Kind: "result", Text: summary, Ctx: m.Usage.ctx(), Out: m.Usage.Output})
+		// no Ctx: a result's usage sums every step of the turn (2.9M cached for a 336k context), not the context now
+		r := pilotEvent{Kind: "result", Text: summary, Out: m.Usage.Output}
+		for _, mu := range m.ModelUsage {
+			r.Window = max(r.Window, mu.ContextWindow)
+		}
+		evs = append(evs, r)
 		for _, d := range m.Denials {
 			evs = append(evs, pilotEvent{Kind: "denied", Text: toolSummary(d.Tool, d.Input), Allow: allowRules(d.Tool, d.Input)})
 		}

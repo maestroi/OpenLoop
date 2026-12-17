@@ -30,7 +30,7 @@ echo '{"type":"system","subtype":"init","model":"claude-fixture"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"on it"},{"type":"tool_use","name":"Bash","input":{"command":"go test ./... | tail -3"}}],"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":7}}}'
 echo '{"type":"user","message":{"content":[{"type":"tool_result","content":"ok  openloop"}]}}'
 echo '{"type":"system","subtype":"permission_denied","tool_name":"Bash","message":"needs approval"}'
-echo '{"type":"result","subtype":"success","num_turns":2,"usage":{"input_tokens":120,"output_tokens":40},"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"systemctl --user restart openloop@x && echo hi"}}]}'
+echo '{"type":"result","subtype":"success","num_turns":2,"usage":{"input_tokens":120,"output_tokens":40},"modelUsage":{"claude-fixture":{"contextWindow":1000000}},"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"systemctl --user restart openloop@x && echo hi"}}]}'
 `), 0755)
 	os.WriteFile(filepath.Join(bin, "opencode"), []byte(`#!/bin/sh
 printf '%s\n' opencode "$@" >> `+args+`; echo ---- >> `+args+`
@@ -70,7 +70,7 @@ func TestPilotClaudeSessionResumesAndAllows(t *testing.T) {
 	if kindsOf(evs) != "you model text tool output result denied" {
 		t.Fatalf("events %s", kindsOf(evs))
 	}
-	if evs[1].Kind != "model" || evs[1].Text != "claude-fixture" || evs[5].Ctx != 120 || evs[5].Out != 40 || evs[3].Ctx != 100 {
+	if evs[1].Kind != "model" || evs[1].Text != "claude-fixture" || evs[5].Ctx != 0 || evs[5].Out != 40 || evs[5].Window != 1000000 || evs[3].Ctx != 100 {
 		t.Fatalf("model and usage %q %+v %+v", evs[1].Text, evs[5], evs[3])
 	}
 	if d := evs[6]; !slices.Equal(d.Allow, []string{"Bash(systemctl --user restart openloop@x)", "Bash(echo hi)"}) {
@@ -131,5 +131,15 @@ func TestPilotLocalProjectSessionContinues(t *testing.T) {
 	}
 	if _, err := c.pilotStop("", apiBody{ID: "../../x"}); err == nil {
 		t.Fatal("a session id must be a uuid")
+	}
+}
+
+func TestPilotLocalContextAndClaudeLimits(t *testing.T) {
+	if e := parsePilotLine([]byte(`{"type":"step_finish","part":{"tokens":{"input":5000,"cache":{"read":120000,"write":0}}}}`)); len(e) != 1 || e[0].Kind != "usage" || e[0].Ctx != 125000 {
+		t.Fatalf("opencode context %+v", e)
+	}
+	parsePilotLine([]byte(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.56,"resetsAt":4102444800}}}}`))
+	if w := accountUsage(t.Context())["Claude"].(chatLimits).Windows; len(w) != 1 || int(w[0].Used+0.5) != 56 {
+		t.Fatalf("limits not remembered: %+v", w)
 	}
 }
