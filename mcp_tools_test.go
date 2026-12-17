@@ -28,6 +28,12 @@ func TestMCPScopeAndQueue(t *testing.T) {
 	if _, err := server.call(tools["read_project_file"], map[string]string{"key": "../.env"}); err == nil {
 		t.Fatal("path accepted")
 	}
+	if snap, err := server.call(tools["project_snapshot"], map[string]string{"max": "300"}); err != nil || len(snap.(string)) > 307 {
+		t.Fatal("max not honoured", err, len(snap.(string)))
+	}
+	if _, err := server.call(tools["project_snapshot"], map[string]string{"max": "abc"}); err == nil {
+		t.Fatal("bad max accepted")
+	}
 	server.project = ""
 	_, tools = server.tools()
 	if _, ok := tools["compare_benchmarks"]; !ok {
