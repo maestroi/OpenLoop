@@ -20,8 +20,11 @@ func TestOperatorChat(t *testing.T) {
 	fake := filepath.Join(home, "codex")
 	os.WriteFile(fake, []byte(`#!/bin/sh
 test ! -f GOAL.md || exit 1
-cat
-echo ghp_1234567890123456789012345
+body=$(cat)
+echo "$body" | grep -q earlier || exit 1
+echo "$body" | grep -q 'failed again' || exit 1
+extra=$(echo "$body" | grep -o Service-wide | head -1)
+echo '{"type":"result","result":"earlier failed again ghp_1234567890123456789012345 '"$extra"'"}'
 `), 0700)
 	t.Setenv("PATH", home+":"+os.Getenv("PATH"))
 	t.Setenv("OPENLOOP_OPERATOR_CMD", fake)
@@ -66,7 +69,12 @@ func TestWorkspaceGoalWithoutProject(t *testing.T) {
 	c, _ := newTestCtl(t)
 	os.WriteFile(filepath.Join(home, "openloop", "claude.token"), []byte("private-token"), 0600)
 	fake := filepath.Join(home, "claude")
-	os.WriteFile(fake, []byte("#!/bin/sh\ncat\n"), 0700)
+	os.WriteFile(fake, []byte(`#!/bin/sh
+body=$(cat)
+echo "$body" | grep -q 'How a person uses it' || exit 1
+echo "$body" | grep -Eq 'Service-wide|failed again' && exit 1
+echo '{"type":"result","result":"How a person uses it"}'
+`), 0700)
 	t.Setenv("OPENLOOP_OPERATOR_CMD", fake)
 	t.Setenv("OPENLOOP_OPERATOR_MAX", "1")
 	b := apiBody{Provider: "Claude", Text: "Draft a project", Scope: "Benchmark"}

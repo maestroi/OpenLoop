@@ -57,6 +57,12 @@ export default defineConfig({
         }
         res.setHeader('Content-Type','application/json')
         const send = (value:unknown) => res.end(JSON.stringify(value))
+        const modelsByProvider = {Codex:{model:'gpt-6.3-astra',effort:'low'},Claude:{model:'opus',effort:'medium'}}
+        if (path === '/workspace/usage') {
+          const at = Math.floor(Date.now()/1000)
+          const quota = (used:number) => ({at,windows:[{windowDurationMins:300,usedPercent:used,resetsAt:at+7200},{windowDurationMins:10080,usedPercent:used+12,resetsAt:at+300000}]})
+          return send({models:modelsByProvider,Codex:quota(28),Claude:quota(42)})
+        }
         if (path.endsWith('/chat')) {
           let body = ''
           req.on('data', chunk => { body += chunk })
@@ -70,7 +76,7 @@ export default defineConfig({
                 'Complete the task, reopen the app and verify the result.', '## Done means',
                 'A working local build with setup instructions.', '## Constraints', 'Sample draft. Review assumptions before creation.'].join('\n\n')
               : '**Sample response**\n\nQA rejected P16. Undo history passed, but campaign progression still needs a check after restart.'
-            setTimeout(() => send({answer,today:3}), 350)
+            setTimeout(() => send({answer,today:3,usage:{input:1230,cached:380,output:87},model:input.provider==='Claude'?{model:'claude-opus-5-5'}:modelsByProvider.Codex}), 350)
           })
           return
         }

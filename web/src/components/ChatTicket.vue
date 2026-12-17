@@ -26,7 +26,7 @@ onMounted(async () => {
       <option v-for="p in projects" :key="p.name">{{ p.name }}</option>
     </select>
     <template v-if="target">
-      <p>Filing adds this to the {{ target }} worker inbox.</p>
+      <p>Filing adds this to the {{ target }} worker inbox and can start a stopped worker.</p>
       <p v-if="draft.length>4000" class="warn">Only the first 4,000 characters are included. Review the ending before filing.</p>
       <TicketForm :name="target" :draft="draft.slice(0,4000)" @sent="$emit('sent',target)"/>
     </template>

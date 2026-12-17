@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { getJSON, post, projectPath } from '../api'
 import { useProject } from '../store'
+import ChatAllowance from './ChatAllowance.vue'
 import ChatTicket from './ChatTicket.vue'
 import ProofCard from './ProofCard.vue'
 import Markdown from './Markdown.vue'
@@ -17,9 +18,11 @@ const modes = {
   Development: ['Diagnose repeated failures', 'Suggest a regression test', 'Write a coding agent brief'],
 }
 type Mode = keyof typeof modes
-type Turn = { provider?: string; goal?: boolean; question: string; answer: string }
+type Reply = { answer:string; model?:{model:string; effort:string}; usage?:{input:number; cached:number; output:number} }
+type Turn = Reply & { provider?: string; goal?: boolean; question: string }
 type Thread = { mode: Mode; provider: string; turns: Turn[] }
 type Settings = { demo?: boolean; token: boolean; codex: boolean; today: number; max: number }
+const refreshUsage = ref(0)
 const settings = ref<Settings>()
 const revision = ref('')
 const ladder = ref('')
@@ -143,17 +146,17 @@ async function send() {
   thread.turns.push({question, provider:thread.provider, goal, answer:''})
   scroll()
   try {
-    const result = await post<{answer:string; today:number}>(endpoint + '/chat', {
+    const result = await post<Reply & {today:number}>(endpoint + '/chat', {
       provider:thread.provider, scope:thread.mode, text:prompt, history, kind:goal ? 'goal' : '',
     })
-    thread.turns.at(-1)!.answer = result.answer
+    Object.assign(thread.turns.at(-1)!, { answer: result.answer, model:result.model, usage:result.usage })
     settings.value.today = result.today
     save()
   } catch (e) {
     thread.turns.pop()
     text.value = question
     message.value = (e as Error).message
-  } finally { busy.value = false; scroll() }
+  } finally { busy.value = false; refreshUsage.value++; scroll() }
 }
 async function copy(answer:string) {
   try { await navigator.clipboard.writeText(answer); message.value = 'Copied to clipboard.' }
@@ -196,6 +199,7 @@ async function copy(answer:string) {
             <b>◎　{{ turn.provider }} · {{ globalChat ? 'Workspace' : current.mode }}</b>
             <Markdown v-if="turn.answer" :src="turn.answer"/>
             <p v-else>Thinking…</p>
+            <small v-if="turn.usage">{{ turn.model?.model || turn.provider }} · {{ turn.usage.input.toLocaleString() }} input ({{ turn.usage.cached.toLocaleString() }} cached) · {{ turn.usage.output.toLocaleString() }} output tokens</small>
             <button v-if="turn.answer" @click="copy(turn.answer)">Copy answer</button>
             <router-link v-if="turn.answer && turn.goal && /^# Goal\b/im.test(turn.answer)" class="handoff" :to="{path:'/projects/new',state:{goalDraft:brief(turn.answer)}}">Use goal in new project →</router-link>
             <button v-if="turn.answer && current.mode!=='Benchmark' && !busy && ticket===null" @click="ticket=turn.answer">Draft ticket</button>
@@ -206,6 +210,7 @@ async function copy(answer:string) {
         <p v-if="message" role="status">{{ message }}</p>
         <template v-if="settings && current">
           <p v-if="!providers.includes(current.provider)">Choose an available provider or check the service account login.</p>
+          <ChatAllowance v-show="ticket===null" :provider="current.provider" :today="settings.today" :max="settings.max" :revision="refreshUsage"/>
           <ChatTicket v-if="ticket!==null" :name="name" :draft="ticket" @close="ticket=null" @sent="filed"/>
           <form v-else @submit.prevent="send">
             <div v-if="matches.length" class="commands">
@@ -214,14 +219,17 @@ async function copy(answer:string) {
             <textarea ref="input" v-model="text" @input="commandsOpen=false" @keydown.esc="commandsOpen=false" aria-label="Question" placeholder="Ask a question or type / for commands…" maxlength="4000" :disabled="busy" @keydown.enter.exact="!$event.isComposing && ($event.preventDefault(),send())"/>
             <div class="tools">
               <button type="button" class="slash" :disabled="busy" aria-label="Commands" @click="commandsOpen=!commandsOpen; input?.focus()">/</button>
-              <select v-model="current.provider" aria-label="Provider" :disabled="busy" @change="save">
-                <option v-if="!providers.length" disabled value="">No provider</option>
-                <option v-for="p in providers" :key="p">{{ p }}</option>
-              </select>
-              <span>{{ globalChat ? 'Workspace' : current.mode }} · {{ settings.today }}/{{ settings.max }} today</span>
+              <div class="provider" role="group" aria-label="Provider">
+                <button v-for="p in ['Codex','Claude']" :key="p" type="button"
+                  :aria-pressed="current.provider===p" :disabled="busy || !providers.includes(p)"
+                  :title="providers.includes(p) ? 'Use '+p+' for the next message' : p+' unavailable on the service account'"
+                  @click="current.provider=p; save()">{{ p }}</button>
+              </div>
+              <span>{{ globalChat ? 'Workspace' : current.mode }}</span>
               <button class="send" :disabled="busy || !text.trim()" aria-label="Send"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17V3m-6 6 6-6 6 6"/></svg></button>
             </div>
           </form>
+          <small v-if="providers.length===1 && ticket===null">{{ providers[0]==='Codex' ? 'Claude' : 'Codex' }} unavailable. Check the service account login in Settings.</small>
           <small v-if="ticket===null">{{ current.mode === 'Benchmark' ? 'Includes service-wide Sokoban results. ' : '' }}Sends {{ globalChat ? 'your message' : 'project evidence' }} and up to four recent exchanges to {{ current.provider || 'the selected provider' }}. No worker instructions.</small>
         </template>
       </footer>

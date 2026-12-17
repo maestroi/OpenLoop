@@ -37,11 +37,16 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
-		if len(os.Args) != 3 {
-			fmt.Fprintln(os.Stderr, "usage: openloop mcp PROJECT")
+		manage := len(os.Args) == 4 && os.Args[3] == "--manage"
+		if (!manage && len(os.Args) != 3) || (os.Args[2] != "--workspace" && !nameRe.MatchString(os.Args[2])) {
+			fmt.Fprintln(os.Stderr, "usage: openloop mcp PROJECT|--workspace [--manage]")
 			os.Exit(2)
 		}
-		if err := benchController().serveEvidence(os.Args[2], os.Stdin, os.Stdout); err != nil {
+		server := mcpServer{controller: benchController(), manage: manage}
+		if os.Args[2] != "--workspace" {
+			server.project = os.Args[2]
+		}
+		if err := server.serve(os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

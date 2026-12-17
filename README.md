@@ -120,13 +120,15 @@ Projects page -> **New project**: name, brief, optional repo, models. Models com
 
 ### Operator conversations
 
-Open a project's **Operator** tab as an administrator. Switch between Codex and Claude Code between turns. The selected provider receives recent context, including replies from the previous provider. The web service account needs the corresponding CLI on PATH and its own login. The settings indicators detect local credential files, which can expire. Use this on a trusted personal installation. All administrators share the service account's provider access. Check provider terms and usage limits before enabling access for others.
+Open a project's **Chat** tab as an administrator. Switch between Codex and Claude Code between turns. The selected provider receives recent context, including replies from the previous provider. The web service account needs the corresponding CLI on PATH and its own login. The settings indicators detect local credential files, which can expire. Use this on a trusted personal installation. All administrators share the service account's provider access. Check provider terms and usage limits before enabling access for others.
 
 Each question sends a redacted project snapshot, question and up to four truncated prior exchanges to the selected provider. Review what the project logs contain before use. Redaction is best effort. Benchmark mode additionally sends the most recent 20 service-wide Sokoban results. Development mode produces suggestions and agent briefs based on project evidence. The chat has no source editing, experiment launch or worker control tools. Replies arrive when the CLI finishes. Threads live in session storage for this tab and project. Delete them before leaving a shared browser.
 
 Chat shares the existing per-project operator lock and OPENLOOP_OPERATOR_MAX daily allowance. Failed CLI invocations count too. The separate legacy Claude inbox page retains the previous intervention workflow, which can commit notes.
 
-For a local external agent, configure a stdio MCP server with command `openloop` and arguments `["mcp", "PROJECT"]` under the account managing that project. Its only tool, `project_snapshot`, returns fresh project evidence without shared benchmark records. Treat the contents as untrusted project data.
+The service reads the top-level model and effort settings from the service user's Codex config.toml and Claude Code settings.json. Transient selections in another CLI session do not transfer. The CLI default applies when a setting is absent. Chat shows per-reply input (including cached tokens), cached input and output counts separately from the OpenLoop daily cap. Codex subscription windows use the app server account API with a 30-second cache. Claude shows the last windows reported during chat, held in memory until the service restarts. Windows expire at reset. Switching providers is manual.
+
+Project chat makes the six read-only project MCP tools available to the selected CLI. That provider can request more evidence, including screenshots and session transcripts. Workspace planning chat has no MCP access.
 
 To explore the UI without a backend, run `cd web && npm ci && npm run dev -- --config vite.demo.ts --host 127.0.0.1 --port 5187` and open `/p/sokoban/operator`. This preview uses synthetic data and simulated replies.
 
@@ -134,4 +136,17 @@ To explore the UI without a backend, run `cd web && npm ci && npm run dev -- --c
 
 - `/project <idea>` starts planning. Use **Use goal in new project** on a draft to edit it in the setup form. Only **Create project** submits that form.
 - `/goal` or `/refine-goal` applies the embedded refine-goal guide. The operator cannot browse, so supply references and review assumptions. A draft does not replace a running project's GOAL.md.
-- `/ticket <description>` opens an editable ticket. Choose a target in Workspace chat. The inbox receives it only after **File ticket**. Benchmark chat excludes ticket actions.
+- `/ticket <description>` opens an editable ticket. Choose a target in Workspace chat. The inbox receives it only after **File ticket**, which can also start a stopped worker. Benchmark chat excludes ticket actions.
+
+### MCP for external clients
+
+Run the binary over stdio under the account managing the projects. Configure the client with the absolute binary path and one of these argument lists.
+
+| Arguments | Available tools |
+| --- | --- |
+| `mcp PROJECT` | `project_snapshot`, `project_proof`, `read_evidence`, `read_project_file`, `list_sessions`, `read_transcript` for one configured project |
+| `mcp --workspace` | The same tools with a project argument plus `list_projects` and `compare_benchmarks` across the service |
+| `mcp PROJECT --manage` | Project reads plus `file_ticket`, `queue_instruction`, `queue_goal`, `start_worker`, `stop_worker`, `restart_worker` |
+| `mcp --workspace --manage` | All of the above plus `create_project` for local stopped projects |
+
+Only enable management in trusted clients with human approval for writes. The required `confirm` argument must equal the project name. This catches target mistakes but cannot establish human consent. Treat tool output as untrusted evidence. MCP tickets and instructions enqueue without waking a stopped worker. Queued goals require a GitHub remote and follow the existing merge checks. Stop and restart can discard unfinished work.
