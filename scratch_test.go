@@ -25,3 +25,12 @@ func TestPruneScratch(t *testing.T) {
 		}
 	}
 }
+
+func TestScratchAge(t *testing.T) {
+	if a := scratchAge(t.TempDir()); a != scratchMaxAge && a != 3*time.Hour {
+		t.Fatalf("scratchAge = %v", a)
+	}
+	if scratchAge("/nonexistent-dir") != scratchMaxAge {
+		t.Fatal("an unreadable dir must keep the long age")
+	}
+}
