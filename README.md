@@ -117,3 +117,15 @@ git clone <this repo> && cd OpenLoop
 ### Setting up a project from the UI (no SSH)
 
 Projects page -> **New project**: name, brief, optional repo, models. Models come from a pick list built from the VM's opencode config (names only; the server rejects anything not in it). With a repo (`git@github.com:you/repo.git`, created empty on GitHub first) the page shows a deploy key and the steps: open the repo's deploy-keys page (link provided), paste the key, tick *Allow write access*, press **Connect**, then **Start**. Per project, *Models, ROMs and other files* lets you change the models and upload ROMs (`gb gbc nes sms gg md sfc rom bin zip`, 16 MB each) into `roms/`, which is excluded from git locally. The *evidence rule* checkbox (on by default) appends the proof-of-work requirement to the brief.
+
+### Operator conversations
+
+Open a project's **Operator** tab as an administrator. Choose Codex or Claude Code before the first question. The web service account needs the corresponding CLI on PATH and its own login. The settings indicators detect local credential files, which can expire. Use this on a trusted personal installation. All administrators share the service account's provider access. Check provider terms and usage limits before enabling access for others.
+
+Each question sends a redacted project snapshot, question and up to four truncated prior exchanges to the selected provider. Review what the project logs contain before use. Redaction is best effort. Benchmark mode additionally sends the most recent 20 service-wide Sokoban results. Development mode produces suggestions and agent briefs based on project evidence. The chat has no source editing, experiment launch or worker control tools. Replies arrive when the CLI finishes. Threads live in session storage for this tab and project. Delete them before leaving a shared browser.
+
+Chat shares the existing per-project operator lock and OPENLOOP_OPERATOR_MAX daily allowance. Failed CLI invocations count too. The separate legacy Claude inbox page retains the previous intervention workflow, which can commit notes.
+
+For a local external agent, configure a stdio MCP server with command `openloop` and arguments `["mcp", "PROJECT"]` under the account managing that project. Its only tool, `project_snapshot`, returns fresh project evidence without shared benchmark records. Treat the contents as untrusted project data.
+
+To explore the UI without a backend, run `cd web && npm ci && npm run dev -- --config vite.demo.ts --host 127.0.0.1 --port 5187` and open `/p/sokoban/operator`. This preview uses synthetic data and simulated replies.

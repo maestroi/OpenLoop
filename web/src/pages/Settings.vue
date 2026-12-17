@@ -8,7 +8,7 @@ import ProjectControls from '../components/ProjectControls.vue'
 import RungSelect from '../components/RungSelect.vue'
 
 interface Consult { key: boolean; on: boolean; model: string; today: number; max: number }
-interface Operator { token: boolean; today: number; max: number }
+interface Operator { codex: boolean; token: boolean; today: number; max: number }
 interface Settings { path: string; rev: string; ladder: string; managed: boolean; endpoints: { name: string; up: boolean }[]; consult: Consult; operator: Operator }
 const route = useRoute()
 const name = computed(() => String(route.params.name))
@@ -67,13 +67,10 @@ async function save() {
           <span class="dim"> {{ s.consult.model }} · {{ s.consult.today }}/{{ s.consult.max }} calls today</span>
           <span v-if="consultMsg" class="dim"> · {{ consultMsg }}</span>
         </p>
-        <h2>Claude operator</h2>
-        <p class="dim">On-demand Claude Code from the Operator tab (this user's Claude subscription). Diagnose stalls, refine setup, or suggest harness changes; does not replace the loop agent.</p>
-        <p v-if="!s.operator?.token" class="dim">Not signed in: run <code>claude auth login</code> as the service user, or put <code>claude setup-token</code> output in <code>~/.config/openloop/claude.token</code> (mode 600).</p>
-        <p v-else class="dim">
-          <span class="pill ok">ready</span>
-          {{ s.operator.today }}/{{ s.operator.max }} calls today
-        </p>
+        <h2>Operator chat</h2>
+        <p>Codex · {{ s.operator?.codex ? 'CLI and credentials detected' : 'Set up codex login on the service account' }}</p>
+        <p>Claude Code · {{ s.operator?.token ? 'Credentials detected' : 'Run claude auth login on the service account' }}</p>
+        <p v-if="s.operator" class="dim">{{ s.operator.today }}/{{ s.operator.max }} calls today across both providers. Logins may expire.</p>
         <h2>Loop</h2>
         <p class="dim">Start, stop and restart live here so Overview stays a glance surface (especially on a phone).</p>
         <ProjectControls :name="name" />

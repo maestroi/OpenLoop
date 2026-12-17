@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { useWhoami } from '../whoami'
+import OperatorChat from '../components/OperatorChat.vue'
 import TopBar from '../components/TopBar.vue'
-import OperatorCard from '../components/OperatorCard.vue'
-
-const route = useRoute()
-const name = computed(() => String(route.params.name))
+const name = String(useRoute().params.name)
+const { isAdmin, role } = useWhoami()
 </script>
 
 <template>
-  <TopBar :name="name" />
-  <main class="operator-page">
-    <OperatorCard :name="name" page />
-  </main>
+  <OperatorChat v-if="isAdmin()" :name="name" />
+  <template v-else-if="role">
+    <TopBar :name="name" />
+    <main>Operator chat requires an administrator account.</main>
+  </template>
 </template>

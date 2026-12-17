@@ -128,7 +128,7 @@ func operatorContext(repo string) string {
 	if o.Now != nil {
 		fmt.Fprintf(&b, "Now: role=%s model=%s increment=%s\n", o.Now.Role, o.Now.Model, o.Now.Increment)
 	}
-	if goal, err := os.ReadFile(repo + "/GOAL.md"); err == nil {
+	if goal, ok := readRegular(repo + "/GOAL.md"); ok {
 		b.WriteString("\n--- GOAL.md (head) ---\n")
 		b.WriteString(head(string(goal), 3000))
 		b.WriteByte('\n')
@@ -139,7 +139,7 @@ func operatorContext(repo string) string {
 			fmt.Fprintf(&b, "- %s %s\n", it.ID, it.Text)
 		}
 	}
-	if notes, err := os.ReadFile(repo + "/NOTES.md"); err == nil {
+	if notes, ok := readRegular(repo + "/NOTES.md"); ok {
 		b.WriteString("\n--- NOTES.md (tail) ---\n")
 		b.WriteString(tail(string(notes), 6000))
 		b.WriteByte('\n')

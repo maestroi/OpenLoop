@@ -36,6 +36,17 @@ const (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		if len(os.Args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: openloop mcp PROJECT")
+			os.Exit(2)
+		}
+		if err := benchController().serveEvidence(os.Args[2], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && (os.Args[1] == "metrics" || os.Args[1] == "record-playable") {
 		if err := metricsCommand(os.Args[1], os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

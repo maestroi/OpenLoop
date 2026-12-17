@@ -14,6 +14,7 @@ export const router = createRouter({
     { path: '/p/:name/proof', component: () => import('./pages/Proof.vue') },
     { path: '/p/:name/logs', component: () => import('./pages/Logs.vue') },
     { path: '/p/:name/plan', component: () => import('./pages/Plan.vue') },
+    { path: '/p/:name/operator/legacy', component: () => import('./pages/LegacyOperator.vue') },
     { path: '/p/:name/operator', component: () => import('./pages/Operator.vue') },
     { path: '/p/:name/files', component: () => import('./pages/Files.vue') },
     { path: '/p/:name/settings', component: () => import('./pages/Settings.vue') },
