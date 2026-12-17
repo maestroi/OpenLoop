@@ -32,7 +32,7 @@ it('keeps follow-ups in their thread, locks provider, and isolates benchmark his
   await flushPromises()
   await ask('Why?')
   expect(calls[1]).toMatchObject({url:'/api/projects/demo/chat',provider:'Codex',history:[['Where?','Check P1']]})
-  await w.get('.new').trigger('click')
+  await w.get('.chat-new').trigger('click')
   await w.findAll('.modes button')[1].trigger('click')
   await w.get('select').setValue('Claude')
   await ask('Compare')

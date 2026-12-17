@@ -58,3 +58,10 @@ footer small { text-align:center; margin:10px 0 16px }
   .modes button { padding:8px }
   .welcome { padding-top:2vh }
 }
+aside a { text-transform:none }
+aside a::first-letter { text-transform:uppercase }
+aside .create { background:#204039; color:var(--accent); margin-bottom:5px }
+.chat-new { margin-top:20px }
+.right .proof { margin:18px 0 8px; padding:12px }
+.right .shortcut { color:var(--accent); padding:6px 0; font-size:13px }
+.right h2 { margin-top:20px }

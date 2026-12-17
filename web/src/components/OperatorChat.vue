@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { getJSON, post, projectPath } from '../api'
 import { useProject } from '../store'
+import ProofCard from './ProofCard.vue'
 import Markdown from './Markdown.vue'
 
 const { name } = defineProps<{ name: string }>()
@@ -17,6 +18,8 @@ type Turn = { question: string; answer: string }
 type Thread = { mode: Mode; provider: string; turns: Turn[] }
 type Settings = { demo?: boolean; token: boolean; codex: boolean; today: number; max: number }
 const settings = ref<Settings>()
+const revision = ref('')
+const ladder = ref('')
 const providers = computed(() => [
   ...(settings.value?.codex ? ['Codex'] : []),
   ...(settings.value?.token ? ['Claude'] : []),
@@ -66,7 +69,10 @@ function scroll() {
 }
 onMounted(async () => {
   try {
-    settings.value = (await getJSON<{ operator: Settings }>(projectPath(name, '/settings'))).operator
+    const config = await getJSON<{ operator: Settings; rev: string; ladder: string }>(projectPath(name, '/settings'))
+    settings.value = config.operator
+    revision.value = config.rev
+    ladder.value = config.ladder
     try { threads.value = JSON.parse(sessionStorage.getItem(key) || '[]') } catch { threads.value = [] }
     if (!threads.value.length) start()
     scroll()
@@ -103,13 +109,13 @@ async function copy(answer:string) {
 <template>
   <div class="workspace">
     <aside :class="{visible:drawer}">
-      <a class="wordmark" :href="settings?.demo ? base+'/operator' : '/projects'"><span>◎</span> OpenLoop</a>
-      <button :disabled="busy" class="new" @click="start()">＋　New chat</button>
-      <template v-if="!settings?.demo">
-      <h2>Workspace</h2>
-      <router-link v-for="page in ['overview','plan','proof','logs','files','settings']" :key="page" :to="base+'/'+page">{{ page }}</router-link>
-      <router-link :to="base+'/operator/legacy'">Claude inbox tools</router-link>
-      </template>
+      <router-link class="wordmark" to="/projects"><span>◎</span> OpenLoop</router-link>
+      <router-link class="new create" to="/projects#new">＋　New project</router-link>
+      <router-link to="/projects">All projects</router-link>
+      <h2>{{ name }}</h2>
+      <router-link v-for="page in ['overview','proof','plan','logs','files','settings']" :key="page" :to="base+'/'+page">{{ page }}</router-link>
+      <router-link v-if="!settings?.demo" :to="base+'/operator/legacy'">Claude inbox tools</router-link>
+      <button :disabled="busy" class="new chat-new" @click="start()">＋　New chat</button>
       <h2>Chats in this tab</h2>
       <button v-for="(t,i) in threads" :key="i" :disabled="busy" :class="{active:i===index}" @click="select(i)">{{ t.turns[0]?.question || 'New chat' }}</button>
       <button class="mobile" @click="drawer=false">Close</button>
@@ -174,6 +180,14 @@ async function copy(answer:string) {
           <p>{{ state.now.model }} · {{ state.now.tools }} tools</p>
         </template>
         <p v-else>No active session</p>
+        <ProofCard :name="name" :proof="state.proof" />
+        <router-link class="shortcut" :to="base+'/overview'">Run details &amp; metrics ↗</router-link>
+        <h2>Configuration</h2>
+        <small>Model ladder</small>
+        <div>{{ ladder || state.ladder || 'Default' }}</div>
+        <small>OpenLoop {{ revision }}</small>
+        <router-link class="shortcut" :to="base+'/files'">Project files ↗</router-link>
+        <router-link class="shortcut" :to="base+'/settings'">Settings &amp; controls ↗</router-link>
         <h2>Recent activity</h2>
         <div v-for="(event,i) in state.timeline?.slice(0,5)" :key="i" class="event"><small>{{ event.time }}</small>{{ event.text }}</div>
         <small>{{ settings?.demo ? 'Sample run' : connected ? 'Live updates' : 'Reconnecting…' }}</small>

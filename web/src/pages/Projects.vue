@@ -22,6 +22,7 @@ const load = async () => { rows.value = (await getJSON<ProjectRow[]>('/api/proje
 const say = (t: string, b: boolean) => { msg.value = t; bad.value = b }
 
 const openCreate = async () => {
+  msg.value = ''
   creating.value = true
   await nextTick()
   panel.value?.focus()
@@ -67,6 +68,7 @@ const empty = computed(() => !rows.value.length)
           <h2 id="create-title">New project</h2>
           <button type="button" class="btn ghost" @click="closeCreate" aria-label="Close">Close</button>
         </div>
+        <p v-if="bad && msg" class="err" role="alert">{{ msg }}</p>
         <NewProject :models="models" @created="onCreated" @message="say" />
       </div>
     </dialog>
