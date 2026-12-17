@@ -391,8 +391,8 @@ func parsePilotLine(line []byte) []pilotEvent {
 			Pre  int `json:"pre_tokens"`
 			Post int `json:"post_tokens"`
 		} `json:"compact_metadata"`
-		Message                            json.RawMessage // an object for assistant/user lines, a string on some system lines
-		Part                               struct {
+		Message json.RawMessage // an object for assistant/user lines, a string on some system lines
+		Part    struct {
 			Tool, Text string
 			State      struct {
 				Input  json.RawMessage
