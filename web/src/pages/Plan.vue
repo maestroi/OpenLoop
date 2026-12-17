@@ -4,7 +4,6 @@ import { useRoute } from 'vue-router'
 import { getJSON, projectPath } from '../api'
 import { connectEvents } from '../store'
 import type { PlanItem, Ticket } from '../types'
-import TopBar from '../components/TopBar.vue'
 import SteerForm from '../components/SteerForm.vue'
 import TicketList from '../components/TicketList.vue'
 import Inline from '../components/Inline.vue'
@@ -47,7 +46,6 @@ connectEvents(name.value, { onopen: load, onevent: (t) => { if (t === 'plan') lo
 </script>
 
 <template>
-  <TopBar :name="name" />
   <main class="planpage">
     <p v-if="error" class="err">{{ error }}</p>
     <section class="card">

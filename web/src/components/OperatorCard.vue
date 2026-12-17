@@ -80,7 +80,7 @@ async function sendGoalTicket() {
 <template>
   <section v-if="isAdmin()" class="card operator" :class="{ page: page }">
     <h2>Claude operator</h2>
-    <p class="dim">Ask Claude (your subscription) to diagnose a stuck loop, refine project setup, or suggest harness improvements. Read-only; does not drive increments.</p>
+    <p class="dim">Ask Claude (your subscription) to diagnose a stuck loop, refine project setup, or suggest harness improvements. This legacy action can commit an intervention note on a clean checkout.</p>
     <p v-if="!ready" class="dim">Not ready: Claude Code is not signed in for the service user. See Settings.</p>
     <template v-else>
       <p class="dim">{{ today }}/{{ max }} calls today</p>

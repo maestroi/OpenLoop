@@ -3,7 +3,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getJSON, getText, projectPath } from '../api'
 import { connectEvents } from '../store'
-import TopBar from '../components/TopBar.vue'
 import LogView from '../components/LogView.vue'
 import Transcript from '../components/Transcript.vue'
 import SessionStats from '../components/SessionStats.vue'
@@ -45,7 +44,6 @@ const pick = (id: string) => router.replace({ query: id ? { session: id } : {} }
 </script>
 
 <template>
-  <TopBar :name="name" />
   <main class="logs">
     <LogView :name="name" :lines="shown" :follow="follow">
       <label><input type="checkbox" v-model="follow" /> follow</label>

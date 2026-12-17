@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { post } from '../api'
 import RungSelect from './RungSelect.vue'
 
-const props = defineProps<{ models: string[] }>()
+const props = defineProps<{ models: string[]; initialBrief?: string }>()
 const emit = defineEmits<{ created: []; message: [text: string, bad: boolean] }>()
 const name = ref('')
-const brief = ref('')
+const brief = ref(props.initialBrief ?? '')
 const evidence = ref(true)
 const tdd = ref(true)
 const remote = ref('')
@@ -18,6 +18,7 @@ function seed() {
   if (!seeded && props.models.length) { seeded = true; rungs.value = [props.models.find((m) => /qwen4/.test(m)) ?? props.models[0], '', ''] }
 }
 seed()
+watch(() => props.models, seed)
 
 async function create() {
   seed()
@@ -31,12 +32,14 @@ async function create() {
 
 <template>
   <form class="newproject" @submit.prevent="create">
-    <label>Name (letters, digits, dashes)<input v-model="name" placeholder="qwenboy" required pattern="[a-z0-9][a-z0-9\-]{0,39}" /></label>
-    <label>Brief: what to build, language/stack, and what "working" looks like. It becomes GOAL.md.<textarea v-model="brief" rows="5" required></textarea></label>
+    <p class="dim">Create a stopped project. Review its files, then choose Start on its project card when ready.</p>
+    <label>1. Project name (lowercase letters, digits and dashes)<input v-model="name" placeholder="qwenboy" required pattern="[a-z0-9][a-z0-9\-]{0,39}" /></label>
+    <label>2. Describe the goal and how to verify it. This becomes GOAL.md.<textarea v-model="brief" rows="5" minlength="20" maxlength="16000" placeholder="Build a Go CLI that exports tasks as CSV. Verify that commas and quotes survive a round trip." required></textarea></label>
     <label class="check"><input v-model="evidence" type="checkbox" /> Add the evidence rule (proof-of-work check first; no claims without a run). Recommended.</label>
     <label class="check"><input v-model="tdd" type="checkbox" /> Enforce test-first (each change needs a failing test first). Recommended.</label>
-    <label>GitHub SSH remote (empty repo; blank = local only)<input v-model="remote" placeholder="git@github.com:owner/repo.git" /></label>
-    <div class="models-row"><span class="dim">Models</span> <RungSelect v-model="rungs" :models="models" /></div>
-    <button class="btn">Create</button>
+    <label>3. Optional GitHub SSH remote. Leave blank for local only.<input v-model="remote" placeholder="git@github.com:owner/repo.git" /></label>
+    <div class="models-row"><span class="dim">4. Worker models in retry order</span> <RungSelect v-model="rungs" :models="models" /></div>
+    <p v-if="remote" class="dim">Use an empty repository. Add the deploy key shown after creation, then choose Connect.</p>
+    <button class="btn">Create project</button>
   </form>
 </template>

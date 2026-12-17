@@ -36,6 +36,22 @@ const (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		manage := len(os.Args) == 4 && os.Args[3] == "--manage"
+		if (!manage && len(os.Args) != 3) || (os.Args[2] != "--workspace" && !nameRe.MatchString(os.Args[2])) {
+			fmt.Fprintln(os.Stderr, "usage: openloop mcp PROJECT|--workspace [--manage]")
+			os.Exit(2)
+		}
+		server := mcpServer{controller: benchController(), manage: manage}
+		if os.Args[2] != "--workspace" {
+			server.project = os.Args[2]
+		}
+		if err := server.serve(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && (os.Args[1] == "metrics" || os.Args[1] == "record-playable") {
 		if err := metricsCommand(os.Args[1], os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

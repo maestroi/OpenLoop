@@ -575,6 +575,8 @@ func sameOrigin(r *http.Request) bool {
 }
 
 type apiBody struct {
+	Provider, Scope                             string
+	History                                     [][2]string
 	Name, Brief, Remote, Ladder, Kind, ID, Text string
 	Evidence                                    bool // append the standard evidence rule to the brief
 	TDD                                         bool // OPENLOOP_TDD=on: new tests must fail on the old source
@@ -709,6 +711,24 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 		json.NewEncoder(w).Encode(res)
 	})
 	mux.HandleFunc("POST /api/projects/{name}/consult", wrap("consult", func(n string, b apiBody) (map[string]any, error) { return c.setConsult(n, b.On) }))
+	mux.HandleFunc("GET /api/workspace/usage", func(w http.ResponseWriter, r *http.Request) {
+		if !isAdmin(r) {
+			http.Error(w, "admin token required", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, accountUsage(r.Context()))
+	})
+	mux.HandleFunc("GET /api/workspace/settings", func(w http.ResponseWriter, r *http.Request) {
+		if !isAdmin(r) {
+			http.Error(w, "admin token required", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"operator": map[string]any{"codex": codexAvailable(), "token": operatorReady(), "today": operatorCallsToday(workspaceKey), "max": operatorMax()}})
+	})
+	mux.HandleFunc("POST /api/workspace/chat", wrap("workspace-chat", c.workspaceChat))
+	mux.HandleFunc("POST /api/projects/{name}/chat", wrap("chat", c.chat))
 	mux.HandleFunc("POST /api/projects/{name}/operator", wrap("operator", func(n string, b apiBody) (map[string]any, error) { return c.operator(n, b) }))
 	mux.HandleFunc("POST /api/projects/{name}/ladder", wrap("ladder", func(n string, b apiBody) (map[string]any, error) { return c.setLadder(n, b.Ladder) }))
 }

@@ -261,6 +261,7 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 				Max   int    `json:"max"`
 			} `json:"consult"`
 			Operator struct {
+				Codex bool `json:"codex"`
 				Token bool `json:"token"` // ready: claude.token or ~/.claude login; never a secret value
 				Today int  `json:"today"`
 				Max   int  `json:"max"`
@@ -270,6 +271,7 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 		if n := consultsToday(p.Repo); n < 1<<30 {
 			v.Consult.Today = n
 		}
+		v.Operator.Codex = codexAvailable()
 		v.Operator.Token, v.Operator.Max = operatorReady(), operatorMax()
 		if n := operatorCallsToday(p.Repo); n < 1<<30 {
 			v.Operator.Today = n
