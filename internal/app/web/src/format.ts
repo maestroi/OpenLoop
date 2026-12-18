@@ -73,3 +73,11 @@ export function milestoneName(title: string): string {
 
 // The milestone where a person can first really use the product (its title says MVP).
 export const isMVP = (title: string) => /\bMVP\b/.test(title)
+
+// detour: the running item is not the active milestone's own work (a fix: or [ux] play the tester filed), so the active
+// chip says so; without it qwen8080 showed "M3" for 13h of terminal-typing fixes (2026-12-17)
+export function detour(increment?: string): string {
+  const t = (increment ?? '').trim()
+  if (!t || /^\[?M\d+/.test(t)) return ''
+  return /^\[ux\]/.test(t) ? 'play-test first' : 'fixing first'
+}

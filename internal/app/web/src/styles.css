@@ -37,6 +37,7 @@ main { padding: 1rem 1.5rem; }
 a.chip { text-decoration: none; }
 a.chip:hover { border-color: var(--blue); }
 .chip .at { margin-left: .35em; opacity: .75; font-variant-numeric: tabular-nums; }
+.chip .detour { margin-left: .35em; font-style: italic; color: var(--warn); }
 .chip .name { margin-left: .35em; opacity: .85; }
 .chip .mvp { margin-left: .35em; padding: 0 .3em; border-radius: 4px; background: #3a2f12; color: #f0c86a; font-weight: 600; font-size: 11px; }
 .chip.active { background: #13203a; color: var(--blue); border-color: #25427a; }

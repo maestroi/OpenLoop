@@ -25,3 +25,11 @@ test('milestone chip names are short and plain', () => {
   expect(isMVP('Playing a level — the MVP: the board')).toBe(true)
   expect(isMVP('Level list screen')).toBe(false)
 })
+
+test('detour: a fix or [ux] item runs before the active milestone; milestone items and idle are not detours', async () => {
+  const { detour } = await import('./format')
+  expect(detour('fix: LIST echoes the typed line')).toBe('fixing first')
+  expect(detour('[ux] re-check: re-run the play')).toBe('play-test first')
+  expect(detour('M3a-2a EAR wiring')).toBe('')
+  expect(detour(undefined)).toBe('')
+})

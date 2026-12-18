@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isMVP, milestoneName, milestoneShare, roleLabel } from '../format'
+import { detour, isMVP, milestoneName, milestoneShare, roleLabel } from '../format'
 import { computed } from 'vue'
 import type { Overview } from '../types'
 
@@ -25,7 +25,7 @@ const ms = computed(() => milestoneShare(props.o.milestones))
       <span class="counts"><template v-if="ms">{{ ms.done }}/{{ ms.total }} milestones · </template>{{ o.done }} done · {{ o.open }} open · {{ o.blocked }} blocked</span>
     </div>
     <div v-if="o.milestones && o.milestones.length" class="chips">
-      <router-link v-for="m in o.milestones" :key="m.id" class="chip" :class="m.state" :to="`/p/${encodeURIComponent(o.name)}/proof${m.id === 'DONE' ? '' : '?m=' + m.id}`" :title="(m.at ? `${m.title} (closed ${m.at} into the run)` : m.title) + ' — click for its proof'">{{ m.id }}<span v-if="m.id !== 'DONE'" class="name">{{ milestoneName(m.title) }}</span><b v-if="isMVP(m.title)" class="mvp" title="from here a person can really use it">playable</b><small v-if="m.at" class="at">{{ m.at }}</small></router-link>
+      <router-link v-for="m in o.milestones" :key="m.id" class="chip" :class="m.state" :to="`/p/${encodeURIComponent(o.name)}/proof${m.id === 'DONE' ? '' : '?m=' + m.id}`" :title="(m.at ? `${m.title} (closed ${m.at} into the run)` : m.title) + ' — click for its proof'">{{ m.id }}<span v-if="m.id !== 'DONE'" class="name">{{ milestoneName(m.title) }}</span><b v-if="isMVP(m.title)" class="mvp" title="from here a person can really use it">playable</b><small v-if="m.at" class="at">{{ m.at }}</small><small v-if="m.state === 'active' && detour(o.now?.increment)" class="detour" :title="o.now?.increment">{{ detour(o.now?.increment) }}</small></router-link>
     </div>
     <p class="nowline" :title="o.now?.increment"><template v-if="o.now"><span class="live">●</span> now: <b>{{ roleLabel(o.now.role) }}</b><template v-if="o.now.increment"> on {{ o.now.increment }}</template><span class="dim"> · {{ o.now.steps }} steps<template v-if="o.now.calls?.length"> · latest: {{ o.now.calls[o.now.calls.length - 1] }}</template></span></template><span v-else class="dim">{{ o.state === 'running' ? 'between sessions' : o.state }}</span></p>
     <div class="stats">
