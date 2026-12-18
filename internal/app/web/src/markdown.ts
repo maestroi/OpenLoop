@@ -2,11 +2,11 @@ import { h, type VNode } from 'vue'
 
 // A small Markdown renderer that builds VNodes, never HTML strings: file and plan text can not inject markup.
 // Covers what the loop's files use: headings, lists (with [ ]/[x]/[!]/[~] boxes), fenced code, quotes, tables,
-// rules, paragraphs; inline code, bold, italic and http(s) links.
+// rules, paragraphs; inline code, bold, italic, http(s) links and [[wiki links]].
 
 type Node = VNode | string
 
-const inlineRe = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*|(?<![\w])_[^_\s][^_]*_(?![\w]))|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g
+const inlineRe = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*|(?<![\w])_[^_\s][^_]*_(?![\w]))|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))|(\[\[([^\]|]+)(?:\|[^\]]+)?\]\])/g
 
 export function inline(text: string): Node[] {
   const out: Node[] = []
@@ -18,6 +18,7 @@ export function inline(text: string): Node[] {
     else if (m[2]) out.push(h('b', inline(t.slice(2, -2))))
     else if (m[3]) out.push(h('i', inline(t.slice(1, -1))))
     else if (m[4]) out.push(h('a', { href: m[5], target: '_blank', rel: 'noopener noreferrer' }, inline(t.slice(1, t.indexOf(']')))))
+    else if (m[6]) out.push(h('a', { href: '#', class: 'wikilink', 'data-wiki': m[7].trim() }, m[7].trim())) // [[Title]] (Obsidian): the Files page opens it
     last = m.index! + t.length
   }
   if (last < text.length) out.push(text.slice(last))

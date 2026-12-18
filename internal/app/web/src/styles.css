@@ -119,6 +119,8 @@ main.files { display: grid; grid-template-columns: 220px 1fr; gap: 1rem; }
 .flist { display: flex; flex-direction: column; gap: .2rem; }
 .flist a { color: #9aa3b5; text-decoration: none; padding: .4rem .7rem; border-radius: 6px; }
 .flist a.on { background: #232a3b; color: #fff; }
+.flist a.sub { padding-left: 1.5rem; font-size: .9em; }
+.md a.wikilink { color: var(--blue); }
 pre.raw { white-space: pre-wrap; font: 12px/1.5 ui-monospace, monospace; max-height: 75vh; overflow: auto; }
 .settings dl { display: grid; grid-template-columns: 10rem 1fr; gap: .3rem 1rem; }
 .settings dt { color: var(--dim); }

@@ -84,6 +84,15 @@ func viewable(repo string) []struct{ Key, Name string } {
 		{"direction", "DIRECTION.md"}, {"hints", "HINTS.md"}, {"tools", "TOOLS.md"}, {"checks", "CHECKS.md"}, {"refs", "REFERENCES.md"}, {"tickets", "TICKETS.md"}, {"log", "openloop.log"}}
 }
 
+// viewableWiki: the wiki articles, keyed "wiki:<name>"; names come from the server's own directory listing.
+func viewableWiki(repo string) []struct{ Key, Name string } {
+	var out []struct{ Key, Name string }
+	for _, n := range wikiArticles(repo) {
+		out = append(out, struct{ Key, Name string }{"wiki:" + n, "wiki/" + n + ".md"})
+	}
+	return out
+}
+
 func lineClass(l string) string {
 	switch {
 	case strings.Contains(l, "] green:"), strings.Contains(l, "] tdd: red on old source as required"): // the gate passing quotes cargo's "failed"

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, test } from 'vitest'
 import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { markdown } from './markdown'
@@ -32,4 +32,12 @@ describe('lineClass', () => {
     expect(lineClass('[t] WARN model')).toBe('y')
     expect(lineClass('[t] increment: 1.2')).toBe('b')
   })
+})
+
+test('[[wiki links]] render as links the Files page follows', async () => {
+  const { inline } = await import('./markdown')
+  const n = inline('see [[Tape loader|the loader]] now') as any[]
+  const a = n.find((x) => typeof x !== 'string')
+  expect(a.props['data-wiki']).toBe('Tape loader')
+  expect(a.props.class).toBe('wikilink')
 })

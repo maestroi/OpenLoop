@@ -172,7 +172,7 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 		if !ok {
 			return
 		}
-		for _, f := range viewable(p.Repo) { // only the fixed allow-list; the client never picks a path
+		for _, f := range append(viewable(p.Repo), viewableWiki(p.Repo)...) { // only the fixed allow-list and the wiki's own listing; the client never picks a path
 			if f.Key == r.PathValue("key") {
 				path := p.Repo + "/" + f.Name
 				if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
@@ -184,6 +184,11 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			}
 		}
 		http.NotFound(w, r)
+	})
+	mux.HandleFunc("GET /api/projects/{name}/wiki", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := proj(w, r); ok {
+			writeJSON(w, append([]string{}, wikiArticles(p.Repo)...))
+		}
 	})
 	mux.HandleFunc("GET /api/projects/{name}/stats", func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := proj(w, r); ok {
