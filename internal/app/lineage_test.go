@@ -8,7 +8,7 @@ import (
 )
 
 func TestLineage(t *testing.T) {
-	for line, want := range map[string]string{"2.12c-iii-d x": "2.12", "4.1-i x": "4.1", "12. fix": "12", "re-verify: 2.12a": ""} {
+	for line, want := range map[string]string{"2.12c-iii-d x": "2.12", "4.1-i x": "4.1", "12. fix": "12", "re-verify: 2.12a": "", "M3a-2c-r2d z80doc freeze": "M3a", "M10 [ux] Release play": "M10", "fix: M3": ""} {
 		if got := lineageRoot(line); got != want {
 			t.Errorf("lineageRoot(%q) = %q, want %q", line, got, want)
 		}

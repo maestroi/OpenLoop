@@ -20,7 +20,10 @@ import (
 // attempts on one root the loop escalates: first a long rethink by the investigator, then it parks the lineage.
 const stallEvery = 12
 
-var rootRe = regexp.MustCompile(`^\d+(?:\.\d+)?`)
+// a milestone id's root is its number and first letter: M3a-2c-r2d belongs to M3a. Plans moved from 2.12-style ids to
+// milestone ids, and the stall detector never fired again: qwen8080 spent 7+ attempts over a night on M3a-2c's freeze
+// with no rethink and no consultant (2026-12-18).
+var rootRe = regexp.MustCompile(`^(?:\d+(?:\.\d+)?|M\d+[a-z]?)`)
 
 func lineageRoot(line string) string { return rootRe.FindString(line) }
 
@@ -128,7 +131,7 @@ const verdictKnown = "VERDICT: fix known"
 
 // diagnosePrompt is shared by the local rethink and the consultant: diagnose, do not plan, do not fix.
 func diagnosePrompt(repo, root, who, out string) string {
-	return fmt.Sprintf("You are the %[5]s for %[1]s. Lineage %[2]s (every PLAN.md increment whose id starts with %[2]s) has taken %[3]d+ attempts without being closed by a small local model. Read GOAL.md, ACCEPTANCE.md, ARCHITECTURE.md and DIRECTION.md (if present), the lineage's items in PLAN.md and PLAN-archive.md (grep, they are long), what NOTES.md and NOTES-archive.md say about it (grep) and HINTS.md. Then find the actual problem: run the failing check once, read the code involved, compare against the reference (`%[4]s firstdiff OURS REFERENCE` prints the first differing line), add debug prints or scratch tests as needed. Keep tool output small (grep, tail -40). Do NOT fix it and do not plan: every file change you make is reverted; only your diagnosis is kept. Never read or print files outside this repository, and never print keys, tokens or environment values. %[6]s with: (1) the root cause with file:line; (2) the exact edit as a before/after snippet or a diff of at most 40 lines; (3) the command that verifies it and its expected output; (4) dead ends to avoid. End with one line `%[7]s` if you are confident of the edit, otherwise `VERDICT: unknown` followed by the single best next experiment and what each outcome would mean.", repo, root, stallEvery, selfExe(), who, out, verdictKnown)
+	return fmt.Sprintf("You are the %[5]s for %[1]s. Lineage %[2]s (every PLAN.md increment whose id starts with %[2]s) has taken %[3]d+ attempts without being closed by a small local model. Read GOAL.md, ACCEPTANCE.md, ARCHITECTURE.md and DIRECTION.md (if present), the lineage's items in PLAN.md and PLAN-archive.md (grep, they are long), what NOTES.md and NOTES-archive.md say about it (grep) and HINTS.md. Then find the actual problem: run the failing check once, read the code involved, compare against the reference (`%[4]s firstdiff OURS REFERENCE` prints the first differing line), add debug prints or scratch tests as needed. Step back from the latest handoff's theory: list every theory NOTES and HINTS have recorded for this lineage and test which one the evidence actually supports before adding a new one. Search the web (websearch/webfetch) for how the target really behaves here: its documentation, its disassembly or source, test-suite notes, other emulators' notes on the same test or quirk (read them for facts, never copy their code). Keep tool output small (grep, tail -40). Do NOT fix it and do not plan: every file change you make is reverted; only your diagnosis is kept. Never read or print files outside this repository, and never print keys, tokens or environment values. %[6]s with: (1) the root cause with file:line; (2) the exact edit as a before/after snippet or a diff of at most 40 lines; (3) the command that verifies it and its expected output; (4) dead ends to avoid. End with one line `%[7]s` if you are confident of the edit, otherwise `VERDICT: unknown` followed by the single best next experiment and what each outcome would mean.", repo, root, stallEvery, selfExe(), who, out, verdictKnown)
 }
 
 const rethinkRounds = 3 // investigation sessions per rethink; each continues from what the last wrote into HINTS.md
