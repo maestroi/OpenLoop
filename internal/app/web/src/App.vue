@@ -13,6 +13,7 @@ const links = [
   ['overview','Overview','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],
   ['proof','Proof','M12 2l8 3v6q0 7-8 11-8-4-8-11V5z M8 11l3 3 5-5'],
   ['plan','Plan','M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1'],
+  ['wiki','Wiki','M4 4h6q2 0 2 2v14q0-2-2-2H4z M20 4h-6q-2 0-2 2v14q0-2 2-2h6z'],
   ['logs','Logs','M3 5l7 7-7 7M12 19h9'],
   ['files','Files','M3 5h7l2 3h9v12H3z'],
   ['settings','Settings','M4 7h4m4 0h8M4 17h8m4 0h4M8 5h4v4H8zM12 15h4v4h-4z'],

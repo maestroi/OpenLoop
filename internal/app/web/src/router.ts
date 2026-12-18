@@ -20,6 +20,7 @@ export const router = createRouter({
     { path: '/p/:name/operator/legacy', component: () => import('./pages/LegacyOperator.vue') },
     { path: '/p/:name/operator', component: () => import('./pages/Operator.vue') },
     { path: '/p/:name/files', component: () => import('./pages/Files.vue') },
+    { path: '/p/:name/wiki', component: () => import('./pages/Files.vue') }, // the same viewer, wiki articles only
     { path: '/p/:name/settings', component: () => import('./pages/Settings.vue') },
     { path: '/:rest(.*)*', component: NotFound },
   ],

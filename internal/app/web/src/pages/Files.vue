@@ -7,10 +7,12 @@ import Markdown from '../components/Markdown.vue'
 
 // the server's allow-list (serve.go viewable); the client never names a path
 const FILES: [string, string][] = [['goal', 'GOAL.md'], ['accept', 'ACCEPTANCE.md'], ['arch', 'ARCHITECTURE.md'], ['plan', 'PLAN.md'], ['plan-archive', 'PLAN-archive.md'], ['notes', 'NOTES.md'], ['lessons', 'LESSONS.md'],
-  ['direction', 'DIRECTION.md'], ['hints', 'HINTS.md'], ['tools', 'TOOLS.md'], ['checks', 'CHECKS.md'], ['refs', 'REFERENCES.md'], ['tickets', 'TICKETS.md'], ['wiki:INDEX', 'Wiki'], ['log', 'openloop.log']]
+  ['direction', 'DIRECTION.md'], ['hints', 'HINTS.md'], ['tools', 'TOOLS.md'], ['checks', 'CHECKS.md'], ['refs', 'REFERENCES.md'], ['tickets', 'TICKETS.md'], ['log', 'openloop.log']]
 const route = useRoute()
 const name = computed(() => String(route.params.name))
-const key = ref('plan')
+// /wiki shows the project wiki (its own tab: verified knowledge about the target), /files the loop's files
+const wikiPage = route.path.endsWith('/wiki')
+const key = ref(wikiPage ? 'wiki:INDEX' : 'plan')
 const text = ref('')
 const error = ref('')
 const raw = ref(false)
@@ -19,6 +21,9 @@ const isMD = computed(() => key.value !== 'log')
 const articles = ref<string[]>([])
 const inWiki = computed(() => key.value.startsWith('wiki:'))
 watch(inWiki, async (w) => { if (w) articles.value = await getJSON<string[]>(projectPath(name.value, '/wiki')).catch(() => []) }, { immediate: true })
+const nav = computed<[string, string][]>(() => wikiPage
+  ? [['wiki:INDEX', 'Index'], ...articles.value.filter((a) => a !== 'INDEX').map((a): [string, string] => ['wiki:' + a, a])]
+  : FILES)
 const follow = (e: MouseEvent) => {
   const a = (e.target as HTMLElement).closest('a.wikilink') as HTMLElement | null
   if (a) { e.preventDefault(); key.value = 'wiki:' + a.dataset.wiki }
@@ -26,7 +31,7 @@ const follow = (e: MouseEvent) => {
 
 watch(key, async (k) => {
   error.value = ''
-  try { text.value = await getText(projectPath(name.value, `/files/${encodeURIComponent(k)}`)) } catch { text.value = ''; error.value = k.startsWith('wiki:') ? 'no such wiki article yet' : 'not present in this project' }
+  try { text.value = await getText(projectPath(name.value, `/files/${encodeURIComponent(k)}`)) } catch { text.value = ''; error.value = k.startsWith('wiki:') ? (k === 'wiki:INDEX' ? 'no wiki yet: sessions start it as they learn how the target works' : 'no such wiki article yet') : 'not present in this project' }
 }, { immediate: true })
 
 const download = () => {
@@ -40,7 +45,7 @@ const download = () => {
 
 <template>
   <main class="files">
-    <nav class="flist"><template v-for="[k, n] in FILES" :key="k"><a href="#" :class="{ on: k === key || (k === 'wiki:INDEX' && inWiki) }" @click.prevent="key = k">{{ n }}</a><template v-if="k === 'wiki:INDEX' && inWiki"><a v-for="a in articles.filter((x) => x !== 'INDEX')" :key="a" href="#" class="sub" :class="{ on: key === 'wiki:' + a }" @click.prevent="key = 'wiki:' + a">{{ a }}</a></template></template></nav>
+    <nav class="flist"><a v-for="[k, n] in nav" :key="k" href="#" :class="{ on: k === key }" @click.prevent="key = k">{{ n }}</a></nav>
     <section class="card" @click="follow">
       <div class="toolbar"><button class="btn" @click="copyText(text)">copy</button><button class="btn" @click="download">download</button><label v-if="isMD" class="dim"><input type="checkbox" v-model="raw" /> raw</label></div>
       <p v-if="error" class="dim">{{ error }}</p>
