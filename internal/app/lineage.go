@@ -161,7 +161,7 @@ const verdictKnown = "VERDICT: fix known"
 
 // diagnosePrompt is shared by the local rethink and the consultant: diagnose, do not plan, do not fix.
 func diagnosePrompt(repo, root, who, out string) string {
-	return fmt.Sprintf("You are the %[5]s for %[1]s. Lineage %[2]s (every PLAN.md increment whose id starts with %[2]s) has taken %[3]d+ attempts without being closed by a small local model. Read GOAL.md, ACCEPTANCE.md, ARCHITECTURE.md and DIRECTION.md (if present), the lineage's items in PLAN.md and PLAN-archive.md (grep, they are long), what NOTES.md and NOTES-archive.md say about it (grep) and HINTS.md. Then find the actual problem: run the failing check once, read the code involved, compare against the reference (`%[4]s firstdiff OURS REFERENCE` prints the first differing line), add debug prints or scratch tests as needed. Step back from the latest handoff's theory: list every theory NOTES and HINTS have recorded for this lineage and test which one the evidence actually supports before adding a new one. Keep tool output small (grep, tail -40). Do NOT fix it and do not plan: every file change you make is reverted; only your diagnosis is kept. Never read or print files outside this repository, and never print keys, tokens or environment values. %[6]s with: (1) the root cause with file:line; (2) the exact edit as a before/after snippet or a diff of at most 40 lines; (3) the command that verifies it and its expected output; (4) dead ends to avoid. End with one line `%[7]s` if you are confident of the edit, otherwise `VERDICT: unknown` followed by the single best next experiment and what each outcome would mean.", repo, root, stallEvery, selfExe(), who, out, verdictKnown)
+	return fmt.Sprintf("You are the %[5]s for %[1]s. Lineage %[2]s (every PLAN.md increment whose id starts with %[2]s) has taken %[3]d+ attempts without being closed by a small local model. Read GOAL.md, ACCEPTANCE.md, ARCHITECTURE.md and DIRECTION.md (if present), wiki/INDEX.md and the wiki articles on this area (if present), the lineage's items in PLAN.md (grep), the last 40 lines of NOTES.md and HINTS.md's section for it. The archives (PLAN-archive.md, NOTES-archive.md) can be a megabyte: never read them, and grep them only with a count or `| tail -20` for one exact term. Your context is small: within your first ten tool calls write a first version of your findings, then refine it. Then find the actual problem: run the failing check once, read the code involved, compare against the reference (`%[4]s firstdiff OURS REFERENCE` prints the first differing line), add debug prints or scratch tests as needed. Step back from the latest handoff's theory: list every theory NOTES and HINTS have recorded for this lineage and test which one the evidence actually supports before adding a new one. Keep tool output small (grep, tail -40). Do NOT fix it and do not plan: every file change you make is reverted; only your diagnosis is kept. Never read or print files outside this repository, and never print keys, tokens or environment values. %[6]s with: (1) the root cause with file:line; (2) the exact edit as a before/after snippet or a diff of at most 40 lines; (3) the command that verifies it and its expected output; (4) dead ends to avoid. End with one line `%[7]s` if you are confident of the edit, otherwise `VERDICT: unknown` followed by the single best next experiment and what each outcome would mean.", repo, root, stallEvery, selfExe(), who, out, verdictKnown)
 }
 
 // webResearch goes to the local investigator only, like the increment sessions' web rule: the consultant runs an outside
@@ -176,6 +176,7 @@ const rethinkRounds = 3 // investigation sessions per rethink; each continues fr
 func rethink(repo, root string, log *logx.Logger) bool {
 	defer func(prev string) { curIncrement = prev }(curIncrement)
 	curIncrement = "rethink " + root
+	emptyNote := ""
 	for round := 1; round <= rethinkRounds; round++ {
 		h := gitHead(repo)
 		hintsBefore := gitOut(repo, "show", h+":HINTS.md")
@@ -183,7 +184,7 @@ func rethink(repo, root string, log *logx.Logger) bool {
 		if round > 1 {
 			cont = fmt.Sprintf(" This is round %d of %d: the previous round's findings are in your `%s` section of HINTS.md; start from them, do not redo what they record.", round, rethinkRounds, root)
 		}
-		prompt := diagnosePrompt(repo, root, "senior investigator", "Write your findings into HINTS.md as soon as you have them, as a section headed `"+root+"`, and update it as you go (your session may be stopped at any time; only what is in HINTS.md survives),") + cont + webResearch + wikiRule + " Then stop."
+		prompt := diagnosePrompt(repo, root, "senior investigator", "Write your findings into HINTS.md as soon as you have them, as a section headed `"+root+"`, and update it as you go (your session may be stopped at any time; only what is in HINTS.md survives),") + cont + emptyNote + webResearch + wikiRule + " Then stop."
 		ok := runSession(repo, "analyze", modelFor("analyze", 0), prompt, log)
 		saved := map[string][]byte{}
 		for _, f := range []string{"HINTS.md", "NOTES.md"} {
@@ -204,8 +205,11 @@ func rethink(repo, root string, log *logx.Logger) bool {
 			log.Log("rethink %s round %d: fix known (HINTS.md); the lead re-plans the lineage", root, round)
 			return true
 		case strings.TrimSpace(added) == "" && !ok:
+			// qwen8080's first rethink filled its context with archive greps in 3.5 minutes and wrote nothing (2026-12-18):
+			// the next round is told so instead of giving up on the whole rethink
 			log.Log("rethink %s round %d: session failed and wrote nothing", root, round)
-			return false // nothing to continue from
+			emptyNote = " The previous round ran out of context before it wrote anything: write your first findings to HINTS.md (and the wiki) early, and keep every tool output under 40 lines."
+			continue
 		}
 		log.Log("rethink %s round %d: no confident fix yet", root, round)
 	}
@@ -303,12 +307,15 @@ func consult(repo, root string, log *logx.Logger) bool {
 		return false
 	}
 	start := time.Now()
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	gitReset(repo, h) // read-only by contract; enforced here
 	answer := strings.TrimSpace(redact.Redact(strings.ReplaceAll(tail(string(out), 12000), key, "[redacted]")))
 	log.Log("consult [%s] %s | lineage %s", model, dur.Format(time.Since(start)), root)
 	if err != nil || answer == "" {
-		log.Log("consult %s: no answer (%v)", root, err)
+		// the reason is in stderr: Cursor's "usage limit for Opus" showed only as exit status 1 (2026-12-18)
+		log.Log("consult %s: no answer (%v): %s", root, err, firstLines(strings.ReplaceAll(redact.Redact(stderr.String()), key, "[redacted]"), 3))
 		return false
 	}
 	day := time.Now().Format("2006-01-02")
