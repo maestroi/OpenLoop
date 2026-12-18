@@ -6,12 +6,15 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	_ "image/gif"
+	"image/gif"
 	"image/png"
 	"openloop/internal/ppm"
 	"os"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // `openloop look FRAME [--before PREV] [--ref REFERENCE] -o OUT.png` makes what a vision model reads well and prints what
@@ -39,6 +42,11 @@ func loadFrame(path string) (*image.RGBA, error) {
 	}
 	img, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
+		if bytes.Contains(b, []byte("\x1b[")) {
+			if t := ansiFrame(b); t != nil {
+				return t, nil
+			}
+		}
 		if t := ttyFrame(b); t != nil {
 			return t, nil
 		}
@@ -244,9 +252,21 @@ func look(frame, before, ref, out string) (string, error) {
 			return "", fmt.Errorf("--before is %dx%d, the frame %dx%d", prev.Bounds().Dx(), prev.Bounds().Dy(), img.Bounds().Dx(), img.Bounds().Dy())
 		}
 	}
+	refNote := ""
 	if ref != "" {
 		if refImg, err = loadFrame(ref); err != nil {
 			return "", err
+		}
+		// an animated reference: compare with the frame that agrees most with ours
+		if frames := gifFrames(ref); frames != nil {
+			best, bestA := 0, -1
+			for i, fr := range frames {
+				if a, _ := refMatch(img, fr); a > bestA {
+					best, bestA = i, a
+				}
+			}
+			refImg = frames[best]
+			refNote = fmt.Sprintf(" (an animation: frame %d of %d, the one closest to ours; run look on other frames' moments to compare them too)", best+1, len(frames))
 		}
 	}
 	b := img.Bounds()
@@ -291,7 +311,7 @@ func look(frame, before, ref, out string) (string, error) {
 	fmt.Fprintf(&t, "look: %s, panels left to right: %s; grid line every 8 frame pixels, brighter every 32\n", out, strings.Join(names, ", "))
 	bg := background(img)
 	sh := shapesOf(img, bg)
-	fmt.Fprintf(&t, "frame %dx%d, background %s, %d shapes\n", b.Dx(), b.Dy(), hexOf(bg), len(sh))
+	fmt.Fprintf(&t, "frame %dx%d, background %s, %d shapes; colours: %s\n", b.Dx(), b.Dy(), hexOf(bg), len(sh), colours(img))
 	for i, s := range sh {
 		if i == 15 {
 			fmt.Fprintf(&t, "  ... %d smaller shapes\n", len(sh)-15)
@@ -325,8 +345,9 @@ func look(frame, before, ref, out string) (string, error) {
 		}
 	}
 	if refImg != nil {
+		fmt.Fprintf(&t, "reference colours: %s\n", colours(refImg))
 		a, n := refMatch(img, refImg)
-		fmt.Fprintf(&t, "reference %dx%d: %d of %d frame pixels agree lit/unlit (%.1f%%)\n", refImg.Bounds().Dx(), refImg.Bounds().Dy(), a, n, 100*float64(a)/float64(n))
+		fmt.Fprintf(&t, "reference %dx%d%s: %d of %d frame pixels agree lit/unlit (%.1f%%)\n", refImg.Bounds().Dx(), refImg.Bounds().Dy(), refNote, a, n, 100*float64(a)/float64(n))
 	}
 	return t.String(), nil
 }
@@ -358,4 +379,187 @@ func ttyFrame(b []byte) *image.RGBA {
 		}
 	}
 	return img
+}
+
+var sgrRe = regexp.MustCompile(`^\x1b\[([0-9;]*)m`)
+
+// ansiFrame is ttyFrame for a colour capture (tmux capture-pane -e -p) in the terminal's real colours: ▀ is the
+// foreground on top and the background below, ▄ the reverse, █ both foreground, a space both background, any other
+// character the foreground. Default colours as ttyFrame: black background, white foreground. A plain capture lost the
+// shades: qwengb's Libbet drew only black and white and every play test passed it (2026-12-18).
+// Returns nil when the text has no block characters.
+func ansiFrame(b []byte) *image.RGBA {
+	type cell struct{ top, bot color.RGBA }
+	black, white := color.RGBA{0, 0, 0, 255}, color.RGBA{255, 255, 255, 255}
+	fg, bg, rev := white, black, false
+	var rows [][]cell
+	blocks, w := false, 0
+	for _, l := range strings.Split(strings.TrimRight(strings.ReplaceAll(string(b), "\r", ""), "\n"), "\n") {
+		var row []cell
+		for i := 0; i < len(l); {
+			if m := sgrRe.FindStringSubmatch(l[i:]); m != nil {
+				fg, bg, rev = sgr(m[1], fg, bg, rev, black, white)
+				i += len(m[0])
+				continue
+			}
+			if loc := termCodeRe.FindStringIndex(l[i:]); loc != nil && loc[0] == 0 {
+				i += loc[1]
+				continue
+			}
+			r, n := utf8.DecodeRuneInString(l[i:])
+			i += n
+			f, k := fg, bg
+			if rev {
+				f, k = bg, fg
+			}
+			switch r {
+			case '▀':
+				row, blocks = append(row, cell{f, k}), true
+			case '▄':
+				row, blocks = append(row, cell{k, f}), true
+			case '█':
+				row, blocks = append(row, cell{f, f}), true
+			case ' ':
+				row = append(row, cell{k, k})
+			default:
+				row = append(row, cell{f, f})
+			}
+		}
+		rows, w = append(rows, row), max(w, len(row))
+	}
+	if !blocks {
+		return nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, w, 2*len(rows)))
+	draw.Draw(img, img.Bounds(), image.NewUniform(black), image.Point{}, draw.Src)
+	for y, row := range rows {
+		for x, c := range row {
+			img.SetRGBA(x, 2*y, c.top)
+			img.SetRGBA(x, 2*y+1, c.bot)
+		}
+	}
+	return img
+}
+
+// sgr applies one Select Graphic Rendition sequence's parameters: resets, reverse video, the 16 basic colours, 256
+// colours (38;5;n) and true colour (38;2;r;g;b), foreground and background.
+func sgr(params string, fg, bg color.RGBA, rev bool, dbg, dfg color.RGBA) (color.RGBA, color.RGBA, bool) {
+	p := strings.Split(params, ";")
+	num := func(i int) int { n, _ := strconv.Atoi(p[i]); return n }
+	for i := 0; i < len(p); i++ {
+		switch n := num(i); {
+		case n == 0:
+			fg, bg, rev = dfg, dbg, false
+		case n == 7:
+			rev = true
+		case n == 27:
+			rev = false
+		case n == 39:
+			fg = dfg
+		case n == 49:
+			bg = dbg
+		case n >= 30 && n <= 37, n >= 90 && n <= 97:
+			fg = xterm256(n%10 + 8*boolInt(n >= 90))
+		case n >= 40 && n <= 47, n >= 100 && n <= 107:
+			bg = xterm256(n%10 + 8*boolInt(n >= 100))
+		case (n == 38 || n == 48) && i+2 < len(p) && p[i+1] == "5":
+			c := xterm256(num(i + 2))
+			if n == 38 {
+				fg = c
+			} else {
+				bg = c
+			}
+			i += 2
+		case (n == 38 || n == 48) && i+4 < len(p) && p[i+1] == "2":
+			c := color.RGBA{uint8(num(i + 2)), uint8(num(i + 3)), uint8(num(i + 4)), 255}
+			if n == 38 {
+				fg = c
+			} else {
+				bg = c
+			}
+			i += 4
+		}
+	}
+	return fg, bg, rev
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// xterm256 is the standard xterm palette: 16 basic colours, a 6x6x6 cube, then 24 greys.
+func xterm256(n int) color.RGBA {
+	basic := [16][3]uint8{{0, 0, 0}, {205, 0, 0}, {0, 205, 0}, {205, 205, 0}, {0, 0, 238}, {205, 0, 205}, {0, 205, 205}, {229, 229, 229},
+		{127, 127, 127}, {255, 0, 0}, {0, 255, 0}, {255, 255, 0}, {92, 92, 255}, {255, 0, 255}, {0, 255, 255}, {255, 255, 255}}
+	switch {
+	case n < 16 && n >= 0:
+		return color.RGBA{basic[n][0], basic[n][1], basic[n][2], 255}
+	case n < 232 && n >= 16:
+		lv := func(v int) uint8 {
+			if v == 0 {
+				return 0
+			}
+			return uint8(55 + 40*v)
+		}
+		n -= 16
+		return color.RGBA{lv(n / 36), lv(n / 6 % 6), lv(n % 6), 255}
+	case n < 256 && n >= 232:
+		g := uint8(8 + 10*(n-232))
+		return color.RGBA{g, g, g, 255}
+	}
+	return color.RGBA{0, 0, 0, 255}
+}
+
+// gifFrames decodes every frame of an animated GIF as the viewer sees it (each frame drawn over the ones before);
+// nil for anything else. image.Decode gives only the first frame: Libbet's reference is an animation whose first frame
+// is the story text, so the play floor it shows later was never compared (qwengb 2026-12-18).
+func gifFrames(path string) []*image.RGBA {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	g, err := gif.DecodeAll(f)
+	if err != nil || len(g.Image) < 2 {
+		return nil
+	}
+	r := image.Rect(0, 0, g.Config.Width, g.Config.Height)
+	canvas := image.NewRGBA(r)
+	var out []*image.RGBA
+	for _, fr := range g.Image {
+		draw.Draw(canvas, fr.Bounds(), fr, fr.Bounds().Min, draw.Over)
+		c := image.NewRGBA(r)
+		copy(c.Pix, canvas.Pix)
+		out = append(out, c)
+	}
+	return out
+}
+
+// colours lists a frame's colours, most used first (at most 6), so a frame drawn in fewer shades than its reference
+// shows in the numbers, not only in the picture.
+func colours(img *image.RGBA) string {
+	n := map[color.RGBA]int{}
+	b := img.Bounds()
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			n[rgba(img, x, y)]++
+		}
+	}
+	cs := make([]color.RGBA, 0, len(n))
+	for c := range n {
+		cs = append(cs, c)
+	}
+	sort.Slice(cs, func(i, j int) bool { return n[cs[i]] > n[cs[j]] || n[cs[i]] == n[cs[j]] && hexOf(cs[i]) < hexOf(cs[j]) })
+	var parts []string
+	for i, c := range cs {
+		if i == 6 {
+			parts = append(parts, fmt.Sprintf("+%d more", len(cs)-6))
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%s %d px", hexOf(c), n[c]))
+	}
+	return fmt.Sprintf("%d (%s)", len(cs), strings.Join(parts, ", "))
 }

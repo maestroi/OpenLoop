@@ -62,3 +62,19 @@ func TestMetricCommandCountsPlayAndTmux(t *testing.T) {
 		t.Error("only shell calls are split")
 	}
 }
+
+// `screen FILE` of a half-block picture also saves FILE.png in its real colours.
+func TestPlayScreenSavesColourPNG(t *testing.T) {
+	d := t.TempDir()
+	prog := `printf '\033[38;2;170;170;170m\033[48;2;85;85;85m▀▀▀▀\033[0m\n'; echo ready; sleep 5`
+	if code, out := playRun(t, "wait ready\nscreen "+d+"/s.txt\n", "sh", "-c", prog); code != 0 {
+		t.Fatalf("got %d:\n%s", code, out)
+	}
+	img, err := loadFrame(d + "/s.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(colours(img), "#aaaaaa") || !strings.Contains(colours(img), "#555555") {
+		t.Fatalf("colours lost: %s", colours(img))
+	}
+}

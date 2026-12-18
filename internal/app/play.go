@@ -3,6 +3,7 @@ package app
 import (
 	"bufio"
 	"fmt"
+	"image/png"
 	"io"
 	"os"
 	"os/exec"
@@ -28,7 +29,8 @@ a login, then runs the script from stdin, one step per line (# comments and blan
   type TEXT          type one key at a time, --pace apart, like a person; \n in a quoted TEXT is Enter
   key NAME...        press keys by tmux name: Enter Escape Space BSpace Tab Up Down Left Right C-c C-z F1 ...
   sleep 0.5          pause (prefer wait: a fixed pause is slow or flaky)
-  screen [FILE]      print the screen, or save it to FILE
+  screen [FILE]      print the screen, or save it to FILE (text); a screen drawn with ▀ ▄ █ also gets FILE's name
+                     with .png in its real colours: judge shades and pictures from that, not from the text
   ended [30s] [CODE] wait until COMMAND exits with CODE (default 0); then the shell must still answer (echo works)
 TEXT is the rest of the line, or a Go-quoted string ("A>\n", "\x1b").
 Exit 0 when every step passes; 1 at the first failing step, printing the step and the screen; 2 on bad usage.`
@@ -196,7 +198,19 @@ func (s playSession) do(st playStep, out io.Writer) error {
 			return nil
 		}
 		os.MkdirAll(filepath.Dir(st.text), 0755)
-		return os.WriteFile(st.text, []byte(s.screen()+"\n"), 0644)
+		if err := os.WriteFile(st.text, []byte(s.screen()+"\n"), 0644); err != nil {
+			return err
+		}
+		// the text keeps the characters only; a screen drawn with half blocks also gets a PNG in its real colours
+		col, _ := exec.Command("tmux", "-L", s.sock, "capture-pane", "-e", "-p", "-t", "play").Output()
+		if img := ansiFrame(col); img != nil {
+			f, err := os.Create(strings.TrimSuffix(st.text, filepath.Ext(st.text)) + ".png")
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			return png.Encode(f, img)
+		}
 	case "ended":
 		want := "0"
 		if st.text != "" {

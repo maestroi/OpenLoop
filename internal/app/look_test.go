@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -98,5 +99,54 @@ func TestLookTTY(t *testing.T) {
 	os.WriteFile(d+"/plain.txt", []byte("A>dir\n"), 0644)
 	if _, err := look(d+"/plain.txt", "", "", d+"/p.png"); err == nil {
 		t.Error("text without blocks is not a frame")
+	}
+}
+
+// A colour capture keeps its shades: ▀ is foreground over background, true colour and 256-colour greys both decode,
+// and look lists the colours (qwengb's Libbet drew two shades where the game has four; the plain capture hid it).
+func TestLookColourCapture(t *testing.T) {
+	d := t.TempDir()
+	cap := "\x1b[38;2;170;170;170m\x1b[48;2;85;85;85m▀▄\x1b[0m \x1b[38;5;232m█\n"
+	os.WriteFile(d+"/c.txt", []byte(cap), 0644)
+	img, err := loadFrame(d + "/c.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[[2]int]string{{0, 0}: "#aaaaaa", {0, 1}: "#555555", {1, 0}: "#555555", {1, 1}: "#aaaaaa", {2, 0}: "#000000", {3, 1}: "#080808"}
+	for p, c := range want {
+		if got := hexOf(rgba(img, p[0], p[1])); got != c {
+			t.Errorf("pixel %v = %s, want %s", p, got, c)
+		}
+	}
+	text, err := look(d+"/c.txt", "", "", d+"/o.png")
+	if err != nil || !strings.Contains(text, "colours: 4 (") {
+		t.Fatalf("want 4 colours listed, got %v:\n%s", err, text)
+	}
+}
+
+// An animated reference is compared with its frame closest to ours, not its first frame (Libbet's first frame is text).
+func TestLookAnimatedReference(t *testing.T) {
+	d := t.TempDir()
+	pal := color.Palette{color.Black, color.White}
+	frame := func(lit func(x, y int) bool) *image.Paletted {
+		p := image.NewPaletted(image.Rect(0, 0, 16, 16), pal)
+		for y := 0; y < 16; y++ {
+			for x := 0; x < 16; x++ {
+				if lit(x, y) {
+					p.SetColorIndex(x, y, 1)
+				}
+			}
+		}
+		return p
+	}
+	text := func(x, y int) bool { return y < 2 }
+	box := func(x, y int) bool { return x >= 4 && x < 12 && y >= 4 && y < 12 }
+	f, _ := os.Create(d + "/ref.gif")
+	gif.EncodeAll(f, &gif.GIF{Image: []*image.Paletted{frame(text), frame(box)}, Delay: []int{10, 10}, Disposal: []byte{gif.DisposalBackground, gif.DisposalBackground}})
+	f.Close()
+	writePPM(t, d+"/ours.ppm", 16, 16, box)
+	out, err := look(d+"/ours.ppm", "", d+"/ref.gif", d+"/o.png")
+	if err != nil || !strings.Contains(out, "frame 2 of 2") || !strings.Contains(out, "256 of 256") {
+		t.Fatalf("want frame 2 matched fully, got %v:\n%s", err, out)
 	}
 }
