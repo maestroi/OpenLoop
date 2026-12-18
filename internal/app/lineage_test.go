@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLineage(t *testing.T) {
@@ -103,5 +104,30 @@ func TestConsult(t *testing.T) {
 	}
 	if consult(repo, "2.12", log) {
 		t.Fatal("over the daily budget: must not run")
+	}
+}
+
+// A lineage failing for stallAfter escalates after stallMinFails failures, without waiting for stallEvery; a file
+// written before the timestamp existed (`root n lvl`) still reads.
+func TestLineageStallsByTime(t *testing.T) {
+	repo := t.TempDir()
+	os.Mkdir(repo+"/.git", 0755)
+	defer func(f func() time.Time) { lineageNow = f }(lineageNow)
+	now := time.Unix(1_000_000, 0)
+	lineageNow = func() time.Time { return now }
+	os.WriteFile(lineagePath(repo), []byte("M3a 2 0\n"), 0644)
+	if lvl := lineageTick(repo, "M3a-2c-r2e x"); lvl != 0 {
+		t.Fatalf("3 fails at once escalated: %d", lvl)
+	}
+	now = now.Add(stallAfter - time.Minute)
+	if lvl := lineageTick(repo, "M3a-2c-r3 x"); lvl != 0 {
+		t.Fatalf("4 fails within %v escalated: %d", stallAfter, lvl)
+	}
+	now = now.Add(2 * time.Minute)
+	if lvl := lineageTick(repo, "M3a-2c-r4 x"); lvl != 1 {
+		t.Fatalf("5 fails over %v: level %d, want 1", stallAfter, lvl)
+	}
+	if st := readLineage(repo)["M3a"]; st.n != 0 || st.lvl != 1 || st.since != 0 {
+		t.Fatalf("escalation must restart the count and clock: %+v", st)
 	}
 }

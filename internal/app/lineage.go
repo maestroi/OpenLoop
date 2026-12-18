@@ -29,29 +29,55 @@ func lineageRoot(line string) string { return rootRe.FindString(line) }
 
 func lineagePath(repo string) string { return filepath.Join(repo, ".git", "openloop-lineage") }
 
-// readLineage: root -> [attempts since the last escalation, escalations so far].
-func readLineage(repo string) map[string][2]int {
-	m := map[string][2]int{}
+// lineageState: failed attempts since the last escalation, escalations so far, and when the first of those attempts
+// failed (unix seconds; 0 = unknown, as in files written before it was recorded).
+type lineageState struct {
+	n, lvl int
+	since  int64
+}
+
+// stallAfter: a lineage that has failed for this long (and at least stallMinFails times) escalates without waiting for
+// stallEvery failures: qwen8080's z80doc freeze took 14 hours of timeouts, rejections and splits to reach 12 (2026-12-18).
+const (
+	stallAfter    = 6 * time.Hour
+	stallMinFails = 4
+)
+
+var lineageNow = time.Now
+
+// readLineage: root -> state, from lines `root n lvl [since]`.
+func readLineage(repo string) map[string]lineageState {
+	m := map[string]lineageState{}
 	data, _ := os.ReadFile(lineagePath(repo))
 	for _, l := range strings.Split(string(data), "\n") {
-		var r string
-		var n, lvl int
-		if c, _ := fmt.Sscanf(l, "%s %d %d", &r, &n, &lvl); c == 3 {
-			m[r] = [2]int{n, lvl}
+		f := strings.Fields(l)
+		if len(f) < 3 {
+			continue
 		}
+		n, e1 := strconv.Atoi(f[1])
+		lvl, e2 := strconv.Atoi(f[2])
+		if e1 != nil || e2 != nil {
+			continue
+		}
+		st := lineageState{n: n, lvl: lvl}
+		if len(f) > 3 {
+			st.since, _ = strconv.ParseInt(f[3], 10, 64)
+		}
+		m[f[0]] = st
 	}
 	return m
 }
 
-func writeLineage(repo string, m map[string][2]int) {
+func writeLineage(repo string, m map[string]lineageState) {
 	var b strings.Builder
 	for r, v := range m {
-		fmt.Fprintf(&b, "%s %d %d\n", r, v[0], v[1])
+		fmt.Fprintf(&b, "%s %d %d %d\n", r, v.n, v.lvl, v.since)
 	}
 	os.WriteFile(lineagePath(repo), []byte(b.String()), 0644)
 }
 
-// lineageTick counts one finished attempt (green or failed); it returns the new escalation level when one is due, else 0.
+// lineageTick counts one failed attempt; it returns the new escalation level when one is due (stallEvery failures, or
+// stallMinFails failures spread over stallAfter), else 0.
 func lineageTick(repo, line string) int {
 	r := lineageRoot(line)
 	if r == "" {
@@ -59,11 +85,15 @@ func lineageTick(repo, line string) int {
 	}
 	m := readLineage(repo)
 	v := m[r]
-	v[0]++
+	now := lineageNow().Unix()
+	v.n++
+	if v.since == 0 {
+		v.since = now
+	}
 	lvl := 0
-	if v[0] >= stallEvery {
-		v = [2]int{0, v[1] + 1}
-		lvl = v[1]
+	if v.n >= stallEvery || (v.n >= stallMinFails && now-v.since >= int64(stallAfter/time.Second)) {
+		v = lineageState{lvl: v.lvl + 1}
+		lvl = v.lvl
 	}
 	m[r] = v
 	writeLineage(repo, m)
@@ -74,7 +104,7 @@ func lineageTick(repo, line string) int {
 func parkedRoots(repo string) []string {
 	var p []string
 	for r, v := range readLineage(repo) {
-		if v[1] >= 2 {
+		if v.lvl >= 2 {
 			p = append(p, r)
 		}
 	}
