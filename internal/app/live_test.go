@@ -170,6 +170,21 @@ func TestInboxValidationAndApply(t *testing.T) {
 	if goalMet(repo, logx.NewLogger(filepath.Join(t.TempDir(), "l"))) {
 		t.Fatal("open tickets must block DONE")
 	}
+	// the reporter's note on a closed ticket reopens it (the fix did not work for them), clears DONE and asks for a re-plan
+	tk, _ = os.ReadFile(repo + "/TICKETS.md")
+	os.WriteFile(repo+"/TICKETS.md", []byte(strings.Replace(string(tk), "- [ ] T1 ", "- [x] T1 ", 1)), 0644)
+	gitCommit(repo, "close T1")
+	queueInbox(repo, inboxItem{"note", "T1", "still broken in kitty"})
+	if c, r := applyInbox(repo, logx.NewLogger(filepath.Join(t.TempDir(), "l"))); !c || !r {
+		t.Fatal("a note on a closed ticket must reopen it and re-plan")
+	}
+	tk, _ = os.ReadFile(repo + "/TICKETS.md")
+	if !strings.Contains(string(tk), "- [ ] T1 ") || !strings.Contains(string(tk), "reopened by the reporter: still broken in kitty") {
+		t.Fatalf("T1 not reopened:\n%s", tk)
+	}
+	if _, err := os.Stat(repo + "/DONE"); err == nil {
+		t.Fatal("a reopened ticket must clear DONE")
+	}
 	for _, bad := range []inboxItem{{"feature", "", ""}, {"bug", "asap", "x"}} {
 		if queueInbox(repo, bad) == nil {
 			t.Fatalf("%v must be rejected", bad)

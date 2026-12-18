@@ -135,7 +135,7 @@ func openTickets(repo string) int {
 }
 
 // editTicket applies a human follow-up on an existing TICKETS.md row (note / urgency / wontfix).
-// Missing or already-closed tickets are skipped (logged); open and planned tickets are updated in place.
+// Missing tickets are skipped (logged); a note reopens a closed ticket; urgency/wontfix on a closed one are skipped.
 func editTicket(repo, kind, id, text string, log *logx.Logger) bool {
 	path := repo + "/TICKETS.md"
 	b, err := os.ReadFile(path)
@@ -158,8 +158,15 @@ func editTicket(repo, kind, id, text string, log *logx.Logger) bool {
 	m := ticketRe.FindStringSubmatch(lines[head])
 	state := m[1]
 	if state == "x" || state == "X" {
-		log.Log("inbox: %s %s: already closed", kind, id)
-		return false
+		if kind != "note" {
+			log.Log("inbox: %s %s: already closed", kind, id)
+			return false
+		}
+		// a person's note on a closed ticket means the fix did not work for them: reopen it so the lead files it again.
+		// qwengb's T1/T2 notes ("still pretty bad in my terminal") were dropped as "already closed" (2026-12-18).
+		lines[head] = strings.Replace(lines[head], "- ["+state+"]", "- [ ]", 1)
+		text = "reopened by the reporter: " + text
+		log.Log("inbox: note %s reopens the closed ticket", id)
 	}
 	switch kind {
 	case "note":
@@ -264,8 +271,13 @@ func applyInbox(repo string, log *logx.Logger) (changed, replan bool) {
 			os.Remove(repo + "/DONE") // new work: the goal is not met any more
 			changed, replan = true, true
 		case "note", "urgency", "wontfix":
+			before := openTickets(repo)
 			if editTicket(repo, it.Kind, it.ID, it.Text, log) {
 				changed = true
+			}
+			if openTickets(repo) > before { // a note reopened a closed ticket: new work, as for a new ticket
+				os.Remove(repo + "/DONE")
+				replan = true
 			}
 		case "skip":
 			for i, l := range lines {
