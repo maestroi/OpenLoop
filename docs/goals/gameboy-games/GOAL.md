@@ -1,12 +1,12 @@
 # Goal
-`gb-cli`, the terminal Game Boy (DMG) emulator from the last goal, now runs more real games: the MBC3 and MBC5 cartridge types, battery saves that survive quitting, and the CPU, timer and DMA timing that games rely on, played in the terminal over SSH as before.
+OpenGB (command `opengb`, called `gb-cli` in the last goal), the terminal Game Boy (DMG) emulator, now runs more real games: the MBC3 and MBC5 cartridge types, battery saves that survive quitting, and the CPU, timer and DMA timing that games rely on, played in the terminal over SSH as before.
 
 ## How a person uses it
-- Everything from the last goal still works the same: `gb-cli ROM` plays it in the terminal (half-block characters, at least 160×73), arrows = Control Pad, `X` = A, `Z` = B, `Enter` = Start, `Backspace` = Select, `Esc` or `q` quits and leaves the terminal as it was; `--info`, `--headless --frames N --screenshot`, `--serial` and `--log` unchanged.
-- `gb-cli ~/roms/tobu.gb` on a cartridge with a battery (type names ending in `+BATTERY`): the game's saved data (high scores, unlocked levels) is written to `tobu.sav` next to the ROM when the person quits, and loaded from it the next time they start that ROM. A missing `.sav` file means a fresh cartridge; a `.sav` of the wrong size gives a one-line warning and a fresh cartridge, never a panic. In `--headless` mode the `.sav` is written when the run ends too, so a check can play, quit and restart.
+- The command is now `opengb` (binary, README, release asset and `--info`/error messages); `gb-cli` is not kept as a second name. Everything else from the last goal still works the same: `opengb ROM` plays it in the terminal (half-block characters, at least 160×73), arrows = Control Pad, `X` = A, `Z` = B, `Enter` = Start, `Backspace` = Select, `Esc` or `q` quits and leaves the terminal as it was; `--info`, `--headless --frames N --screenshot`, `--serial` and `--log` unchanged.
+- `opengb ~/roms/tobu.gb` on a cartridge with a battery (type names ending in `+BATTERY`): the game's saved data (high scores, unlocked levels) is written to `tobu.sav` next to the ROM when the person quits, and loaded from it the next time they start that ROM. A missing `.sav` file means a fresh cartridge; a `.sav` of the wrong size gives a one-line warning and a fresh cartridge, never a panic. In `--headless` mode the `.sav` is written when the run ends too, so a check can play, quit and restart.
 - `p` pauses and resumes the game; while paused the status line says `PAUSED` and the picture stays on screen. The status line under the screen lists every key (including `p`).
 - The game runs at the Game Boy's own speed (about 59.7 frames a second) without drifting: one minute of play is one minute of game time, also when the terminal is slow to draw (drop drawn frames, never slow the game down).
-- A cartridge type `gb-cli` still does not support gives the same one-line error and exit code 1 as before, naming the type.
+- A cartridge type `opengb` still does not support gives the same one-line error and exit code 1 as before, naming the type.
 
 ## Success looks like
 1. **Cartridges**: Mooneye's MBC1 tests (every ROM in `emulator-only/mbc1/` except `multicart_rom_8Mb`) and MBC5 tests (every ROM in `emulator-only/mbc5/`) pass, headless; `gb-cli --info` prints `MBC3`, `MBC5`, `MBC5+RAM+BATTERY` etc. by name for those types.
@@ -34,12 +34,12 @@
 ## Done means
 - CI also runs outcomes 1 and 2 headless (Mooneye zip and Blargg ROMs downloaded in CI from their REFERENCES.md URLs).
 - A new release (minor version bump) on a `v*` tag, CHANGELOG section listing MBC3/MBC5, battery saves, pause and the timing tests.
-- README: the supported cartridge types (and that the MBC3 clock is not emulated), where `.sav` files go, the pause key.
+- README titled OpenGB, using `opengb` throughout: the supported cartridge types (and that the MBC3 clock is not emulated), where `.sav` files go, the pause key.
 
 ## Non-goals
 Pixel-accurate drawing (a pixel FIFO, mid-scanline changes; `mealybug-tearoom`, Mooneye `acceptance/ppu/`), the MBC3 real-time clock, sound (a later goal), Game Boy Color and Super Game Boy features, the boot ROM, Mooneye tests not listed above, save states, the link cable beyond printing serial output, a debugger, a desktop window.
 
 ## Constraints
-- Unchanged from the last goal: Rust workspace `gb-core` (no I/O) + `gb-cli`, no unsafe, no emulation crates, written from scratch.
+- Unchanged from the last goal: Rust workspace `gb-core` (no I/O) + the CLI crate (renamed to `opengb`), no unsafe, no emulation crates, written from scratch.
 - ROMs: `tobu.gb` (MIT + CC BY 4.0, credit Tangram Games in `roms/LICENSES.md`) may be committed in `roms/`. Renegade Rush (third-party assets), the Mooneye zip and Blargg's ROMs are downloaded at test time into a git-ignored folder from their REFERENCES.md URLs, never committed.
 - Never commit `.sav` files or build output.
