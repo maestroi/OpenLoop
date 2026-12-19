@@ -78,3 +78,21 @@ func TestPlayScreenSavesColourPNG(t *testing.T) {
 		t.Fatalf("colours lost: %s", colours(img))
 	}
 }
+
+// A picture that goes blank between frames is flicker; a steady one, or an almost empty screen, is not.
+func TestFlashesFindsBlankSamples(t *testing.T) {
+	if _, bad := flashes([]float64{0.4, 0.41, 0.39, 0.4, 0.4}); len(bad) != 0 {
+		t.Fatalf("steady picture flagged: %v", bad)
+	}
+	if _, bad := flashes([]float64{0.4, 0.02, 0.4, 0.41, 0.15, 0.4}); len(bad) != 2 || bad[0] != 1 || bad[1] != 4 {
+		t.Fatalf("want samples 1 and 4, got %v", bad)
+	}
+	if _, bad := flashes([]float64{0.001, 0, 0.002}); len(bad) != 0 {
+		t.Fatal("an empty screen cannot flicker")
+	}
+	for in, want := range map[string]string{"Enter": "Return", "C-c": "ctrl+c", "M-x": "alt+x", "BSpace": "BackSpace", "Up": "Up", "q": "q"} {
+		if got := xdoKey(in); got != want {
+			t.Errorf("%s: got %s, want %s", in, got, want)
+		}
+	}
+}
