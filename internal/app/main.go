@@ -307,6 +307,12 @@ func Main() {
 				// fast path: the solo kept the docs current, release prep proved them in a fresh clone and the reviewer read
 				// the diff (qwenban run F: QA re-checked the docs for 3 min and found nothing)
 				log.Log("release prep: its check, fresh-clone proof and review judge it; no QA (fast path)")
+			} else if why := guardRegressions(repo, headBefore, log); why != "" {
+				continues[line]++ // counts toward the cap like a QA reopen
+				reopened[line] = true
+				appendNote(repo, fmt.Sprintf("- [guard] kept open %q: %s", firstLines(line, 1), firstLines(why, 3)))
+				lastFail = "\n\n" + tail(why, 2500)
+				return true
 			} else if why := qa(repo, milestoneBase(repo, line, headBefore), line, log); why != "" {
 				continues[line]++ // a reopen counts toward the cap too
 				reopened[line] = true
