@@ -36,10 +36,20 @@ func queuedGoals(projDir, name string) []string {
 // starts the next goal is what the person reviewed and merged.
 // ghRepo is the GitHub owner/name, taken from the project's .env, never from the repo's own git config.
 var prMerged = func(repo, ghRepo, branch string) bool {
-	c := exec.Command("gh", "pr", "view", branch, "--repo", ghRepo, "--json", "state,headRefOid", "--jq", `.state+" "+.headRefOid`)
+	// pr list, not pr view BRANCH: view by branch name found no PR for OpenEmergence's merged one (its default branch was
+	// the goal branch), while a merged-state list by head always does.
+	c := exec.Command("gh", "pr", "list", "--head", branch, "--state", "merged", "--repo", ghRepo, "--json", "state,headRefOid", "--jq", `.[]|.state+" "+.headRefOid`)
 	c.Dir = repo
 	out, err := c.Output()
-	return err == nil && strings.TrimSpace(string(out)) == "MERGED "+gitHead(repo)
+	if err != nil {
+		return false
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.TrimSpace(l) == "MERGED "+gitHead(repo) {
+			return true
+		}
+	}
+	return false
 }
 
 // advanceQueue starts the next queued goal of every project that is stopped with its goal met (DONE) and its pull

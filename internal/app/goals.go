@@ -163,7 +163,7 @@ func startNextGoal(repo, goalDir string) (string, error) {
 	prURL := ""
 	merged := false
 	{
-		c := exec.Command("gh", "pr", "view", oldBranch, "--json", "state,url", "--jq", `.state+" "+.url`)
+		c := exec.Command("gh", "pr", "list", "--head", oldBranch, "--state", "merged", "--json", "state,url", "--jq", `.[0]|.state+" "+.url`) // see prMerged
 		c.Dir = repo
 		if out, err := c.Output(); err == nil {
 			parts := strings.SplitN(strings.TrimSpace(string(out)), " ", 2)
