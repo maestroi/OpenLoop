@@ -43,6 +43,7 @@ OpenEmergence is an original game, so this section is the game's own rules. Fact
 **Model server**:
 - llama-server reports its slot count at `GET /props` (field `total_slots`). The URL is the server root, not under `/v1`. Other OpenAI-compatible servers may not have `/props`: the desk server tested on 2026-12-19 did not.
 - llama-server takes `max_tokens` on `/v1/chat/completions` and `chat_template_kwargs: {"enable_thinking": false}` to turn off a thinking model's reasoning. Servers that ignore either still work.
+- Measured on 2026-12-19 with goal 2's game on the one-slot desk server: requests had no `max_tokens`, so with thinking on some replies ran for minutes. The game timed out and moved on, but the server kept generating those abandoned replies, so the slot stayed busy and later requests timed out or got HTTP 503 (the slot was taken). With `max_tokens` on every request this can't run away; a 503 counts as "no free slot" for auto speed, not as a failed model.
 - Measured on 2026-12-19 against a Qwen 35B (3B active) server with a free slot: a goal-2 decision request (about 270 prompt tokens, 100 to 250 reply tokens) took 0.5 to 1.1 seconds, with or without thinking. Requests queued behind other work on a one-slot server took 10 to 19 seconds.
 
 ## Conventions
