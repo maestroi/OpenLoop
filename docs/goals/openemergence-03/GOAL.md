@@ -49,6 +49,7 @@ OpenEmergence is an original game, so this section is the game's own rules. Fact
 - Speed changes don't change the world: the same decisions at the same ticks give the same world at any pace.
 - Plans, routine actions and asks are part of the save, the metrics and the state hash.
 - The model panel updates with the rest of the page and works in the phone layout.
+- Villager names never draw on top of each other: when two names would overlap, the later one moves up until it is clear, and at the 390×844 phone size every name stays readable. Goal 2's page still overlaps them when villagers stand close (for example around the field at the start of seed 1).
 
 ## Done means
 - CI runs goal 2's checks plus outcomes 1, 3, 4, 6 and 7 with the fake server.
