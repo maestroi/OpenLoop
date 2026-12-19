@@ -1051,9 +1051,6 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	if name == "handoff" { // answer from memory: the first tool call ends it
 		opts = append(opts, func(s *stats) { s.noEditLimit = 1 })
 	}
-	if name == "analyze" { // the GPU box froze once at ~121k on a 128k server; the investigator writes as it goes, so a cap loses little
-		opts = append(opts, func(s *stats) { s.ctxCap = 100_000 })
-	}
 	if name == "increment" { // green increments peak far below this; past it a small model drifts (run 2: pass median 28k, fail 84k; run 3 green median ~40k)
 		cap := incrementCap()
 		opts = append(opts, func(s *stats) { s.ctxCap = cap })
