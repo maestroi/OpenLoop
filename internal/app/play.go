@@ -37,7 +37,7 @@ screenshots show what a person sees, pictures included. Use kitty for anything a
   ended [30s] [CODE] wait until COMMAND exits with CODE (default 0); then the shell must still answer (echo works)
   watch [5s] [FILE]  kitty only: screenshot the window as fast as it can for the duration (default 5s) while the
                      program runs, and fail if pictures go blank or half drawn against the settled one (flicker, as
-                     a person sees it); the worst sample is saved to FILE (.png). In kitty, 'screen FILE' also saves
+                     a person sees it), or if the window stays almost empty; the worst sample is saved to FILE (.png). In kitty, 'screen FILE' also saves
                      FILE's name with .png: a real screenshot of the window
 TEXT is the rest of the line, or a Go-quoted string ("A>\n", "\x1b").
 Exit 0 when every step passes; 1 at the first failing step, printing the step and the screen; 2 on bad usage.`

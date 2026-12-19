@@ -3,6 +3,8 @@ package app
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"image"
 	"image/png"
@@ -21,14 +23,15 @@ import (
 // kitty (TERM, probe answers, graphics), keys arrive as X key presses, and `watch` samples what a person sees.
 type kittyTerm struct {
 	sock, win, display string
+	auth, cookie       string
 	xvfb, kitty        *exec.Cmd
 	tmp                string
 }
 
 func startKitty(cols, rows, dir, start string) (*kittyTerm, error) {
-	for _, b := range []string{"kitty", "Xvfb", "xdotool", "import"} {
+	for _, b := range []string{"kitty", "Xvfb", "xauth", "xdotool", "import"} {
 		if _, err := exec.LookPath(b); err != nil {
-			return nil, fmt.Errorf("%s is not installed (apt install kitty xvfb xdotool imagemagick)", b)
+			return nil, fmt.Errorf("%s is not installed (apt install kitty xvfb xauth xdotool imagemagick)", b)
 		}
 	}
 	tmp, err := os.MkdirTemp("", "olkitty-")
@@ -41,7 +44,17 @@ func startKitty(cols, rows, dir, start string) (*kittyTerm, error) {
 	if err != nil {
 		return nil, err
 	}
-	k.xvfb = exec.Command("Xvfb", "-displayfd", "3", "-screen", "0", "2560x1600x24", "-nolisten", "tcp")
+	// a random MIT cookie in the private (0700) temp dir: no other local user can connect to the display
+	cookie := make([]byte, 16)
+	if _, err := rand.Read(cookie); err != nil {
+		return nil, err
+	}
+	k.cookie, k.auth = hex.EncodeToString(cookie), filepath.Join(tmp, "Xauthority")
+	if out, err := exec.Command("xauth", "-f", k.auth, "add", ":0", ".", k.cookie).CombinedOutput(); err != nil {
+		os.RemoveAll(tmp)
+		return nil, fmt.Errorf("xauth: %v %s", err, out)
+	}
+	k.xvfb = exec.Command("Xvfb", "-displayfd", "3", "-auth", k.auth, "-screen", "0", "2560x1600x24", "-nolisten", "tcp")
 	k.xvfb.ExtraFiles = []*os.File{w}
 	if err := k.xvfb.Start(); err != nil {
 		return nil, fmt.Errorf("Xvfb: %v", err)
@@ -52,6 +65,8 @@ func startKitty(cols, rows, dir, start string) (*kittyTerm, error) {
 	select {
 	case n := <-num:
 		k.display = ":" + n
+		// the server took the cookie at start; clients look it up under the display it picked
+		exec.Command("xauth", "-f", k.auth, "add", k.display, ".", k.cookie).Run()
 	case <-time.After(10 * time.Second):
 		k.close()
 		return nil, fmt.Errorf("Xvfb did not start")
@@ -82,12 +97,12 @@ func (k *kittyTerm) env(forKitty bool) []string {
 	var e []string
 	for _, kv := range os.Environ() {
 		n, _, _ := strings.Cut(kv, "=")
-		if n == "TMUX" || n == "TMUX_PANE" || n == "TERM" || n == "DISPLAY" || strings.HasPrefix(n, "KITTY_") {
+		if n == "TMUX" || n == "TMUX_PANE" || n == "TERM" || n == "DISPLAY" || n == "XAUTHORITY" || strings.HasPrefix(n, "KITTY_") {
 			continue
 		}
 		e = append(e, kv)
 	}
-	e = append(e, "DISPLAY="+k.display, "LANG=C.UTF-8")
+	e = append(e, "DISPLAY="+k.display, "XAUTHORITY="+k.auth, "LANG=C.UTF-8")
 	if forKitty {
 		e = append(e, "LIBGL_ALWAYS_SOFTWARE=1") // a VM has no GPU: Mesa's software renderer
 	}
@@ -195,7 +210,7 @@ func ink(img image.Image) float64 {
 }
 
 // flashes: samples whose ink falls below half of the settled (median) level, a blank or half-drawn picture a person sees
-// as flicker. Nothing is judged on a screen that is itself almost empty.
+// as flicker. A screen that is itself almost empty has no picture to judge (watch fails on it).
 func flashes(inks []float64) (settled float64, bad []int) {
 	if len(inks) == 0 {
 		return 0, nil
@@ -231,6 +246,17 @@ func (k *kittyTerm) watch(d time.Duration, file string, out io.Writer) error {
 	}
 	settled, bad := flashes(inks)
 	fmt.Fprintf(out, "watch: %d samples in %s, settled picture covers %.1f%% of the window", len(inks), d, 100*settled)
+	if settled < 0.01 {
+		fmt.Fprintln(out)
+		if file != "" && imgs[len(imgs)-1] != nil {
+			os.MkdirAll(filepath.Dir(file), 0755)
+			if f, err := os.Create(file); err == nil {
+				png.Encode(f, imgs[len(imgs)-1])
+				f.Close()
+			}
+		}
+		return fmt.Errorf("the window is almost empty (%.1f%% drawn): no picture to judge, the program draws nothing a person can see here", 100*settled)
+	}
 	if len(bad) == 0 {
 		fmt.Fprint(out, ", no flicker\n")
 		return nil
