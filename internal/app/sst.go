@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -490,6 +491,17 @@ func suiteCommand(repo string) string {
 	return ""
 }
 
+// suiteLines keeps only the sst tool's own report lines.
+func suiteLines(out string) []string {
+	var keep []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "FAIL ") || strings.HasPrefix(l, "sst: ") {
+			keep = append(keep, l)
+		}
+	}
+	return keep
+}
+
 func suitePath(repo string) string { return filepath.Join(repo, ".git", "openloop-suite.txt") }
 
 // suiteDigest is the prompt section with the whole suite's result at HEAD, run at most once per commit.
@@ -501,15 +513,19 @@ func suiteDigest(repo string, log *logx.Logger) string {
 	head := gitHead(repo)
 	res, _ := os.ReadFile(suitePath(repo))
 	if first, rest, _ := strings.Cut(string(res), "\n"); first == "head "+head {
-		res = []byte(rest)
+		res = []byte(strings.Join(suiteLines(rest), "\n")) // the cache sits in .git, which sessions can write
 	} else {
-		out, _ := run(repo, nil, 20*time.Minute, "sh", "-c", cmd)
-		var keep []string
-		for _, l := range strings.Split(out, "\n") {
-			if strings.HasPrefix(l, "FAIL ") || strings.HasPrefix(l, "sst: ") {
-				keep = append(keep, l)
-			}
-		}
+		// TOOLS.md is written by the sessions, like CHECKS.md, whose commands the loop already runs; run it the way
+		// sessions run: secrets stripped from the environment, in a scope, the whole process group killed on timeout.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		bin, args := sessionCommand(scopeProps(), "sh", "-c", cmd)
+		c := exec.CommandContext(ctx, bin, args...)
+		c.Dir, c.Env = repo, childEnv(os.Environ())
+		killGroup(c)
+		outb, _ := c.CombinedOutput()
+		cancel()
+		out := string(outb)
+		keep := suiteLines(out)
 		if len(keep) == 0 { // build failed or no adapter answer: nothing trustworthy to report
 			log.Log("reference suite: no result (%s)", firstLines(out, 1))
 			return ""
