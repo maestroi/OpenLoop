@@ -364,8 +364,18 @@ func projectVersion(repo, rev string) string {
 			}
 		}
 	}
+	// a plain VERSION file (Go and other projects without a manifest version): OpenEmergence's 0.1.0 and 0.2.0 went out
+	// as goal-01/goal-02, which its v* release workflow never builds
+	if b, err := read("VERSION"); err == nil {
+		v := strings.TrimPrefix(strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0]), "v")
+		if versionFileRe.MatchString(v) {
+			return v
+		}
+	}
 	return ""
 }
+
+var versionFileRe = regexp.MustCompile(`^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$`)
 
 // tagMergedGoal tags the merge commit of branch's merged PR ("" = the current branch) and pushes it; the version is the
 // one in the merge commit. A goal's branch is passed when the repo has already moved on to the next goal: the tagging
