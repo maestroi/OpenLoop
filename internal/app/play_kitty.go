@@ -50,9 +50,9 @@ func startKitty(cols, rows, dir, start string) (*kittyTerm, error) {
 		return nil, err
 	}
 	k.cookie, k.auth = hex.EncodeToString(cookie), filepath.Join(tmp, "Xauthority")
-	if out, err := exec.Command("xauth", "-f", k.auth, "add", ":0", ".", k.cookie).CombinedOutput(); err != nil {
+	if err := k.xauthAdd(":0"); err != nil {
 		os.RemoveAll(tmp)
-		return nil, fmt.Errorf("xauth: %v %s", err, out)
+		return nil, err
 	}
 	k.xvfb = exec.Command("Xvfb", "-displayfd", "3", "-auth", k.auth, "-screen", "0", "2560x1600x24", "-nolisten", "tcp")
 	k.xvfb.ExtraFiles = []*os.File{w}
@@ -66,7 +66,10 @@ func startKitty(cols, rows, dir, start string) (*kittyTerm, error) {
 	case n := <-num:
 		k.display = ":" + n
 		// the server took the cookie at start; clients look it up under the display it picked
-		exec.Command("xauth", "-f", k.auth, "add", k.display, ".", k.cookie).Run()
+		if err := k.xauthAdd(k.display); err != nil {
+			k.close()
+			return nil, err
+		}
 	case <-time.After(10 * time.Second):
 		k.close()
 		return nil, fmt.Errorf("Xvfb did not start")
@@ -90,6 +93,16 @@ func startKitty(cols, rows, dir, start string) (*kittyTerm, error) {
 	k.x(5*time.Second, "xdotool", "mousemove", "--window", k.win, "20", "20")
 	k.x(5*time.Second, "xdotool", "windowfocus", k.win)
 	return k, nil
+}
+
+// xauthAdd records the cookie for display; it goes to xauth on stdin, never in argv where ps shows it.
+func (k *kittyTerm) xauthAdd(display string) error {
+	c := exec.Command("xauth", "-q", "-f", k.auth, "source", "-")
+	c.Stdin = strings.NewReader("add " + display + " . " + k.cookie + "\n")
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("xauth: %v %s", err, out)
+	}
+	return nil
 }
 
 // env: the program gets kitty's own TERM and variables; nothing says tmux.
