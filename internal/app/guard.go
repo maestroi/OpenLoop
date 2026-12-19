@@ -89,7 +89,11 @@ func guardRegressions(repo, base string, log *logx.Logger) string {
 	}
 	var broke []string
 	if cmd := suiteCommand(repo); cmd != "" {
-		if oldHead, oldLines := cachedSuite(repo); len(oldLines) > 0 {
+		oldHead, oldLines := bestSuite(repo)
+		if len(oldLines) == 0 {
+			oldHead, oldLines = cachedSuite(repo)
+		}
+		if len(oldLines) > 0 {
 			defer liveWork(repo, "guard", "re-running the reference suite before the item closes (no model)")()
 			now := runSuite(repo, cmd)
 			if len(now) == 0 {

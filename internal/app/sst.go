@@ -533,6 +533,9 @@ func suiteDigest(repo string, log *logx.Logger) string {
 		}
 		res = []byte(strings.Join(keep, "\n"))
 		os.WriteFile(suitePath(repo), []byte("head "+head+"\n"+string(res)), 0644)
+		if _, best := bestSuite(repo); len(best) == 0 || len(parseSuiteFails(keep)) <= len(parseSuiteFails(best)) {
+			os.WriteFile(suiteBestPath(repo), []byte("head "+head+"\n"+string(res)), 0644)
+		}
 		log.Log("reference suite at %s: %s", head[:min(7, len(head))], keep[len(keep)-1])
 		if suiteRatchet(repo, oldHead, oldLines, keep, log) {
 			gitCommit(repo, "openloop: the reference suite got worse; regression queued")

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"openloop/internal/logx"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -48,6 +49,16 @@ func suiteOpCommand(repo string, ops ...string) string {
 }
 
 // cachedSuite: the head and report lines of the last whole-suite run.
+// bestSuite is the loop's run with the fewest failing files so far (latest of equals): the guard's baseline, which a
+// later worse run never lowers (qwen8080: the run after a revert would have made the revert look clean).
+func bestSuite(repo string) (string, []string) {
+	b, _ := os.ReadFile(suiteBestPath(repo))
+	first, rest, _ := strings.Cut(string(b), "\n")
+	return strings.TrimPrefix(first, "head "), suiteLines(rest)
+}
+
+func suiteBestPath(repo string) string { return filepath.Join(repo, ".git", "openloop-suite-best.txt") }
+
 func cachedSuite(repo string) (string, []string) {
 	b, _ := os.ReadFile(suitePath(repo))
 	first, rest, _ := strings.Cut(string(b), "\n")
