@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"openloop/internal/logx"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -437,4 +438,85 @@ func sstSkippedNote(out io.Writer, skipped map[string]bool) {
 	}
 	sort.Strings(k)
 	fmt.Fprintf(out, "sst: not compared (the adapter does not report them): %s\n", strings.Join(k, " "))
+}
+
+// The loop runs the project's whole reference suite itself: qwen8080's wiki recorded "every schedule opcode passes sst
+// 1000/1000" from the opcodes the sessions chose to run, while LDIR (ed b0) failed its very first case; 14+ hours went to
+// theories built on that. A run is ~150 s, so the lead and the investigator get the failing files of a fresh run at HEAD.
+var (
+	sstRunRe = regexp.MustCompile(`^(.*\bsst\b.*?)\s--\s(.+)$`)
+	sstSetRe = regexp.MustCompile(`--set\s+(\S+)`)
+)
+
+// codeSpans returns the `inline code` spans of markdown text, line by line.
+func codeSpans(text string) []string {
+	var spans []string
+	for _, line := range strings.Split(text, "\n") {
+		parts := strings.Split(line, "`")
+		for i := 1; i < len(parts)-1; i += 2 {
+			spans = append(spans, parts[i])
+		}
+	}
+	return spans
+}
+
+// suiteCommand derives the whole-suite command from the adapter TOOLS.md documents ("" when it names none): the
+// documented build line that mentions the adapter, then `sst --all` over every file.
+func suiteCommand(repo string) string {
+	tools, _ := os.ReadFile(filepath.Join(repo, "TOOLS.md"))
+	spans := codeSpans(string(tools))
+	for _, sp := range spans {
+		m := sstRunRe.FindStringSubmatch(sp)
+		if m == nil {
+			continue
+		}
+		adapter := strings.TrimSpace(m[2])
+		if adapter == "" || strings.ContainsAny(adapter, "<>") || strings.Contains(adapter, "ADAPTER") {
+			continue // the usage line, not a real adapter
+		}
+		set := "z80"
+		if s := sstSetRe.FindStringSubmatch(m[1]); s != nil {
+			set = s[1]
+		}
+		cmd := fmt.Sprintf("%s sst --set %s --all -- %s", selfExe(), set, adapter)
+		base := filepath.Base(strings.Fields(adapter)[0])
+		for _, b := range spans {
+			if strings.Contains(b, "build") && strings.Contains(b, base) && !strings.Contains(b, " sst ") {
+				return b + " >/dev/null 2>&1 && " + cmd
+			}
+		}
+		return cmd
+	}
+	return ""
+}
+
+func suitePath(repo string) string { return filepath.Join(repo, ".git", "openloop-suite.txt") }
+
+// suiteDigest is the prompt section with the whole suite's result at HEAD, run at most once per commit.
+func suiteDigest(repo string, log *logx.Logger) string {
+	cmd := suiteCommand(repo)
+	if cmd == "" {
+		return ""
+	}
+	head := gitHead(repo)
+	res, _ := os.ReadFile(suitePath(repo))
+	if first, rest, _ := strings.Cut(string(res), "\n"); first == "head "+head {
+		res = []byte(rest)
+	} else {
+		out, _ := run(repo, nil, 20*time.Minute, "sh", "-c", cmd)
+		var keep []string
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "FAIL ") || strings.HasPrefix(l, "sst: ") {
+				keep = append(keep, l)
+			}
+		}
+		if len(keep) == 0 { // build failed or no adapter answer: nothing trustworthy to report
+			log.Log("reference suite: no result (%s)", firstLines(out, 1))
+			return ""
+		}
+		res = []byte(strings.Join(keep, "\n"))
+		os.WriteFile(suitePath(repo), []byte("head "+head+"\n"+string(res)), 0644)
+		log.Log("reference suite at %s: %s", head[:min(7, len(head))], keep[len(keep)-1])
+	}
+	return "\n\nThe loop ran the project's whole per-instruction reference suite itself at HEAD (`" + cmd + "`). This is outside ground truth: it outranks the wiki, NOTES.md and HINTS.md, and any claim there that an instruction passes it is wrong if the instruction is listed here. A failing file is either a real instruction bug or a gap in the adapter (state it does not report); find out which before relying on that instruction:\n" + string(res)
 }

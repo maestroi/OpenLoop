@@ -184,7 +184,7 @@ func rethink(repo, root string, log *logx.Logger) bool {
 		if round > 1 {
 			cont = fmt.Sprintf(" This is round %d of %d: the previous round's findings are in your `%s` section of HINTS.md; start from them, do not redo what they record.", round, rethinkRounds, root)
 		}
-		prompt := diagnosePrompt(repo, root, "senior investigator", "Write your findings into HINTS.md as soon as you have them, as a section headed `"+root+"`, and update it as you go (your session may be stopped at any time; only what is in HINTS.md survives),") + cont + emptyNote + webResearch + wikiRule + " Then stop."
+		prompt := diagnosePrompt(repo, root, "senior investigator", "Write your findings into HINTS.md as soon as you have them, as a section headed `"+root+"`, and update it as you go (your session may be stopped at any time; only what is in HINTS.md survives),") + cont + emptyNote + webResearch + wikiRule + suiteDigest(repo, log) + " Then stop."
 		ok := runSession(repo, "analyze", modelFor("analyze", 0), prompt, log)
 		saved := map[string][]byte{}
 		for _, f := range []string{"HINTS.md", "NOTES.md"} {

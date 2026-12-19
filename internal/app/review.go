@@ -682,6 +682,7 @@ func maybeTriage(repo string, greens *int, log *logx.Logger) {
 		allowed = append(allowed, "DONE")
 	}
 	prompt += replanNote()
+	prompt += suiteDigest(repo, log)
 	prompt += toolDigest(repo)
 	prompt += slowChecksDigest(repo)
 	prompt += recordedChecksDigest(repo)
