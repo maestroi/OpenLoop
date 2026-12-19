@@ -343,6 +343,13 @@ func Main() {
 			delete(reopened, line)
 			markDone(planPath, itemIndex(planPath, line)) // the session may have added lines above it
 			gitCommit(repo, "openloop: "+line)            // no-op if the session already committed everything
+			if strings.Contains(line, suiteTag) {         // a suite fix: red items may pass now, and the next file goes on top
+				recheckBlocked(repo, planPath, log)
+				suiteDigest(repo, log)
+				if suiteSweep(repo, planPath, log) {
+					gitCommit(repo, "openloop: reference-suite sweep item")
+				}
+			}
 			if itemIndex(planPath, line) < 0 && !gitDirty(repo) {
 				logMetric(repo, metricEvent{Kind: "milestone-verified", Milestone: redact.Redact(line)}, log)
 				if roleOf(line) == "ux" {

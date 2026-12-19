@@ -511,6 +511,7 @@ func suiteDigest(repo string, log *logx.Logger) string {
 		return ""
 	}
 	head := gitHead(repo)
+	oldHead, oldLines := cachedSuite(repo)
 	res, _ := os.ReadFile(suitePath(repo))
 	if first, rest, _ := strings.Cut(string(res), "\n"); first == "head "+head {
 		res = []byte(strings.Join(suiteLines(rest), "\n")) // the cache sits in .git, which sessions can write
@@ -533,6 +534,9 @@ func suiteDigest(repo string, log *logx.Logger) string {
 		res = []byte(strings.Join(keep, "\n"))
 		os.WriteFile(suitePath(repo), []byte("head "+head+"\n"+string(res)), 0644)
 		log.Log("reference suite at %s: %s", head[:min(7, len(head))], keep[len(keep)-1])
+		if suiteRatchet(repo, oldHead, oldLines, keep, log) {
+			gitCommit(repo, "openloop: the reference suite got worse; regression queued")
+		}
 	}
-	return "\n\nThe loop ran the project's whole per-instruction reference suite itself at HEAD (`" + cmd + "`). This is outside ground truth: it outranks the wiki, NOTES.md and HINTS.md, and any claim there that an instruction passes it is wrong if the instruction is listed here. A failing file is either a real instruction bug or a gap in the adapter (state it does not report); find out which before relying on that instruction:\n" + string(res)
+	return "\n\nThe loop ran the project's whole per-instruction reference suite itself at HEAD (`" + cmd + "`). This is outside ground truth: it outranks the wiki, NOTES.md, HINTS.md, DIRECTION.md's rulings and every blocked or parked item. Any claim that an instruction passes is wrong if the instruction is listed here, and a ruling that an area is exhausted, ruled out or not to be attacked does not hold against a failing case in it: a blocked item whose symptom could come from a listed instruction is open again, with that case as its first evidence. Conformance with this suite is not post-MVP polish when a goal check or a real program runs the instruction. The loop's own `fix: (suite NAME)` items may be reordered but never deleted, merged away or blocked by you. A failing file is either a real instruction bug or a gap in the adapter (state it does not report); find out which before relying on that instruction:\n" + string(res)
 }
