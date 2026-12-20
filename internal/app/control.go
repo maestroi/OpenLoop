@@ -287,6 +287,13 @@ func (c *controller) connect(name string) (map[string]any, error) {
 	}
 	run(repo, nil, time.Minute, "git", "add", "-A")
 	run(repo, nil, time.Minute, "git", "-c", "user.name=openloop", "-c", "user.email=openloop@localhost", "commit", "-qm", "openloop: project brief")
+	if heads, err := run(repo, genv, 45*time.Second, "git", "ls-remote", "--heads", "origin", "main"); remote != "" && err == nil && strings.TrimSpace(heads) == "" {
+		// main goes up first, so it becomes the default branch and every goal's PR targets it (QwenBoy's first push was
+		// an openloop/ branch, which GitHub made the default)
+		if out, err := run(repo, genv, 2*time.Minute, "git", "push", "-q", "origin", "HEAD:refs/heads/main"); err != nil {
+			return nil, apiErr{500, "could not push main: " + firstLines(out, 2)}
+		}
+	}
 	return map[string]any{"name": name, "state": "stopped", "message": "Connected. Press Start."}, nil
 }
 
