@@ -118,6 +118,9 @@ func guardRegressions(repo, base string, log *logx.Logger) string {
 		if !ok {
 			ok, out = recordCheck(repo, c.Name, c.Cmd, head)
 		}
+		if !ok && passesOnceTagged(repo, c.Cmd) {
+			ok = true // only the release tag OpenLoop places after the merge is missing, as the DONE gate allows (qwen8080's 0.5.0 bump failed m13's tag clause)
+		}
 		if !ok {
 			broke = append(broke, fmt.Sprintf("check %q (`%s`) passed before this item and fails now:\n%s", c.Name, c.Cmd, tail(out, 400)))
 		}
