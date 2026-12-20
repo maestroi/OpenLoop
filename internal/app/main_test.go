@@ -336,6 +336,16 @@ func TestRetriesAbortAsInfra(t *testing.T) {
 	}
 }
 
+func TestNoVisionIsNotAnOutage(t *testing.T) {
+	defer func() { noVision = false }()
+	ev := `{"type":"retry","error":{"type":"provider.internal","message":"image input is not supported - hint: provide the mmproj"}}` + "\n"
+	stopped := 0
+	st := readEvents(strings.NewReader(ev), logx.NewLogger(filepath.Join(t.TempDir(), "l")), func() { stopped++ })
+	if stopped != 1 || !noVision || strings.HasPrefix(st.lastErr, "provider.") {
+		t.Fatalf("stopped=%d noVision=%v lastErr=%q", stopped, noVision, st.lastErr)
+	}
+}
+
 func TestThinkTokensCounted(t *testing.T) {
 	ev := `{"type":"step_start","timestamp":1000}` + "\n" +
 		`{"type":"step_finish","timestamp":2000,"part":{"tokens":{"input":10,"output":500,"reasoning":400}}}` + "\n"

@@ -571,6 +571,11 @@ func Main() {
 	}
 }
 
+// noVision: the model answered "image input is not supported"; set once per process (the loop re-execs on a new binary).
+var noVision bool
+
+const noVisionNote = "\n\nThis model cannot read images: never open a .png, .jpg, .ppm or other picture with the read tool (the call fails the whole session). To judge a frame, use text: the `look` command's printed shapes and numbers, a terminal capture .txt, or a pixel/hash comparison."
+
 var outageWait = modelPoll // var so tests can zero it
 
 // pause backs off after a dead session (opencode/model unreachable); false = give up.
@@ -1062,6 +1067,9 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 		return false
 	}
 	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
+	if noVision {
+		prompt += noVisionNote
+	}
 	d := timeoutFor(name)
 	if len(ladder) > 1 && model == ladder[len(ladder)-1] && !capped(name) {
 		d *= 3 // the top rung thinks longer (~3x medium in the benchmark)

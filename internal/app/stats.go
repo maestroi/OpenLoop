@@ -175,6 +175,19 @@ func readEvents(r io.Reader, log *logx.Logger, stop func(), opts ...func(*stats)
 				stop()
 			}
 		case "retry":
+			if m := strings.ToLower(e.Error.Message); strings.Contains(m, "image input is not supported") || strings.Contains(m, "mmproj") {
+				// the model is up but has no vision: not an outage (qwen8080's release play opened a screenshot on
+				// Glimmer and waited "for the model" forever); later sessions are told not to open images
+				if !noVision {
+					log.Log("the model cannot read images; sessions from now on use text output only")
+				}
+				noVision = true
+				st.endReason, st.lastErr = "no_vision", "no_vision: the model cannot read images"
+				if stop != nil {
+					stop()
+				}
+				continue
+			}
 			st.pendingRetry = e.Error.Type
 			if st.retries++; st.retries == 1 {
 				log.Log("WARN model call failing, opencode is retrying: %s: %s", e.Error.Type, tail(e.Error.Message, 120))
