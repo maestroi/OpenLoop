@@ -1071,13 +1071,24 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	began := time.Now().Unix()
 	var lastEvt atomic.Int64
 	var stalled atomic.Bool
+	var pulse atomic.Value // the session's latest state as text, for the heartbeat line
 	lastEvt.Store(time.Now().Unix())
+	head0 := gitHead(repo)
 	go func() { // a session that produces no step for stallLimit is hung (server busy or stuck), not thinking
+		nextBeat := time.Now().Add(heartbeatEvery)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-time.After(15 * time.Second):
+				// the log gets a line only when a session ends, and an increment runs up to an hour: say it is alive
+				// (qwen8080 2026-12-20: an hour of real fixes looked like a stuck loop)
+				if time.Now().After(nextBeat) {
+					nextBeat = time.Now().Add(heartbeatEvery)
+					if p, _ := pulse.Load().(string); p != "" {
+						log.Log("running: %s %s | %s | %d commits", name, time.Since(time.Unix(began, 0)).Round(time.Minute), p, commitsSince(repo, head0))
+					}
+				}
 				// a tool call still running (a long gate, a build) is not a hung server: its own timeout and the session's bound it
 				// (qwen8080 2026-12-14: eleven increments killed mid `openloop gate`)
 				if last := lastEvt.Load(); time.Since(time.Unix(last, 0)) > stallLimit && !toolRunning(cmd.Process.Pid, last) {
@@ -1091,6 +1102,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	opts = append(opts, func(s *stats) {
 		s.onEvent = func(s *stats) {
 			lastEvt.Store(time.Now().Unix())
+			pulse.Store(s.pulse())
 			writeLive(repo, liveState{Role: name, Model: model, Increment: curIncrement, Started: began, Updated: time.Now().Unix(), Steps: s.steps, Tools: s.tools, Ctx: s.lastCtx, CtxCap: s.ctxCap, Calls: s.calls})
 		}
 	})
@@ -1131,6 +1143,21 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 		return false
 	}
 	return true
+}
+
+const heartbeatEvery = 10 * time.Minute
+
+// commitsSince counts the commits made on top of base; 0 when either is unknown.
+func commitsSince(repo, base string) int {
+	if base == "" {
+		return 0
+	}
+	out, err := exec.Command("git", "-C", repo, "rev-list", "--count", base+"..HEAD").Output()
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	return n
 }
 
 func gitHead(repo string) string {

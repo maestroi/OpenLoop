@@ -41,6 +41,20 @@ type stats struct {
 	onEvent                             func(*stats) // called after each tool call and step (live view)
 }
 
+// pulse: the session's state in one line, for the heartbeat log line: steps, context, and its last words (or last tool call).
+func (s *stats) pulse() string {
+	last := ""
+	if t := strings.TrimSpace(s.text); t != "" {
+		last = strings.TrimSpace(t[strings.LastIndex(t, "\n")+1:])
+	} else if len(s.calls) > 0 {
+		last = s.calls[len(s.calls)-1]
+	}
+	if r := []rune(last); len(r) > 120 { // text parts arrive glued together: the newest words are at the end
+		last = "…" + string(r[len(r)-120:])
+	}
+	return fmt.Sprintf("%d steps, ctx %s | last: %s", s.steps, k(s.lastCtx), last)
+}
+
 func (s *stats) elapsed() time.Duration { return time.Since(s.start).Round(time.Second) }
 
 func (s *stats) String() string {
