@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -238,3 +239,24 @@ func saveAttempt(repo, head string) string {
 	}
 	return p
 }
+
+// blockedMilestones lists milestones with a blocked `- [!]` item in PLAN.md and no ticked plain `- [x] M<n>` item in
+// PLAN.md or PLAN-archive.md: the DONE gate re-runs checks only, and a blocked milestone has none there (qwen8080's M3
+// stayed [!] while the loop went on to release prep).
+func blockedMilestones(repo string) []string {
+	plan, _ := os.ReadFile(filepath.Join(repo, "PLAN.md"))
+	arch, _ := os.ReadFile(filepath.Join(repo, "PLAN-archive.md"))
+	closed := map[string]bool{}
+	for _, m := range tickedMilestoneRe.FindAllStringSubmatch(string(plan)+"\n"+string(arch), -1) {
+		closed[m[1]] = true
+	}
+	var out []string
+	for _, m := range blockedMilestoneRe.FindAllStringSubmatch(string(plan), -1) {
+		if !closed[m[1]] && !slices.Contains(out, m[1]) {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+var blockedMilestoneRe = regexp.MustCompile(`(?m)^\s*- \[!\]\s+\**\[?(M\d+)(?:[^\d]|$)`)

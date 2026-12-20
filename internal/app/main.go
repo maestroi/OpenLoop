@@ -602,6 +602,13 @@ func goalMet(repo string, log *logx.Logger) bool {
 		gitCommit(repo, "openloop: goal not met (open tickets)")
 		return false
 	}
+	if ms := blockedMilestones(repo); len(ms) > 0 {
+		log.Log("DONE claimed but milestone(s) %s have blocked items and never closed; removing DONE", strings.Join(ms, ", "))
+		os.Remove(repo + "/DONE")
+		appendNote(repo, fmt.Sprintf("- DONE refused: milestone(s) %s have blocked `- [!]` items and no closed `- [x] %s …` item. Plan each as one milestone item (with its own check) that completes it.", strings.Join(ms, ", "), ms[0]))
+		gitCommit(repo, "openloop: goal not met (blocked milestones)")
+		return false
+	}
 	if gitDirty(repo) { // judge the committed candidate, not a half-written tree
 		gitCommit(repo, "openloop: commit the DONE candidate")
 	}

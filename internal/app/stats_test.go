@@ -1,6 +1,9 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,5 +32,14 @@ func TestSinceClose(t *testing.T) {
 	}
 	if d := sinceClose(log+"[2026-12-20T11:00:00] slow: 6h\n", now); d != time.Hour {
 		t.Fatalf("slow resets: %v", d)
+	}
+}
+
+func TestBlockedMilestones(t *testing.T) {
+	repo := t.TempDir()
+	os.WriteFile(filepath.Join(repo, "PLAN.md"), []byte("- [!] M3a-2c Autostart\n- [!] M3 Tapes complete\n- [!] M5b x\n- [x] M7 done\n- [!] fix: y\n"), 0o644)
+	os.WriteFile(filepath.Join(repo, "PLAN-archive.md"), []byte("- [x] M5 Snapshots\n"), 0o644)
+	if got := blockedMilestones(repo); !slices.Equal(got, []string{"M3"}) {
+		t.Fatalf("got %v", got)
 	}
 }
