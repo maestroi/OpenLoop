@@ -404,7 +404,13 @@ func Main() {
 		kept := keepGreen(repo, headBefore, line, keepBack) // committed green progress survives a red ending
 		// Red-to-green evidence and the close decision inspect the same kept change.
 		// Scope this to one attempt. A rollback must never reuse the rejected result.
-		postCheck := sync.OnceValues(func() (bool, string) { return runCheckOut(repo, check) })
+		loopCheck = itemCheckRun{}
+		postCheck := sync.OnceValues(func() (bool, string) {
+			t0 := time.Now()
+			ok, out := runCheckOut(repo, check)
+			loopCheck = itemCheckRun{cmd: check, took: time.Since(t0), pass: ok} // QA gets the loop's own result and time for it
+			return ok, out
+		})
 		if kept != headBefore {
 			why := ""
 			if itemIndex(planPath, line) < 0 { // its check is part of the line: put it back rather than lose the session's green work
@@ -892,8 +898,10 @@ func timeoutFor(name string) time.Duration {
 		return incrementTimeout
 	case "solo":
 		return 45 * time.Minute // the fast path's cap: past it the full loop takes over
-	case "review", "qa":
+	case "review":
 		return 10 * time.Minute
+	case "qa":
+		return 10*time.Minute + qaExtra
 	case "handoff":
 		return 5 * time.Minute
 	case "curate":
@@ -967,6 +975,21 @@ func selfAbort(err string) bool {
 // lastSessionErr is the last error event (or abort reason) of the most recent session.
 // ponytail: package var since the loop is single-threaded; return a struct if that changes.
 var lastSessionErr string
+
+// lastSessionTimedOut: the last session hit its time limit (ran out of time, not a verdict).
+var lastSessionTimedOut bool
+
+// itemCheckRun: the loop's own last run of the current item's check, for QA.
+type itemCheckRun struct {
+	cmd  string
+	took time.Duration
+	pass bool
+}
+
+var (
+	loopCheck itemCheckRun
+	qaExtra   time.Duration // added to QA's limit: twice the item check's run time, grown after a QA timeout
+)
 
 // lastSessionID and lastSessionText: the most recent session's opencode id and visible reply.
 var lastSessionID, lastSessionText string
@@ -1120,6 +1143,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 		log.Log("ABORT: %s", lastSessionErr)
 	}
 	err = cmd.Wait()
+	lastSessionTimedOut = ctx.Err() == context.DeadlineExceeded
 	end := st.endReason
 	switch {
 	case stalled.Load():
