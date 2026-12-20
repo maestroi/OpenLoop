@@ -750,17 +750,26 @@ func goalMilestones(repo, acceptance string, checks []check, latest map[string]c
 			latest = fresh
 		}
 	}
+	// a milestone whose items all carry a letter (OpenEmergence closed M4 with "M4c rework — … as a whole") counts as
+	// ticked once PLAN.md keeps none of its items open
+	plan, _ := os.ReadFile(filepath.Join(repo, "PLAN.md"))
+	open := map[string]bool{}
+	for _, m := range openAnyMilestoneRe.FindAllStringSubmatch(string(plan), -1) {
+		open[m[1]] = true
+	}
 	ticked := map[string]bool{}
 	for _, f := range []string{"PLAN-archive.md", "PLAN.md"} { // the archive holds this goal's items only: goals/ keeps earlier ones
-		plan, _ := os.ReadFile(filepath.Join(repo, f))
-		for _, m := range tickedMilestoneRe.FindAllStringSubmatch(string(plan), -1) {
+		b, _ := os.ReadFile(filepath.Join(repo, f))
+		for _, m := range tickedMilestoneRe.FindAllStringSubmatch(string(b), -1) {
 			ticked[m[1]] = true
+		}
+		for _, m := range tickedLetteredRe.FindAllStringSubmatch(string(b), -1) {
+			ticked[m[1]] = ticked[m[1]] || !open[m[1]]
 		}
 	}
 	ms := parseMilestones(acceptance, tagged, latest)
 	// passing checks alone never close a milestone the plan still has open: helper checks tagged with it (test ROMs
 	// fetched, a compare script's own tests) pass before its real check exists (qwengb M3/M4, 2026-12-17)
-	plan, _ := os.ReadFile(filepath.Join(repo, "PLAN.md"))
 	for _, l := range strings.Split(string(plan), "\n") {
 		m := openMilestoneRe.FindStringSubmatch(l)
 		for i := range ms {
@@ -773,6 +782,11 @@ func goalMilestones(repo, acceptance string, checks []check, latest map[string]c
 }
 
 var tickedMilestoneRe = regexp.MustCompile(`(?m)^- \[x\] \[?(M\d+)\b`)
+
+var (
+	tickedLetteredRe   = regexp.MustCompile(`(?m)^- \[x\] \[?(M\d+)[a-z]`)
+	openAnyMilestoneRe = regexp.MustCompile(`(?m)^\s*- \[[ !]\]\s+\**\[?(M\d+)(?:[^\d]|$)`)
+)
 
 var startedLineRe = regexp.MustCompile(`(?m)^.*OPENLOOP  started (\d{4}-\d\d-\d\d \d\d:\d\d)`)
 

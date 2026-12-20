@@ -328,3 +328,16 @@ func TestOpenPlanItemKeepsMilestoneOpen(t *testing.T) {
 		t.Fatalf("want M2 done, M3 active (open in PLAN.md): %+v", ms)
 	}
 }
+
+func TestLetteredMilestoneTicked(t *testing.T) {
+	repo := t.TempDir()
+	os.WriteFile(filepath.Join(repo, "PLAN.md"), []byte("- [x] M4c rework — gate as a whole (check: sh checks/G3M4.sh)\n- [x] M7a Autosave, rung 1\n- [ ] M7 Autosave — completes M7\n- [!] M1b-2 ask budget\n- [x] M1a skeleton\n"), 0o644)
+	ms := goalMilestones(repo, "M1: a\nM4: b\nM7: c\n", nil, nil)
+	got := ""
+	for _, m := range ms {
+		got += m.ID + "=" + m.State + " "
+	}
+	if !strings.Contains(got, "M4=done") || strings.Contains(got, "M7=done") || strings.Contains(got, "M1=done") {
+		t.Fatalf("got %q", got)
+	}
+}
