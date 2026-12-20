@@ -717,7 +717,9 @@ func verify(repo string) (string, error) {
 	cmd.Dir = repo
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	killGroup(cmd)
+	t0 := time.Now()
 	err := cmd.Run()
+	lastVerifyTook = time.Since(t0) // QA runs verify.sh itself: its limit grows with this project's verify time
 	if ctx.Err() != nil {
 		err = fmt.Errorf("verify.sh timed out after %s", verifyTimeout)
 		buf.WriteString(err.Error())
@@ -988,7 +990,9 @@ type itemCheckRun struct {
 
 var (
 	loopCheck itemCheckRun
-	qaExtra   time.Duration // added to QA's limit: twice the item check's run time, grown after a QA timeout
+	qaExtra   time.Duration // added to QA's limit: twice the item check's and verify.sh's run times, grown after a QA timeout
+
+	lastVerifyTook time.Duration // the loop's last verify.sh run
 )
 
 // lastSessionID and lastSessionText: the most recent session's opencode id and visible reply.

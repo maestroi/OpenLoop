@@ -584,11 +584,11 @@ func qa(repo, head, line string, log *logx.Logger) string {
 	}
 	before, snap := treePrint(repo, head), snapshotTree(repo)
 	prompt := fmt.Sprintf("You are QA, a fresh pair of eyes. Do not trust anything the author wrote. In %s the author just finished this increment: %s. Their notes are the last lines of NOTES.md and the commit messages since %s (`git log %s..HEAD`). Do this: (1) list what they CLAIM works; (2) run ./verify.sh yourself, plus the repo's evidence or demo command for each claim (for example `sh scripts/evidence.sh`, or the exact command they quote), and compare the real output with what they claimed; (3) if ACCEPTANCE.md exists, say which of its milestones are met by real output; (4) check the increment's own goal was really met, not just that tests pass (a fix must change the observed behaviour; a check that says 'if X then do Y' where X is false is NOT done)."+qaFeatureRule+"%s Never edit, create or delete project files and never commit; write any scratch output (screenshots, logs) under /tmp. Read the Rulings in DIRECTION.md (if present) first: a ruling there overrides the wording of GOAL.md, ACCEPTANCE.md and the item. If the item or goal cannot be met as written because the facts rule it out (the ROM, spec or reference shows the asked-for behaviour does not exist), start QA-FAIL with `contradiction:` and give the evidence; the project lead rules on it. Use at most about 30 tool calls (QA runs once per milestone) and keep output short (pipe through tail -40). If everything claimed is true and the goal is met, write a file named QA-PASS with 2 to 6 lines: each command you ran and its key real output. Reject only when a claim about behaviour or evidence is false or the goal is not met; a slip in bookkeeping (a misquoted diffstat, line count or file list) is not a reason to reject: mention it in QA-PASS. Otherwise write one to four lines into a file named QA-FAIL: what was claimed, the command you ran, the real output, and what is still wrong. Then stop.", repo, line, head, head, visionNote())
-	// QA re-runs the work, so it needs time for the slow item check it may repeat: a fixed 10 minutes killed QA three times
+	// QA re-runs the work, so it needs time for this project's verify.sh and the slow item check it may repeat: a fixed 10 minutes killed QA three times
 	// on an item whose check alone took ~9 (qwen8080 sp07 2026-12-20), and the loop reopened a met item for it
-	qaExtra = 0
-	if loopCheck.cmd != "" { // reset per item, so never another item's run
-		qaExtra = 2 * loopCheck.took
+	qaExtra = 2 * lastVerifyTook // QA runs ./verify.sh itself: a project whose verify takes 5 minutes needs that twice over
+	if loopCheck.cmd != "" {     // reset per item, so never another item's run
+		qaExtra += 2 * loopCheck.took
 		if loopCheck.pass {
 			prompt += fmt.Sprintf(" The loop itself just ran the item's check `%s` and it passed in %s: do not run it again; judge the claims around it.", loopCheck.cmd, loopCheck.took.Round(time.Second))
 		}
