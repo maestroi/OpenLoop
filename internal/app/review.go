@@ -695,6 +695,9 @@ func maybeTriage(repo string, greens *int, log *logx.Logger) {
 	allowed := []string{"PLAN.md", "HINTS.md", "CHECKS.md", "REFERENCES.md", "DIRECTION.md", "ACCEPTANCE.md", "TICKETS.md"}
 	leadPlanEmpty = false
 	if l, _, _ := nextIncrement(repo + "/PLAN.md"); l == "" {
+		// blocked items whose check passes now close on that evidence before the lead re-plans them: qwen8080's M3
+		// items stayed [!] after a later fix resolved the z80doc wall they were blocked on
+		recheckBlocked(repo, repo+"/PLAN.md", log)
 		leadPlanEmpty = true
 		prompt += planEmptyNote
 		allowed = append(allowed, "DONE")

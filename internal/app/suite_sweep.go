@@ -162,7 +162,7 @@ func recheckBlocked(repo, planPath string, log *logx.Logger) int {
 	}
 	if closed > 0 {
 		os.WriteFile(planPath, []byte(strings.Join(lines, "\n")), 0644)
-		gitCommit(repo, fmt.Sprintf("openloop: %d blocked items pass their checks after a reference-suite fix", closed))
+		gitCommit(repo, fmt.Sprintf("openloop: %d blocked items pass their checks now", closed))
 	}
 	return closed
 }
