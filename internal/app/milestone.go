@@ -71,7 +71,12 @@ func keepGreen(repo, headBefore, line string, maxBack int) string {
 func milestoneClaimed(repo string) string { return readVerdict(repo + "/MILESTONE-MET") }
 
 // milestoneRule sizes plan items everywhere a prompt plans work (bootstrap, refine, split, lead).
-const milestoneRule = "Each `- [ ]` item is one milestone a user can see or run (from ACCEPTANCE.md, e.g. `M5 Br8kout plays in the TUI (check: <command>)`), naming in `(check: ...)` the one shell command that proves it: it exits 0 exactly when the milestone is met, and nothing else goes inside the parentheses (put what must be seen into the command: `cmd | grep -q usage`, `! cmd` for a run that must fail, or a checks/ script); a session works on it until that check passes and it may take several sessions, so never slice a milestone into internal steps that nobody can see. Milestones are a ladder: each one adds one thing a person can see or run on top of the one before, in the order it can be built, about an hour of work; a milestone that needs a whole subsystem working at once (a full instruction set, an assembler, a protocol) is too big and is reached through smaller visible rungs, simplest ground truth first (for an emulator: the test programs that need the fewest instructions, then the instruction tests, then the real programs). Small `- [ ] fix: ...` items are only for one failing or weak check after a milestone closed." + noMergeRule
+const milestoneRule = "Each `- [ ]` item is one milestone a user can see or run (from ACCEPTANCE.md, e.g. `M5 Br8kout plays in the TUI (check: <command>)`), naming in `(check: ...)` the one shell command that proves it: it exits 0 exactly when the milestone is met, and nothing else goes inside the parentheses (put what must be seen into the command: `cmd | grep -q usage`, `! cmd` for a run that must fail, or a checks/ script); a session works on it until that check passes and it may take several sessions, so never slice a milestone into internal steps that nobody can see. Milestones are a ladder: each one adds one thing a person can see or run on top of the one before, in the order it can be built, about an hour of work; a milestone that needs a whole subsystem working at once (a full instruction set, an assembler, a protocol) is too big and is reached through smaller visible rungs, simplest ground truth first (for an emulator: the test programs that need the fewest instructions, then the instruction tests, then the real programs). Small `- [ ] fix: ...` items are only for one failing or weak check after a milestone closed." + noMergeRule + noRerunRule
+
+// noRerunRule: the DONE gate re-runs every check, earlier goals' included, with hours to spare; an item check that re-runs
+// them too must fit that work into the loop's 10-minute item limit (qwen8080 M7 2026-12-20: sp07 re-ran 34 earlier gates,
+// each with its own release build, and five hours of sessions went into making that fit).
+const noRerunRule = " An item's check tests only what that item adds: it never re-runs other items' or earlier goals' checks, because the loop's DONE gate re-runs every one of them at the end with hours to spare, while an item's check must finish inside the loop's 10-minute limit. When an unchecked item's check re-runs other checks, rewrite it to test only what the item adds (plan a fix item to drop the re-runs from its script if needed) and record the ruling."
 
 // noMergeRule: a merged PR, a pushed tag and a published release exist only after a person merges, which waits for the
 // goal to be met, so a check that needs one never passes (qwen8080 2026-12-16: 7h on an M7 whose red clause was the tag;
@@ -83,7 +88,7 @@ const milestoneSessionNote = "\n\nWork toward this item until its check passes; 
 
 // checkLimitNote (with checkTimeout) follows milestoneSessionNote: a session saw a 27-minute check pass and never learned
 // that the loop kills it at 10 minutes.
-const checkLimitNote = " The loop runs the item's check with a %s limit (the DONE gate excepted): a check that runs longer fails however it would end, so if it is slower than that, make it faster without making it weaker instead of waiting for it."
+const checkLimitNote = " The loop runs the item's check with a %s limit (the DONE gate excepted): a check that runs longer fails however it would end, so if it is slower than that, make it faster without making it weaker instead of waiting for it. Dropping a part that only re-runs other items' or earlier goals' checks does not make it weaker: the DONE gate re-runs all of those."
 
 type outcome int
 

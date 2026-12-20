@@ -479,6 +479,7 @@ func Main() {
 		}
 		switch o {
 		case failItem:
+			slowCheck(repo, line, &greens, log)
 			stall := lineageTick(repo, line) // >0: this root has had stallEvery more sessions without progress
 			attempts[line]++
 			log.Log("attempt %d failed: %s", attempts[line], firstLines(reason, 4))
@@ -545,6 +546,7 @@ func Main() {
 				greens = triageEvery // the lead re-plans around the rewritten or parked lineage
 			}
 		case continueItem:
+			slowCheck(repo, line, &greens, log)
 			continues[line]++
 			attempts[line], idle, blockStreak = 0, 0, 0
 			said := findings
@@ -1672,6 +1674,37 @@ func fastStart(repo string, log *logx.Logger) bool {
 }
 
 // splitsInLog counts the split sessions logged after the last green item.
+// slowAfter: time since an item last closed after which the lead re-plans although the sessions still report progress.
+// Progress resets the attempt counter, so a slow grind with commits never fails, splits or escalates (qwen8080 M7
+// 2026-12-20: five hours of hour-long sessions, each with commits, on one check, split once).
+const slowAfter = 3 * time.Hour
+
+var logTimeRe = regexp.MustCompile(`(?m)^\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\] (?:green|slow): `)
+
+// sinceClose: time since the log's last green (or last slow notice, so it fires once per slowAfter); 0 if it has none.
+func sinceClose(log string, now time.Time) time.Duration {
+	m := logTimeRe.FindAllStringSubmatch(log, -1)
+	if len(m) == 0 {
+		return 0
+	}
+	t, err := time.ParseInLocation("2006-01-02T15:04:05", m[len(m)-1][1], time.Local)
+	if err != nil {
+		return 0
+	}
+	return now.Sub(t)
+}
+
+// slowCheck: past slowAfter without a close, the lead looks at the open item and its check before the next session.
+func slowCheck(repo, line string, greens *int, log *logx.Logger) {
+	d := sinceClose(readFirst(repo, "openloop.log"), time.Now())
+	if d < slowAfter {
+		return
+	}
+	log.Log("slow: %s since an item last closed; the lead reviews the open item and its check before the next session", d.Round(time.Minute))
+	appendNote(repo, fmt.Sprintf("- [openloop] %s of sessions since an item last closed, the latest on %q: lead, judge whether the item or its check is the problem (a check that re-runs other checks, a premise that is wrong, an item too big for one check) and rewrite it; more of the same approach is not the answer", d.Round(time.Minute), firstLines(line, 1)))
+	*greens = triageEvery
+}
+
 func splitsInLog(log string) int {
 	if i := strings.LastIndex(log, "] green: "); i >= 0 {
 		log = log[i:]
