@@ -268,6 +268,9 @@ func parseTimeline(logTail string, n int) []timelineEvent {
 			continue
 		}
 		ts, msg := l[1:20], l[22:]
+		if t, err := time.ParseInLocation("2006-01-02T15:04:05", ts, time.Local); err == nil {
+			ts = t.Format(time.RFC3339) // the log has the VM's wall clock without a zone; a browser elsewhere read it as its own (CET: every "ago" 1h off)
+		}
 		add := func(kind, text, sess string) {
 			ev = append(ev, timelineEvent{Time: ts, Kind: kind, Text: redact.RedactBare(tail(text, 200)), Session: sess})
 		}

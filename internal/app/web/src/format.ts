@@ -1,4 +1,8 @@
-export const clock = (iso: string) => iso.slice(11, 19)
+// clock: the event's time on the viewer's own clock (the server sends RFC 3339 with its zone)
+export function clock(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso.slice(11, 19) : d.toTimeString().slice(0, 8)
+}
 
 export function elapsed(startedUnix: number, nowMs: number): string {
   const s = Math.max(0, Math.floor(nowMs / 1000 - startedUnix))
@@ -18,7 +22,7 @@ export function lineClass(l: string): string {
   return ''
 }
 
-// ago: "12s ago", "4m ago", "3h ago", "2d ago" for a log timestamp ("2026-12-10T12:46:58", local time)
+// ago: "12s ago", "4m ago", "3h ago", "2d ago" for an event time (RFC 3339 with zone, from the server)
 export function ago(ts: string, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - new Date(ts).getTime()) / 1000))
   if (Number.isNaN(s)) return ''

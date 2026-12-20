@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { isMVP, milestoneName, milestoneShare, roleLabel, since } from './format'
+import { ago, clock, isMVP, milestoneName, milestoneShare, roleLabel, since } from './format'
 
 test('bar share counts closed milestones, not the DONE chip; null without milestones', () => {
   expect(milestoneShare([{ id: 'M1', state: 'done' }, { id: 'M2', state: 'active' }, { id: 'DONE', state: 'done' }])).toEqual({ done: 1, total: 2 })
@@ -32,4 +32,10 @@ test('detour: a fix or [ux] item runs before the active milestone; milestone ite
   expect(detour('[ux] re-check: re-run the play')).toBe('play-test first')
   expect(detour('M3a-2a EAR wiring')).toBe('')
   expect(detour(undefined)).toBe('')
+})
+
+test('event times carry the server zone', () => {
+  const t = '2026-12-20T12:25:18Z'
+  expect(ago(t, Date.parse('2026-12-20T12:30:18Z'))).toBe('5m ago')
+  expect(clock(t)).toBe(new Date(t).toTimeString().slice(0, 8))
 })

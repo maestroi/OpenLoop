@@ -87,7 +87,7 @@ func TestParseTimeline(t *testing.T) {
 	if strings.Join(kinds, ",") != "fail,lead,lead,handoff,abort,green,start" {
 		t.Fatal(kinds)
 	}
-	if got[3].Session != "ses_x" || got[5].Session != "ses_inc1" || got[5].Time != "2026-12-10T10:05:30" {
+	if got[3].Session != "ses_x" || got[5].Session != "ses_inc1" || !strings.HasPrefix(got[5].Time, "2026-12-10T10:05:30") || len(got[5].Time) <= 19 { // with the zone
 		t.Fatalf("%+v", got)
 	}
 	if len(parseTimeline(log, 2)) != 2 {
