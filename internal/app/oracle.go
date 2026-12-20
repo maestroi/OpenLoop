@@ -562,6 +562,11 @@ func runCheckOut(dir, cmd string) (bool, string) {
 	if len(out) > 2048 {
 		out = out[len(out)-2048:]
 	}
+	if ctx.Err() == context.DeadlineExceeded {
+		// say so: the killed check's own output reads like any failure, and the session that ran it to the end saw it pass
+		// (qwen8080 M7 2026-12-20: sp07 passed after 27 min in the session; the loop's run was killed at 10m, three times)
+		out = append(out, fmt.Sprintf("\n[openloop] check killed: it ran past the loop's %s limit, so it fails however it would end; make it faster without making it weaker\n", limit)...)
+	}
 	return err == nil, string(out)
 }
 

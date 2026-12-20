@@ -81,6 +81,10 @@ const noMergeRule = " No check may need a person's action: a merged PR, a pushed
 // milestoneSessionNote is appended to the increment prompt.
 const milestoneSessionNote = "\n\nWork toward this item until its check passes; do as much as you can in this session. After every step that leaves ./verify.sh green, commit it. When the check passes, write a file MILESTONE-MET with the command and its real output (2-6 lines); the loop runs the check itself before it believes you. If you run low on room, stop at a green commit and say in 3-5 lines what is done and what is next. If GOAL.md asks CI to check something this item delivers and .github/workflows does not run it yet, add that CI step in this item."
 
+// checkLimitNote (with checkTimeout) follows milestoneSessionNote: a session saw a 27-minute check pass and never learned
+// that the loop kills it at 10 minutes.
+const checkLimitNote = " The loop runs the item's check with a %s limit (the DONE gate excepted): a check that runs longer fails however it would end, so if it is slower than that, make it faster without making it weaker instead of waiting for it."
+
 type outcome int
 
 const (

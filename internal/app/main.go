@@ -256,7 +256,7 @@ func Main() {
 		log.Log("increment: %s", line)
 		curIncrement = line
 		headBefore := gitHead(repo)
-		sessionNote := milestoneSessionNote
+		sessionNote := milestoneSessionNote + fmt.Sprintf(checkLimitNote, checkTimeout)
 		if len(goalDirs(repo)) > 0 {
 			sessionNote += goalsNote
 		}

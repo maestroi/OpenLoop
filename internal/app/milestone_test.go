@@ -114,8 +114,15 @@ func TestRunCheckTimesOut(t *testing.T) {
 	checkTimeout = 2 * time.Second
 	defer func() { checkTimeout = old }()
 	start := time.Now()
-	if ok, _ := runCheckOut(t.TempDir(), "sleep 60"); ok || time.Since(start) > 15*time.Second {
+	ok, out := runCheckOut(t.TempDir(), "sleep 60")
+	if ok || time.Since(start) > 15*time.Second {
 		t.Fatalf("want a failed check within 15s, got ok=%v after %s", ok, time.Since(start))
+	}
+	if !strings.Contains(out, "ran past the loop's 2s limit") {
+		t.Fatalf("a killed check must say it hit the limit, got %q", out)
+	}
+	if _, out := runCheckOut(t.TempDir(), "echo no; exit 1"); strings.Contains(out, "limit") {
+		t.Fatalf("a plain failure must not claim a timeout, got %q", out)
 	}
 }
 
