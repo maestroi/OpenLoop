@@ -1117,3 +1117,13 @@ func TestReleaseSessionDeletesItsSlot(t *testing.T) {
 		t.Fatalf("got %q", g)
 	}
 }
+
+func TestVisionlessSparesUXModel(t *testing.T) {
+	old := noVision
+	noVision = true
+	defer func() { noVision = old }()
+	t.Setenv("OPENLOOP_MODEL_UX", "qwen4/qwen4-35b-a3b")
+	if !visionless("glimmer-desk/glimmer15") || visionless("qwen4/qwen4-35b-a3b") {
+		t.Fatal("only the ux model may read images")
+	}
+}

@@ -387,7 +387,11 @@ func Main() {
 			continue
 		}
 		reason, tooBig, findings := "", false, ""
-		if !runSession(repo, "increment", modelFor("increment", attempts[line]), prompt, log) {
+		model := modelFor("increment", attempts[line])
+		if m := os.Getenv("OPENLOOP_MODEL_UX"); m != "" && role == "ux" {
+			model = m // a play judges what is on screen: a model that reads images, where the builder model cannot
+		}
+		if !runSession(repo, "increment", model, prompt, log) {
 			if (time.Since(start) < quickFail && !selfAbort(lastSessionErr)) || strings.HasPrefix(lastSessionErr, "provider.") { // opencode/model down: not this increment's fault
 				gitReset(repo, headBefore)
 				if !pause(&bad, log) {
@@ -573,7 +577,13 @@ func Main() {
 }
 
 // noVision: OPENLOOP_VISION=off, or the model answered "image input is not supported" (then set until the next re-exec).
+// It covers every model but OPENLOOP_MODEL_UX, the one [ux] plays run on (qwengb 2026-12-21: Glimmer on the desk crashes
+// with vision on, so the plays go to Qwen4 on the XTX, which reads images).
 var noVision = os.Getenv("OPENLOOP_VISION") == "off"
+
+func visionless(model string) bool {
+	return noVision && (model == "" || model != os.Getenv("OPENLOOP_MODEL_UX"))
+}
 
 const noVisionNote = "\n\nThis model cannot read images: never open a .png, .jpg, .ppm or other picture with the read tool (the call fails the whole session). To judge a frame, use text: the `look` command's printed shapes and numbers, a terminal capture .txt, or a pixel/hash comparison."
 
@@ -1068,7 +1078,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 		return false
 	}
 	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
-	if noVision {
+	if visionless(model) {
 		prompt += noVisionNote
 	}
 	d := timeoutFor(name)
