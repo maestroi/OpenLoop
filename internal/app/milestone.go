@@ -156,7 +156,9 @@ func saveRejects(repo string, m map[string]int) {
 	}
 }
 
-func currentGoal(repo string) string { return goalSlug(firstGoalLine(filepath.Join(repo, findGoal(repo)))) }
+func currentGoal(repo string) string {
+	return goalSlug(firstGoalLine(filepath.Join(repo, findGoal(repo))))
+}
 
 func capContinue(o outcome, continues int) outcome {
 	if o == continueItem && continues >= maxContinues {
