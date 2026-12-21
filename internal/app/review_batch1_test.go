@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,5 +64,23 @@ func TestExplicitCompactionCountsOnce(t *testing.T) {
 `
 	if st := readEvents(strings.NewReader(ev), logx.NewLogger(filepath.Join(t.TempDir(), "l")), nil); st.compactions != 1 {
 		t.Fatalf("compactions = %d, want 1", st.compactions)
+	}
+}
+
+func TestPlayableNeedsACommittedTree(t *testing.T) {
+	dir := t.TempDir()
+	for _, a := range [][]string{{"init", "-q"}, {"commit", "-q", "--allow-empty", "-m", "x"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, a...)...).CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	events := []metricEvent{{Kind: "run-start"}}
+	os.WriteFile(filepath.Join(dir, "new.go"), []byte("x"), 0644)
+	if recordPlayable(dir, events) == nil {
+		t.Fatal("recorded a play of uncommitted work")
+	}
+	os.Remove(filepath.Join(dir, "new.go"))
+	if err := recordPlayable(dir, events); err != nil {
+		t.Fatal(err)
 	}
 }

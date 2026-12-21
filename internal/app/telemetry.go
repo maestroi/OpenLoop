@@ -221,6 +221,9 @@ func recordPlayable(repo string, events []metricEvent) error {
 	if len(events) == 0 || gitHead(repo) == "" {
 		return errors.New("no run metrics yet: the loop records them from its next start")
 	}
+	if gitDirty(repo) { // the event names HEAD, and what was played may not be HEAD (engineering review OL-34)
+		return errors.New("the project has uncommitted changes, so this play cannot be tied to a commit: record it once they are committed (a running loop commits between items)")
+	}
 	return recordMetric(repo, metricEvent{Kind: "human-playable"})
 }
 
