@@ -685,7 +685,7 @@ func goalMet(repo string, log *logx.Logger) bool {
 		verifiedKey = sourceKey(repo)
 	}
 	if err != nil {
-		log.Log("DONE claimed but verify.sh fails (%s); removing DONE", firstLines(tail(out, 300), 2))
+		log.Log("DONE claimed but verify.sh fails (%s); removing DONE", firstLines(tail(redact.RedactBare(out), 300), 2))
 		os.Remove(repo + "/DONE")
 		gitCommit(repo, "openloop: goal not met")
 		return false
@@ -1356,7 +1356,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	log.Log("%s", sessionSummary(name, model, st.elapsed().String(), st))
 	recordCommands(repo, name, st.sessionID, st.commands)
 	if err != nil {
-		log.Log("%s error: %v %s", name, err, firstLines(tail(errBuf.String(), 500), 3))
+		log.Log("%s error: %v %s", name, err, firstLines(tail(redact.RedactBare(errBuf.String()), 500), 3))
 		return false
 	}
 	return true

@@ -20,7 +20,7 @@ type Logger struct {
 }
 
 func NewLogger(path string) *Logger {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600) // only its owner (the loop and the web service share it)
 	if err != nil {
 		return &Logger{f: nil}
 	}
@@ -28,7 +28,7 @@ func NewLogger(path string) *Logger {
 }
 
 func (l *Logger) Log(format string, args ...interface{}) {
-	msg := redact.Redact(fmt.Sprintf(format, args...)) // every caller: provider output reached the log unredacted (OL-15)
+	msg := redact.RedactBare(fmt.Sprintf(format, args...)) // every caller: provider output reached the log unredacted (OL-15)
 	line := fmt.Sprintf("[%s] %s", time.Now().Format("2006-01-02T15:04:05"), msg)
 	fmt.Println(line)
 	if l.f != nil {

@@ -190,16 +190,16 @@ func readEvents(r io.Reader, log *logx.Logger, stop func(), opts ...func(*stats)
 			}
 			st.pendingRetry = e.Error.Type
 			if st.retries++; st.retries == 1 {
-				log.Log("WARN model call failing, opencode is retrying: %s: %s", e.Error.Type, tail(e.Error.Message, 120))
+				log.Log("WARN model call failing, opencode is retrying: %s: %s", e.Error.Type, tail(redact.RedactBare(e.Error.Message), 120)) // redact before the cut drops a label
 			}
 			if st.retries >= maxRetries && stop != nil {
 				st.endReason = "provider_retry_limit"
-				st.lastErr = e.Error.Type + ": " + tail(e.Error.Message, 120)
+				st.lastErr = e.Error.Type + ": " + tail(redact.RedactBare(e.Error.Message), 120)
 				log.Log("ABORT: %d retries in a row; model unreachable", st.retries)
 				stop()
 			}
 		case "error":
-			log.Log("ERROR event: %s", tail(sc.Text(), 300))
+			log.Log("ERROR event: %s", tail(redact.RedactBare(sc.Text()), 300))
 			st.lastErr = e.Error.Type + ": " + e.Error.Message
 			errKind := strings.ToLower(st.lastErr)
 			if strings.Contains(errKind, "output-limit") || strings.Contains(errKind, "outputlength") || strings.Contains(errKind, "output-length") || strings.Contains(errKind, "max_output_tokens") {
