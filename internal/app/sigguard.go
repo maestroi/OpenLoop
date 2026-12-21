@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"openloop/internal/logx"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // guardTERM keeps a stray SIGTERM from ending the loop or a bench run. Sessions run as the same user, and qwenban run G's
@@ -133,4 +135,34 @@ func boundScopes(show, unit string) (ids []string) {
 		}
 	}
 	return ids
+}
+
+// sessionScope names the transient scope pid runs in ("" outside one: no systemd, or not moved there yet).
+// systemd-run moves itself into the scope before it execs, so this waits up to 2s for that when sessions get scopes.
+func sessionScope(pid int) string {
+	for range 20 {
+		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+		if err != nil {
+			return ""
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			if u := path.Base(strings.TrimPrefix(l, "0::")); strings.HasPrefix(l, "0::") && strings.HasPrefix(u, "run-u") && strings.HasSuffix(u, ".scope") {
+				return u
+			}
+		}
+		if len(scopeProps()) == 0 {
+			return ""
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return ""
+}
+
+// endScope kills what a finished session left running in its scope: a check it started in the background outlives
+// opencode (its own process group escapes killGroup), and qwen8080's QA left sp07.sh running into the next items
+// (2026-12-21), so two sp07 runs shared the CPU and one ran past the time it was given.
+func endScope(scope string) {
+	if scope != "" {
+		exec.Command("systemctl", "--user", "kill", "--signal=KILL", scope).Run()
+	}
 }

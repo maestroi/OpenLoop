@@ -1102,6 +1102,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 		log.Log("could not start opencode")
 		return false
 	}
+	scope := sessionScope(cmd.Process.Pid)
 	var opts []func(*stats)
 	if name == "analyze" || name == "review" || name == "qa" { // read-only roles: no edits is their normal state
 		opts = append(opts, func(s *stats) { s.noEditLimit = 1 << 30 })
@@ -1163,6 +1164,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 		log.Log("ABORT: %s", lastSessionErr)
 	}
 	err = cmd.Wait()
+	endScope(scope)
 	lastSessionTimedOut = ctx.Err() == context.DeadlineExceeded
 	releaseSession(model, st.sessionID)
 	end := st.endReason

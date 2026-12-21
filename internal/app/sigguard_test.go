@@ -8,3 +8,9 @@ func TestBoundScopes(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSessionScopeOutsideScope(t *testing.T) {
+	if s := sessionScope(1 << 30); s != "" { // no such pid
+		t.Fatal(s)
+	}
+}
