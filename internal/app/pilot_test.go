@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -148,5 +150,36 @@ func TestPilotCompactBoundary(t *testing.T) {
 	e := parsePilotLine([]byte(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":27281,"post_tokens":10696}}`))
 	if len(e) != 1 || e[0].Kind != "result" || e[0].Text != "compacted 27k → 10k tokens" || e[0].Ctx != 10696 {
 		t.Fatalf("compact %+v", e)
+	}
+}
+
+// OL-16: simultaneous sends to one session start exactly one turn and append exactly one input.
+func TestPilotConcurrentSendsStartOneTurn(t *testing.T) {
+	c, _ := pilotFixture(t)
+	res, err := c.pilotSend("", apiBody{Text: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res["session"].(string)
+	pilotWait(id)
+	slow := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(slow, []byte("#!/bin/sh\ncat >/dev/null\nsleep 1\n"), 0755)
+	t.Setenv("OPENLOOP_OPERATOR_CMD", slow)
+	var wg sync.WaitGroup
+	var ok atomic.Int32
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := c.pilotSend("", apiBody{ID: id, Text: "again"}); err == nil {
+				ok.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	pilotWait(id)
+	b, _ := os.ReadFile(pilotLog(id))
+	if n := strings.Count(string(b), `"text":"again"`); ok.Load() != 1 || n != 1 {
+		t.Fatalf("%d sends started, %d inputs appended", ok.Load(), n)
 	}
 }

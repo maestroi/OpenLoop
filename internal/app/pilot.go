@@ -205,6 +205,25 @@ func (c *controller) pilotSend(_ string, b apiBody) (map[string]any, error) {
 	if pilotBusy(sess.ID) {
 		return nil, apiErr{409, "this session is still working: wait or stop it"}
 	}
+	// reserve the turn before any file changes: two sends could both pass the check above, append their input and
+	// rewrite the same input file (engineering review OL-16); a reservation is released only by the send that made it
+	pilotMu.Lock()
+	if pilotRunning[sess.ID] != nil {
+		pilotMu.Unlock()
+		return nil, apiErr{409, "this session is still working: wait or stop it"}
+	}
+	reserved, started := &exec.Cmd{}, false
+	pilotRunning[sess.ID] = reserved
+	pilotMu.Unlock()
+	defer func() {
+		if !started {
+			pilotMu.Lock()
+			if pilotRunning[sess.ID] == reserved {
+				delete(pilotRunning, sess.ID)
+			}
+			pilotMu.Unlock()
+		}
+	}()
 	allowPath := filepath.Join(pilotHome(), sess.ID+".allow")
 	for _, r := range b.Allow {
 		if r = strings.TrimSpace(r); r != "" && !strings.ContainsAny(r, "\r\n") {
@@ -277,14 +296,16 @@ func (c *controller) pilotSend(_ string, b apiBody) (map[string]any, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, apiErr{500, "cannot start " + name + ": " + err.Error()}
 	}
-	pilotRunning[sess.ID] = cmd
+	pilotRunning[sess.ID], started = cmd, true
 	go func() {
 		cmd.Wait()
 		if sess.Provider == "Local" { // opencode ends a turn without a result line
 			appendRegular(logPath, []byte(`{"type":"result","num_turns":0}`+"\n"))
 		}
 		pilotMu.Lock()
-		delete(pilotRunning, sess.ID)
+		if pilotRunning[sess.ID] == cmd { // only this turn's own entry
+			delete(pilotRunning, sess.ID)
+		}
 		pilotMu.Unlock()
 	}()
 	return map[string]any{"session": sess.ID}, nil

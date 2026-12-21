@@ -78,7 +78,7 @@ func waitForModel(model string, log *logx.Logger) bool {
 
 // Two opencode generations exist: one takes "--model provider/model#variant", the other a separate "--variant <name>" flag
 // (and rejects the '#' form with an "Unexpected server error"). OPENLOOP_VARIANT_STYLE=suffix|flag|none overrides detection.
-var variantStyle string // detected once; ponytail: package var since the loop is single-threaded
+var variantStyle = sync.OnceValue(detectVariantStyle) // once per process: the web service calls it from parallel pilot turns
 
 func detectVariantStyle() string {
 	switch v := os.Getenv("OPENLOOP_VARIANT_STYLE"); v {
@@ -108,10 +108,7 @@ func modelArgsFor(style, model string) []string {
 }
 
 func modelArgs(model string) []string {
-	if variantStyle == "" {
-		variantStyle = detectVariantStyle()
-	}
-	return modelArgsFor(variantStyle, model)
+	return modelArgsFor(variantStyle(), model)
 }
 
 // thinkingFlag: this opencode can put the model's reasoning into its JSON events (run --thinking).
