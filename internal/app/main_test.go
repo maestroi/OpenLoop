@@ -159,8 +159,38 @@ func TestBranchAndPush(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "b"), []byte("2"), 0644)
 	gitCommit(dir, "feat")
+	if got := git(remote, "branch", "--list", b); got != "" {
+		t.Fatalf("a commit alone must not publish (OL-05): %q", got)
+	}
+	gitPush(dir) // between items
 	if got := git(remote, "branch", "--list", b); !strings.Contains(got, b) {
 		t.Fatalf("branch not pushed: %q", got)
+	}
+
+	// someone else moved the remote branch: the loop never overwrites it, though a fetch moved its tracking ref too
+	other := t.TempDir()
+	git(other, "clone", "-q", "-b", b, remote, ".")
+	os.WriteFile(filepath.Join(other, "theirs"), []byte("x"), 0644)
+	git(other, "add", "-A")
+	git(other, "commit", "-qm", "theirs")
+	git(other, "push", "-q", "origin", b)
+	git(dir, "fetch", "-q", "origin")
+	theirs := strings.TrimSpace(git(remote, "rev-parse", b))
+	git(dir, "commit", "-q", "--amend", "-m", "rewritten")
+	gitPush(dir)
+	if got := strings.TrimSpace(git(remote, "rev-parse", b)); got != theirs {
+		t.Fatal("overwrote a commit someone else pushed")
+	}
+
+	// a session committed a secret itself: nothing is published while it is in the outgoing history
+	git(dir, "reset", "-q", "--hard", "origin/"+b)
+	os.WriteFile(filepath.Join(dir, ".env"), []byte("TOKEN=x"), 0644)
+	git(dir, "add", "-f", ".env")
+	git(dir, "commit", "-qm", "session commit")
+	os.WriteFile(publishedPath(dir), []byte(b+" "+theirs+"\n"), 0644) // the lease allows it: only the secret blocks
+	gitPush(dir)
+	if got := strings.TrimSpace(git(remote, "rev-parse", b)); got != theirs {
+		t.Fatal("pushed history carrying .env")
 	}
 	if got := git(remote, "branch", "--list", "main"); got != "" {
 		t.Fatalf("main must not be pushed: %q", got)

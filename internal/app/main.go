@@ -212,6 +212,9 @@ func Main() {
 	bad, idle, blockStreak := 0, 0, 0
 	exe := stampExe()
 	for {
+		// publish between items only: a failed attempt is reset by now, so no unverified wip, no solo work before its
+		// protected files are put back, and no checker's edits ever reach the remote (they did when every commit pushed)
+		gitPush(repo)
 		if exe.changed() { // between items: nothing is mid-attempt, so moving onto a new deploy loses nothing
 			log.Log("a new openloop binary was deployed; restarting onto it between items")
 			os.Remove(runMarker(repo))
@@ -1357,8 +1360,7 @@ func gitCommit(repo, msg string) {
 	// hooks off: a session with a shell could plant .git/hooks/pre-commit, which reset --hard never removes
 	commit := exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "commit", "-m", redact.Redact(msg))
 	commit.Run()
-	backupRepo(repo)
-	gitPush(repo)
+	backupRepo(repo) // local only: publishing is gitPush's, between items (engineering review OL-05)
 }
 
 // backupPath is a bare repo outside the project dir: a session's shell once ran `rm -rf pref and cp -r <repo> pref`
@@ -1459,28 +1461,56 @@ func pushRemote() string {
 
 var pushWarned bool
 
-// gitPush is best-effort backup of the openloop branch: no remote or a failure warns once per failing streak.
-// Only ever pushes an openloop/ branch. The loop rewrites its own branch (keepGreen drops a pushed wip), so it pushes
-// with a lease: it overwrites only what this clone pushed last (the remote-tracking ref), never a commit someone else pushed.
+// gitPush publishes the openloop branch: no remote or a failure warns once per failing streak. Only ever an openloop/
+// branch, and never history that carries a likely secret file anywhere in it (unstageSecrets sees only the loop's own
+// staged diff, not commits a session made itself). It overwrites the remote only while it still holds the commit this
+// loop published last (recorded in publishedPath; the remote-tracking ref is no lease: a fetch moves it).
 func gitPush(repo string) {
-	cur, _ := exec.Command("git", "-C", repo, "symbolic-ref", "--short", "HEAD").Output()
-	branch := strings.TrimSpace(string(cur))
+	branch := currentBranch(repo)
 	remote := pushRemote()
 	if !strings.HasPrefix(branch, "openloop/") || remote == "none" ||
 		exec.Command("git", "-C", repo, "remote", "get-url", remote).Run() != nil {
 		return
 	}
+	if bad := outgoingSecrets(repo, remote); len(bad) > 0 {
+		if !pushWarned {
+			pushWarned = true
+			fmt.Fprintf(os.Stderr, "WARN not pushing: commits not yet on %s add likely secret files: %s\n", remote, strings.Join(bad, ", "))
+		}
+		return
+	}
+	head := gitHead(repo)
+	args := []string{"-C", repo, "-c", "core.hooksPath=/dev/null", "push", "-u", remote, "HEAD:refs/heads/" + branch}
+	b, _ := os.ReadFile(publishedPath(repo))
+	if br, sha, ok := strings.Cut(strings.TrimSpace(string(b)), " "); ok && br == branch && sha != "" {
+		args = append(args, "--force-with-lease=refs/heads/"+branch+":"+sha)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", repo, "push", "--force-with-lease", "-u", remote, branch)
+	cmd := exec.CommandContext(ctx, "git", args...)
 	killGroup(cmd) // the ssh child (GIT_SSH_COMMAND runs via sh) outlived a git-only kill and held the pipe: a loop hung 1h50m
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		pushWarned = false
+		os.WriteFile(publishedPath(repo), []byte(branch+" "+head+"\n"), 0644)
 	} else if !pushWarned {
 		pushWarned = true
 		fmt.Fprintf(os.Stderr, "WARN push to %s failed (further failures silent): %s\n", remote, firstLines(string(out), 2))
 	}
+}
+
+func publishedPath(repo string) string { return gitSub(repo, "openloop-published") }
+
+// outgoingSecrets lists likely secret files touched by commits on HEAD that no ref of remote has.
+func outgoingSecrets(repo, remote string) []string {
+	out, _ := exec.Command("git", "-C", repo, "log", "--name-only", "--format=", "HEAD", "--not", "--remotes="+remote).Output()
+	var bad []string
+	for _, f := range strings.Split(string(out), "\n") {
+		if f != "" && secretName.MatchString(f) && !slices.Contains(bad, f) {
+			bad = append(bad, f)
+		}
+	}
+	return bad
 }
 
 func nextIncrement(path string) (string, int, error) {
