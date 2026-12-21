@@ -1693,7 +1693,9 @@ func sourceKey(repo string) string {
 		}
 		h.Write([]byte(l + "\n"))
 	}
-	toolchainKey(h, repo)
+	if !toolchainKey(h, repo) {
+		return "" // an unreadable tool VERSION: do not cache passes
+	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
@@ -1701,7 +1703,7 @@ func sourceKey(repo string) string {
 // (OL-25): PATH, each PATH folder's modification time (installing, upgrading or removing a binary there changes it) and
 // the versions of the downloaded release tools.
 // ponytail: folder mtimes miss a binary overwritten in place or a toolchain outside PATH (rustup's); hash the binaries if that bites.
-func toolchainKey(h io.Writer, repo string) {
+func toolchainKey(h io.Writer, repo string) bool {
 	fmt.Fprintf(h, "PATH=%s\n", os.Getenv("PATH"))
 	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
 		if fi, err := os.Stat(d); err == nil {
@@ -1710,9 +1712,14 @@ func toolchainKey(h io.Writer, repo string) {
 	}
 	vers, _ := filepath.Glob(gitSub(repo, "openloop-tools/*/VERSION"))
 	for _, v := range vers {
-		b, _ := os.ReadFile(v)
+		rel, _ := filepath.Rel(repo, v)
+		b, ok := readRegularIn(repo, filepath.Dir(rel), "VERSION") // a session could plant a FIFO or a link here
+		if !ok {
+			return false
+		}
 		fmt.Fprintf(h, "%s %s\n", filepath.Base(filepath.Dir(v)), strings.TrimSpace(string(b)))
 	}
+	return true
 }
 
 func acceptanceChecks(repo string) []check {

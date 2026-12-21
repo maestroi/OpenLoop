@@ -59,9 +59,10 @@ func TestOpenEvidence(t *testing.T) {
 	}
 	os.Symlink(outside, filepath.Join(ev, "ux", "out"))
 	os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(ev, "link.txt"))
+	os.Symlink("m2.png", filepath.Join(ev, "inside.txt")) // a link that stays inside the root is refused too
 	syscall.Mkfifo(filepath.Join(ev, "fifo.txt"), 0644)
 	for name, ok := range map[string]bool{"m2.png": true, "ux/s1/01-start.txt": true, "../x.txt": false, "ux/../../x.txt": false,
-		"ux/out/secret.txt": false, "link.txt": false, "fifo.txt": false, "/etc/x.txt": false, "a/b/c/d.txt": false} {
+		"ux/out/secret.txt": false, "link.txt": false, "inside.txt": false, "fifo.txt": false, "/etc/x.txt": false, "a/b/c/d.txt": false} {
 		f, got := openEvidence(repo, name)
 		if got {
 			f.Close()

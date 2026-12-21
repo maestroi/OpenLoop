@@ -40,3 +40,15 @@ func TestFailedReviewerLeavesNoEdits(t *testing.T) {
 		t.Fatalf("failed reviewer left edits:\n%s", out)
 	}
 }
+
+func TestReadRegularRefusesSiblingLink(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "config"), []byte("secret"), 0644)
+	os.Symlink("config", filepath.Join(d, "NOTES.md"))
+	if _, ok := readRegular(filepath.Join(d, "NOTES.md")); ok {
+		t.Fatal("readRegular followed a link to a sibling file")
+	}
+	if _, ok := readRegular(filepath.Join(d, "config")); !ok {
+		t.Fatal("readRegular refused a regular file")
+	}
+}

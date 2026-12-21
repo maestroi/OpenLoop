@@ -344,11 +344,17 @@ func openIn(root, dir, name string) (*os.File, bool) {
 		defer sub.Close()
 		r = sub
 	}
+	// os.Root follows a last-component link that stays inside it even with O_NOFOLLOW (NOTES.md -> .git/config), so
+	// Lstat first and require the opened file to be the one Lstat saw: no link, and no swap in between.
+	li, err := r.Lstat(name)
+	if err != nil || !li.Mode().IsRegular() {
+		return nil, false
+	}
 	f, err := r.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, false
 	}
-	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || !os.SameFile(li, st) {
 		f.Close()
 		return nil, false
 	}
