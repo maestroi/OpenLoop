@@ -1171,4 +1171,9 @@ func TestCheckoutLock(t *testing.T) {
 	if checkoutBusy(t.TempDir()) {
 		t.Fatal("no repo is not busy")
 	}
+	os.Remove(gitSub(dir, "openloop.lock"))
+	os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), gitSub(dir, "openloop.lock"))
+	if _, ok := lockCheckout(dir); ok {
+		t.Fatal("a symlinked lock file must not be followed")
+	}
 }

@@ -89,7 +89,13 @@ func Main() {
 			fmt.Fprintln(os.Stderr, "usage: openloop next-goal <repo> <goal-dir>")
 			os.Exit(2)
 		}
+		f, ok := lockCheckout(os.Args[2])
+		if !ok {
+			fmt.Fprintln(os.Stderr, "a loop process owns this checkout; stop it before starting the next goal")
+			os.Exit(1)
+		}
 		br, err := startNextGoal(os.Args[2], os.Args[3])
+		f.Close()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -848,12 +854,21 @@ func head(s string, n int) string {
 // never leaves it behind; a re-exec onto a new binary drops and retakes it (Go opens files close-on-exec).
 var checkoutLock *os.File
 
+// The lock file is opened without following a symlink and must still be the file at that path once locked: a lock on a
+// file someone replaced meanwhile would let two owners in.
 func lockCheckout(repo string) (*os.File, bool) {
-	f, err := os.OpenFile(gitSub(repo, "openloop.lock"), os.O_CREATE|os.O_RDWR, 0644)
+	p := gitSub(repo, "openloop.lock")
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0644)
 	if err != nil {
 		return nil, false
 	}
 	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		f.Close()
+		return nil, false
+	}
+	held, err1 := f.Stat()
+	now, err2 := os.Lstat(p)
+	if err1 != nil || err2 != nil || !held.Mode().IsRegular() || !os.SameFile(held, now) {
 		f.Close()
 		return nil, false
 	}

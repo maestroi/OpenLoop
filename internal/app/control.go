@@ -463,15 +463,18 @@ func (c *controller) startGoalDir(name, dir string) (map[string]any, error) {
 		return nil, apiErr{409, "stop the loop first"}
 	}
 	repo := env["REPO"]
-	// the unit is stopped, so a run marker is one a killed loop left behind (its defer never ran): qwengb's from
-	// 2026-12-19 refused the next goal with "loop is running"
-	if checkoutBusy(repo) {
-		return nil, apiErr{409, "a loop process still owns this checkout (outside its unit?); stop it first"}
-	}
-	os.Remove(runMarker(repo))
 	goalStart.Lock() // a shutdown waits for this: a restart mid-way left qwen8080 archived but never started (2026-12-14)
 	defer goalStart.Unlock()
 	defer withProjectSSH(env)()
+	// held through the archive and the new branch, released before the loop starts (it takes the lock itself)
+	lock, ok := lockCheckout(repo)
+	if !ok {
+		return nil, apiErr{409, "a loop process still owns this checkout (outside its unit?); stop it first"}
+	}
+	defer lock.Close() // idempotent with the release below
+	// the unit is stopped and no process holds the checkout, so a run marker is a killed loop's (its defer never ran):
+	// qwengb's from 2026-12-19 refused the next goal with "loop is running"
+	os.Remove(runMarker(repo))
 	if gitDirty(repo) { // before the record below: a resume resets to the recorded commit, so the tree must be ours
 		return nil, apiErr{409, "repo has uncommitted changes; commit or stash first"}
 	}
@@ -490,6 +493,7 @@ func (c *controller) startGoalDir(name, dir string) (map[string]any, error) {
 		}
 		return nil, apiErr{409, err.Error()}
 	}
+	lock.Close()
 	return c.finishGoalStart(name, dir, br)
 }
 
@@ -500,9 +504,15 @@ func (c *controller) resumeGoal(name string, env map[string]string, dir string) 
 		goalStart.Unlock()
 		return nil, apiErr{409, "the loop is running"}
 	}
+	lock, ok := lockCheckout(env["REPO"])
+	if !ok {
+		goalStart.Unlock()
+		return nil, apiErr{409, "a loop process owns the checkout"}
+	}
 	restore := withProjectSSH(env)
 	br, err := resumeGoalStart(env["REPO"], dir, env["OPENLOOP_GOAL_FROM"])
 	restore()
+	lock.Close()
 	goalStart.Unlock()
 	if err != nil {
 		return nil, err
