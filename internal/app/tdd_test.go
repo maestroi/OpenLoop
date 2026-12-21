@@ -3,6 +3,7 @@ package app
 import (
 	"openloop/internal/logx"
 	"os"
+	"path/filepath"
 	"os/exec"
 	"testing"
 )
@@ -81,4 +82,18 @@ func writeFile(t *testing.T, path, s string) {
 func execGit(dir string, args ...string) (string, error) {
 	out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
 	return string(out), err
+}
+
+// overlay never writes through a symlink a session committed into the tree it copies into.
+func TestOverlayStaysInsideTheWorktree(t *testing.T) {
+	repo, wt, outside := t.TempDir(), t.TempDir(), t.TempDir()
+	os.MkdirAll(filepath.Join(repo, "tests"), 0755)
+	os.WriteFile(filepath.Join(repo, "tests", "x_test.go"), []byte("evil"), 0644)
+	os.Symlink(outside, filepath.Join(wt, "tests")) // the committed tree has tests -> elsewhere
+	if overlay(repo, wt, []string{"tests/x_test.go"}) == nil {
+		t.Fatal("an escaping path must be an error, so the gate fails closed")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "x_test.go")); err == nil {
+		t.Fatal("wrote outside the worktree through a symlink")
+	}
 }

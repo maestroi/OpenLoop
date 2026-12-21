@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"openloop/internal/logx"
 	"openloop/internal/redact"
 	"os"
@@ -106,16 +108,9 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 		log.Log("tdd: UNAVAILABLE: cannot make a worktree (accepting unproven)")
 		return ""
 	}
-	for _, f := range changedFiles(repo, gitHead(repo)) {
-		if f == "" {
-			continue
-		}
-		if b, ok := readRegular(filepath.Join(repo, f)); ok {
-			os.MkdirAll(filepath.Dir(filepath.Join(green, f)), 0755)
-			os.WriteFile(filepath.Join(green, f), b, 0644)
-		} else {
-			os.Remove(filepath.Join(green, f))
-		}
+	if err := overlay(repo, green, changedFiles(repo, gitHead(repo))); err != nil {
+		drop(green)
+		return "TDD: cannot copy the change into a clean tree: " + err.Error()
 	}
 	out, ok, timedOut := run(green)
 	drop(green)
@@ -131,13 +126,8 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 		return ""
 	}
 	defer drop(wt)
-	for _, t := range tests { // the new tests, on top of the OLD source
-		data, err := os.ReadFile(filepath.Join(repo, t))
-		if err != nil {
-			continue
-		}
-		os.MkdirAll(filepath.Dir(filepath.Join(wt, t)), 0755)
-		os.WriteFile(filepath.Join(wt, t), data, 0644)
+	if err := overlay(repo, wt, tests); err != nil { // the new tests, on top of the OLD source
+		return "TDD: cannot copy the new tests onto the old code: " + err.Error()
 	}
 	out, ok, timedOut = run(wt)
 	if timedOut { // a hang is no assertion: the new test must fail on the old code, not wait forever
@@ -148,6 +138,36 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 	}
 	log.Log("tdd: red on old source, green on new, as required (%s)", firstLines(tail(out, 200), 1))
 	return ""
+}
+
+// overlay copies files from repo into the worktree wt (a file gone from repo is removed there). Both trees hold commits a
+// session made, so neither side is followed through a symlink: os.Root refuses any path that leaves wt, a link at the
+// final name is unlinked before the write, and a source that is not a regular file is not read.
+func overlay(repo, wt string, files []string) error {
+	root, err := os.OpenRoot(wt)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, f := range files {
+		if f == "" {
+			continue
+		}
+		if err := root.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		b, ok := readRegular(filepath.Join(repo, f))
+		if !ok {
+			continue // gone (or not a regular file): stays removed
+		}
+		if err := root.MkdirAll(filepath.Dir(f), 0755); err != nil {
+			return err
+		}
+		if err := root.WriteFile(f, b, 0644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // tddNote is added to every increment prompt when the gate is on.
