@@ -435,6 +435,9 @@ func (c *controller) startGoalDir(name, dir string) (map[string]any, error) {
 		return nil, apiErr{409, "stop the loop first"}
 	}
 	repo := env["REPO"]
+	// the unit is stopped, so a run marker is one a killed loop left behind (its defer never ran): qwengb's from
+	// 2026-12-19 refused the next goal with "loop is running"
+	os.Remove(runMarker(repo))
 	goalStart.Lock() // a shutdown waits for this: a restart mid-way left qwen8080 archived but never started (2026-12-14)
 	defer goalStart.Unlock()
 	defer withProjectSSH(env)()
