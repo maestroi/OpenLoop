@@ -181,6 +181,14 @@ func TestGoalQueueRetriesAFailedStart(t *testing.T) {
 		t.Fatal("a failed start must keep its queued goal")
 	}
 	busy = false
+	env, _ := c.readEnv(name)
+	rec := env["OPENLOOP_GOAL_PENDING"]
+	c.setEnv(name, map[string]string{"OPENLOOP_GOAL_PENDING": "-"}) // the same repo state without the controller's record
+	c.advanceQueue()
+	if f.active[name] {
+		t.Fatal("started from repo content alone, skipping the merge check")
+	}
+	c.setEnv(name, map[string]string{"OPENLOOP_GOAL_PENDING": rec})
 	c.advanceQueue()
 	if !f.active[name] || len(queuedGoals(c.projDir(), name)) != 0 {
 		t.Fatalf("the next poll should finish the start: active %v, queue %v", f.active[name], queuedGoals(c.projDir(), name))

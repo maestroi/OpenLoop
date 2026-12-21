@@ -123,6 +123,11 @@ func sessionOutcome(kept, headBefore, check, claim string, checkErr error) outco
 // title, walking, firing, doors) could take 8 sessions of ~an hour each, every one ending in a context abort.
 const maxContinues = 1
 
+// maxRejects: guard/QA reopens of a passing item before the next close counts as a failure (the ladder then escalates).
+const maxRejects = 2
+
+func capReject(o outcome, rejects int) bool { return o == closeItem && rejects >= maxRejects }
+
 func capContinue(o outcome, continues int) outcome {
 	if o == continueItem && continues >= maxContinues {
 		return failItem

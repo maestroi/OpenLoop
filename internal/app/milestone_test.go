@@ -232,6 +232,13 @@ func TestContinueCap(t *testing.T) {
 	}
 }
 
+// OL-20: a check that always passes and a QA that always rejects closed and reopened the item forever.
+func TestRejectCap(t *testing.T) {
+	if capReject(closeItem, maxRejects-1) || !capReject(closeItem, maxRejects) || capReject(continueItem, 99) {
+		t.Fatal("a close must turn into a failure after maxRejects reopens")
+	}
+}
+
 func TestHandoffPromptKeepsCommits(t *testing.T) {
 	if strings.Contains(handoffPrompt, "starts this increment from scratch") || !strings.Contains(handoffPrompt, "committed") {
 		t.Fatal("handoff prompt must say committed green work is kept")

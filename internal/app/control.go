@@ -458,7 +458,15 @@ func (c *controller) finishGoalStart(name, dir, br string) (map[string]any, erro
 	if err := c.setEnv(name, map[string]string{"OPENLOOP_GOAL": slug, "OPENLOOP_GOAL_BRANCH": br}); err != nil {
 		return nil, apiErr{500, err.Error()}
 	}
-	if _, err := c.start(name); err != nil {
+	// a start that fails is recorded outside the repo, at this exact commit: only that lets the queue finish it later
+	// without the merge check (repo content alone a session could forge); "-" clears it
+	pending := "-"
+	_, err := c.start(name)
+	if env, rerr := c.readEnv(name); rerr == nil && err != nil {
+		pending = filepath.Base(dir) + "@" + gitHead(env["REPO"])
+	}
+	c.setEnv(name, map[string]string{"OPENLOOP_GOAL_PENDING": pending})
+	if err != nil {
 		return map[string]any{
 			"name": name, "branch": br, "started": false,
 			"message": "Goal archived on " + br + ", but start failed: " + err.Error(),

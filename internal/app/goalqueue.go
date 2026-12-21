@@ -77,7 +77,9 @@ func (c *controller) advanceQueue() {
 		if want == "" || gh == "" {
 			continue
 		}
-		if halfStarted(repo, br, q[0]) {
+		// a half start is finished when the .env never learned the new branch, or when the controller itself recorded
+		// this very start as failed at this commit; anything else goes through the DONE and merge check below
+		if halfStarted(repo, br, q[0]) && (br != want || env["OPENLOOP_GOAL_PENDING"] == filepath.Base(q[0])+"@"+gitHead(repo)) {
 			// a start cut off after the new branch and goal commit landed (the web service restarted mid-way, qwen8080
 			// 2026-12-14), or whose loop failed to start (a busy slot): finish it without archiving again
 			if br != want { // the .env never learned the new branch: the finished goal's release was never tagged either
