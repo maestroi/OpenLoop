@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -48,15 +49,36 @@ func TestTrimEvidence(t *testing.T) {
 	}
 }
 
-func TestEvidencePath(t *testing.T) {
-	repo := t.TempDir()
+func TestOpenEvidence(t *testing.T) {
+	repo, outside := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("x"), 0644)
 	ev := filepath.Join(repo, ".git", "openloop-evidence")
 	os.MkdirAll(filepath.Join(ev, "ux", "s1"), 0755)
-	os.Symlink("/etc", filepath.Join(ev, "ux", "out"))
-	for name, ok := range map[string]bool{"m2.png": true, "ux/s1/01-start.txt": true, "../x.txt": false, "ux/../../x.txt": false, "ux/out/passwd.txt": false, "/etc/x.txt": false, "a/b/c/d.txt": false} {
-		if got := evidencePath(repo, name) != ""; got != ok {
-			t.Errorf("evidencePath(%q) allowed=%v, want %v", name, got, ok)
+	for _, n := range []string{"m2.png", "ux/s1/01-start.txt"} {
+		os.WriteFile(filepath.Join(ev, n), []byte("x"), 0644)
+	}
+	os.Symlink(outside, filepath.Join(ev, "ux", "out"))
+	os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(ev, "link.txt"))
+	syscall.Mkfifo(filepath.Join(ev, "fifo.txt"), 0644)
+	for name, ok := range map[string]bool{"m2.png": true, "ux/s1/01-start.txt": true, "../x.txt": false, "ux/../../x.txt": false,
+		"ux/out/secret.txt": false, "link.txt": false, "fifo.txt": false, "/etc/x.txt": false, "a/b/c/d.txt": false} {
+		f, got := openEvidence(repo, name)
+		if got {
+			f.Close()
 		}
+		if got != ok {
+			t.Errorf("openEvidence(%q) allowed=%v, want %v", name, got, ok)
+		}
+	}
+	// a replaced evidence folder pointing out of the checkout opens nothing
+	os.RemoveAll(ev)
+	os.Symlink(outside, ev)
+	if f, ok := openEvidence(repo, "secret.txt"); ok {
+		f.Close()
+		t.Error("a symlinked evidence folder escaped the checkout")
+	}
+	if readTailIn(repo, evidenceDir, "secret.txt", 100) != "" {
+		t.Error("listEvidence's read escaped the checkout")
 	}
 }
 

@@ -153,8 +153,11 @@ func (s mcpServer) call(t mcpTool, a map[string]string) (any, error) {
 		}
 		return mcpObject{"checks": proofRows(repo), "evidence": listEvidence(repo), "queued": queue}, nil
 	case "read_evidence":
-		path := evidencePath(repo, a["file"])
-		data, ok := readRegular(path)
+		path := a["file"]
+		if !evidenceNameRe.MatchString(path) {
+			return nil, fmt.Errorf("invalid or missing evidence")
+		}
+		data, ok := readRegularIn(repo, evidenceDir, path)
 		if !ok {
 			return nil, fmt.Errorf("invalid or missing evidence")
 		}
@@ -175,7 +178,7 @@ func (s mcpServer) call(t mcpTool, a map[string]string) (any, error) {
 	case "read_project_file":
 		for _, f := range viewable(repo) {
 			if f.Key == a["key"] {
-				if data, ok := readRegular(filepath.Join(repo, f.Name)); ok {
+				if data, ok := readRegularIn(repo, "", f.Name); ok {
 					return tail(string(data), 64000), nil
 				}
 			}

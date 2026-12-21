@@ -67,7 +67,7 @@ func TestRefreshToolsDownloads(t *testing.T) {
 	script := "#!/bin/sh\n" +
 		"case \" $* \" in\n" +
 		"*\" release view \"*) echo 'v0.2.0' ;;\n" +
-		"*\" release download \"*)\n" +
+		"*\" release download v0.2.0 \"*)\n" + // pinned to the tag it looked up (OL-25)
 		"  dir=\"\"\n" +
 		"  prev=\"\"\n" +
 		"  for a in \"$@\"; do\n" +

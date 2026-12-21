@@ -179,12 +179,13 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 		}
 		for _, f := range append(viewable(p.Repo), viewableWiki(p.Repo)...) { // only the fixed allow-list and the wiki's own listing; the client never picks a path
 			if f.Key == r.PathValue("key") {
-				path := p.Repo + "/" + f.Name
-				if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+				fh, ok := openIn(p.Repo, "", f.Name)
+				if !ok {
 					break
 				}
+				fh.Close()
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-				fmt.Fprint(w, redact.RedactBare(readTail(path, maxFileRead)))
+				fmt.Fprint(w, redact.RedactBare(readTailIn(p.Repo, "", f.Name, maxFileRead)))
 				return
 			}
 		}

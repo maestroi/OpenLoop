@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -49,25 +48,12 @@ func readLive(repo string) (liveState, bool) {
 }
 
 func serveEvidence(w http.ResponseWriter, repo, name string) {
-	p := evidencePath(repo, name)
-	if p == "" {
-		http.NotFound(w, nil)
-		return
-	}
-	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() { // a symlink here could point anywhere the service user can read
-		http.NotFound(w, nil)
-		return
-	}
-	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
+	f, ok := openEvidence(repo, name)
+	if !ok {
 		http.NotFound(w, nil)
 		return
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
-		http.NotFound(w, nil)
-		return
-	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	switch {
 	case strings.HasSuffix(name, ".ppm"):

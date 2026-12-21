@@ -140,7 +140,7 @@ func refreshOneTool(repo, p string, log *logx.Logger) string {
 		}
 		return "- " + p + " " + tag + ": download failed (no linux binary)"
 	}
-	cmd := exec.Command("gh", "release", "download", "-R", slug,
+	cmd := exec.Command("gh", "release", "download", tag, "-R", slug, // the tag looked up above, not whatever is latest now (OL-25)
 		"--pattern", "*linux*", "--pattern", "README*",
 		"-D", tmp, "--clobber")
 	dlErr := cmd.Run()

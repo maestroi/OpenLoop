@@ -30,6 +30,8 @@ const (
 	evidenceDirMax   = 10 << 20 // a folder above this loses its oldest files
 )
 
+const evidenceDir = ".git/openloop-evidence" // inside the checkout, as openIn's dir
+
 func evidenceRoot(repo string) string { return gitSub(repo, "openloop-evidence") }
 
 // walkEvidence visits the current goal's files (not goals/) with their slash-separated names.
@@ -61,7 +63,7 @@ func listEvidence(repo string) []evidenceFile {
 		}
 		f := evidenceFile{Name: name, Image: !strings.HasSuffix(name, ".txt"), Age: time.Since(fi.ModTime()).Round(time.Minute).String(), Mod: fi.ModTime()}
 		if !f.Image {
-			f.Text = readTail(filepath.Join(evidenceRoot(repo), name), 1500)
+			f.Text = readTailIn(repo, evidenceDir, name, 1500)
 		}
 		out = append(out, f)
 	})
@@ -69,21 +71,12 @@ func listEvidence(repo string) []evidenceFile {
 	return out
 }
 
-// evidencePath resolves a requested name to a file inside the evidence folder, or "" when it is not one.
-func evidencePath(repo, name string) string {
+// openEvidence opens a requested evidence name as a regular file inside the evidence folder, through openIn.
+func openEvidence(repo, name string) (*os.File, bool) {
 	if !evidenceNameRe.MatchString(name) {
-		return ""
+		return nil, false
 	}
-	root, err := filepath.EvalSymlinks(evidenceRoot(repo))
-	if err != nil {
-		return ""
-	}
-	p := filepath.Join(root, filepath.FromSlash(name))
-	dir, err := filepath.EvalSymlinks(filepath.Dir(p)) // a linked folder could point anywhere the service user can read
-	if err != nil || (dir != root && !strings.HasPrefix(dir, root+string(filepath.Separator))) {
-		return ""
-	}
-	return p
+	return openIn(repo, evidenceDir, name)
 }
 
 var termCodeRe = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Za-z]|[=>78])`)

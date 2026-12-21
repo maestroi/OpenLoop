@@ -51,6 +51,13 @@ func TestBackupRestore(t *testing.T) {
 	}
 }
 
+func TestBackupPathPerCheckout(t *testing.T) {
+	a, b := filepath.Join(t.TempDir(), "proj"), filepath.Join(t.TempDir(), "proj")
+	if backupPath(a) == backupPath(b) || backupPath(a) != backupPath(a+"/") {
+		t.Fatalf("same-named checkouts must not share a backup: %s %s", backupPath(a), backupPath(b))
+	}
+}
+
 func TestEmptyPlanDetection(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "PLAN.md")
@@ -1250,5 +1257,26 @@ func TestSessionThatNeverStartsLeavesNoStaleResult(t *testing.T) {
 	}
 	if !strings.HasPrefix(lastSessionErr, "launch:") || lastSessionText != "" || lastSessionID != "" || lastSessionTimedOut {
 		t.Fatalf("stale result: err %q text %q id %q timedOut %v", lastSessionErr, lastSessionText, lastSessionID, lastSessionTimedOut)
+	}
+}
+
+func TestSourceKeyCoversToolchain(t *testing.T) {
+	repo := t.TempDir()
+	exec.Command("git", "-C", repo, "init", "-q").Run()
+	os.WriteFile(repo+"/a.go", []byte("package a\n"), 0644)
+	exec.Command("git", "-C", repo, "add", "-A").Run()
+	exec.Command("git", "-C", repo, "commit", "-qm", "a").Run()
+	bin := t.TempDir()
+	t.Setenv("PATH", os.Getenv("PATH")+string(filepath.ListSeparator)+bin)
+	k1 := sourceKey(repo)
+	os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n"), 0755) // a toolchain installed or upgraded on PATH
+	os.Chtimes(bin, time.Now().Add(time.Hour), time.Now().Add(time.Hour))
+	tools := filepath.Join(repo, ".git", "openloop-tools", "chip")
+	os.MkdirAll(tools, 0755)
+	k2 := sourceKey(repo)
+	os.WriteFile(filepath.Join(tools, "VERSION"), []byte("v2\n"), 0644) // a downloaded release tool changed
+	k3 := sourceKey(repo)
+	if k1 == "" || k1 == k2 || k2 == k3 {
+		t.Fatalf("gate key ignores the toolchain: %q %q %q", k1, k2, k3)
 	}
 }

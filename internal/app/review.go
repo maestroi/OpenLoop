@@ -415,14 +415,16 @@ const maxRegularRead = 16 << 20 // NOTES.md is kilobytes; anything near this is 
 
 // readRegular reads path only if it is a regular file, checked on the opened handle (no symlink, no swap between check and read).
 func readRegular(path string) ([]byte, bool) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) // NONBLOCK: a planted FIFO must not hang the loop
-	if err != nil {
+	return readRegularIn(filepath.Dir(path), "", filepath.Base(path))
+}
+
+// readRegularIn is readRegular for name inside dir inside root (see openIn).
+func readRegularIn(root, dir, name string) ([]byte, bool) {
+	f, ok := openIn(root, dir, name) // NONBLOCK there: a planted FIFO must not hang the loop
+	if !ok {
 		return nil, false
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
-		return nil, false
-	}
 	data, err := io.ReadAll(io.LimitReader(f, maxRegularRead+1))
 	return data, err == nil && len(data) <= maxRegularRead
 }

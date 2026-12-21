@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"openloop/internal/logx"
 	"openloop/internal/ppm"
 	"openloop/internal/redact"
@@ -1409,10 +1410,16 @@ func gitCommit(repo, msg string) {
 }
 
 // backupPath is a bare repo outside the project dir: a session's shell once ran `rm -rf pref and cp -r <repo> pref`
-// and deleted a repo that had no remote, losing the whole run.
+// and deleted a repo that had no remote, losing the whole run. It is named after the checkout's absolute path, not its
+// folder name: two projects in folders of the same name shared one backup and could restore each other (OL-12).
 func backupPath(repo string) string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local/share/openloop/backup", filepath.Base(filepath.Clean(repo))+".git")
+	abs, err := filepath.Abs(repo)
+	if err != nil {
+		abs = filepath.Clean(repo)
+	}
+	sum := sha256.Sum256([]byte(abs))
+	return filepath.Join(home, ".local/share/openloop/backup", filepath.Base(abs)+"-"+hex.EncodeToString(sum[:])[:12]+".git")
 }
 
 // backupRepo mirrors every branch to backupPath after each commit (local, quick); the remote URL rides along in its config.
@@ -1686,7 +1693,26 @@ func sourceKey(repo string) string {
 		}
 		h.Write([]byte(l + "\n"))
 	}
+	toolchainKey(h, repo)
 	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// toolchainKey adds what the checks run with to a gate pass's key, so a pass is not reused after the toolchain changed
+// (OL-25): PATH, each PATH folder's modification time (installing, upgrading or removing a binary there changes it) and
+// the versions of the downloaded release tools.
+// ponytail: folder mtimes miss a binary overwritten in place or a toolchain outside PATH (rustup's); hash the binaries if that bites.
+func toolchainKey(h io.Writer, repo string) {
+	fmt.Fprintf(h, "PATH=%s\n", os.Getenv("PATH"))
+	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		if fi, err := os.Stat(d); err == nil {
+			fmt.Fprintf(h, "%s %d\n", d, fi.ModTime().UnixNano())
+		}
+	}
+	vers, _ := filepath.Glob(gitSub(repo, "openloop-tools/*/VERSION"))
+	for _, v := range vers {
+		b, _ := os.ReadFile(v)
+		fmt.Fprintf(h, "%s %s\n", filepath.Base(filepath.Dir(v)), strings.TrimSpace(string(b)))
+	}
 }
 
 func acceptanceChecks(repo string) []check {

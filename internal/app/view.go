@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -326,10 +327,43 @@ func parseTimeline(logTail string, n int) []timelineEvent {
 
 // ---- tail reading ----
 
+// openIn opens name inside dir, itself inside root, through os.Root, as the one path check every dashboard, evidence and
+// MCP read shares (OL-17): no symlink or ".." leaves root or dir (a replaced dir included), the last component is never
+// a link, a planted FIFO cannot block, and only a regular file opens.
+func openIn(root, dir, name string) (*os.File, bool) {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, false
+	}
+	defer r.Close()
+	if dir != "" && dir != "." {
+		sub, err := r.OpenRoot(dir)
+		if err != nil {
+			return nil, false
+		}
+		defer sub.Close()
+		r = sub
+	}
+	f, err := r.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, false
+	}
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		f.Close()
+		return nil, false
+	}
+	return f, true
+}
+
 // readTail returns at most maxBytes from the end of the file, starting at a line boundary ("" if unreadable).
 func readTail(path string, maxBytes int64) string {
-	f, err := os.Open(path)
-	if err != nil {
+	return readTailIn(filepath.Dir(path), "", filepath.Base(path), maxBytes)
+}
+
+// readTailIn is readTail for name inside dir inside root (see openIn).
+func readTailIn(root, dir, name string, maxBytes int64) string {
+	f, ok := openIn(root, dir, name)
+	if !ok {
 		return ""
 	}
 	defer f.Close()
