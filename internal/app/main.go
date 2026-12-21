@@ -808,6 +808,8 @@ func oneShot(repo string, log *logx.Logger, name, commitMsg, prompt string) bool
 			why = "verify.sh fails after it: " + firstLines(tail(out, 300), 2)
 		} else if w := review(repo, h, "bug-hunt: fix what fails, or claim DONE", log); w != "" {
 			why = "the reviewer rejected it: " + w
+		} else if p := changedProtected(repo, h); len(p) > 0 { // again: verify.sh and the reviewer ran in this tree since
+			why = "it changed " + strings.Join(p, ", ") + " while being checked"
 		}
 		if why != "" {
 			gitReset(repo, h)
@@ -1904,6 +1906,19 @@ func changedProtected(repo, base string) []string {
 			out = append(out, c)
 		}
 	}
+	// and the bytes themselves: git diff misses an edit hidden by an index flag (assume-unchanged, skip-worktree) and says
+	// nothing when it fails, so an exact-name file that differs from base, or that git cannot show, counts as changed
+	for _, f := range []string{goalFile, "GOAL.md", "verify.sh", "ACCEPTANCE.md"} {
+		disk, onDisk := readRegular(filepath.Join(repo, f))
+		_, statErr := os.Lstat(filepath.Join(repo, f))
+		was, err := exec.Command("git", "-C", repo, "show", base+":"+f).Output()
+		inBase := err == nil
+		if (statErr == nil) != inBase || (inBase && (!onDisk || !bytes.Equal(disk, was))) {
+			if !slices.Contains(out, f) {
+				out = append(out, f)
+			}
+		}
+	}
 	return out
 }
 
@@ -1914,6 +1929,8 @@ func restoreProtected(repo, base string) []string {
 	var put, failed []string
 	var created, changed []string
 	for _, f := range changedProtected(repo, base) {
+		// an index flag would keep the restore out of the commit
+		exec.Command("git", "-C", repo, "update-index", "--no-assume-unchanged", "--no-skip-worktree", "--", f).Run()
 		if exec.Command("git", "-C", repo, "cat-file", "-e", base+":"+f).Run() != nil {
 			created = append(created, f)
 		} else {

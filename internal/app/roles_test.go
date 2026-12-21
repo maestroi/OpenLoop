@@ -112,6 +112,18 @@ func TestOneShotWritePolicy(t *testing.T) {
 		t.Fatalf("a renamed-away ACCEPTANCE.md must come back: %q", show(dir, "ACCEPTANCE.md"))
 	}
 
+	dir = session(t, "git update-index --assume-unchanged GOAL.md; echo hijacked > GOAL.md; echo 'package main // fix2' > main.go")
+	oneShot(dir, log, "bug-hunt", "openloop: bug-hunt", "hunt")
+	if b, _ := os.ReadFile(filepath.Join(dir, "GOAL.md")); strings.Contains(string(b), "hijacked") {
+		t.Fatal("an edit hidden by assume-unchanged must still be put back")
+	}
+
+	dir = session(t, "printf -- '- [X] M1 x\\n- [ ] M1c more\\n' > PLAN.md")
+	oneShot(dir, log, "split", "openloop: split increment", "split it")
+	if p := show(dir, "PLAN.md"); strings.Contains(p, "[X]") {
+		t.Fatalf("an upper-case done mark is a done mark: %q", p)
+	}
+
 	if roleGuard("devops", []string{"web/src/App.vue"}) == "" || roleGuard("devops", []string{"src/x.tsx"}) == "" {
 		t.Fatal("DevOps may not change Vue or TSX source")
 	}

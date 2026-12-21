@@ -131,8 +131,12 @@ func untick(base, cur string) (string, int) {
 		return s
 	}
 	var done []string // ponytail: O(lines²), plans are a few hundred lines
+	ticked := func(l string) bool { // "- [X]" counts as done too (markdown takes either case)
+		s := strings.TrimSpace(l)
+		return strings.HasPrefix(s, "- [x]") || strings.HasPrefix(s, "- [X]")
+	}
 	for _, l := range strings.Split(base, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), "- [x]") {
+		if ticked(l) {
 			done = append(done, key(l))
 		}
 	}
@@ -147,8 +151,8 @@ func untick(base, cur string) (string, int) {
 	}
 	lines, n := strings.Split(cur, "\n"), 0
 	for i, l := range lines {
-		if strings.HasPrefix(strings.TrimSpace(l), "- [x]") && !wasDone(l) {
-			lines[i], n = strings.Replace(l, "- [x]", "- [ ]", 1), n+1
+		if ticked(l) && !wasDone(l) {
+			lines[i], n = strings.Replace(strings.Replace(l, "- [X]", "- [ ]", 1), "- [x]", "- [ ]", 1), n+1
 		}
 	}
 	return strings.Join(lines, "\n"), n
