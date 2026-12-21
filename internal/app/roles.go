@@ -13,9 +13,9 @@ import (
 
 // Role-tagged plan items: `- [ ] [ux] ...` and `- [ ] [devops] ...` run a different prompt in a fresh context.
 // Everything after the session (verify, reviewer, QA) is the same as for any increment; roleGuard limits what they may touch.
-// the optional prefix is a numbering label ("P3.", "9a."); a "fix: [ux] ..." item is a builder's fix that a play filed, and as a
+// the optional prefix is a label ("P3.", "9a.", "M14") with no colon; a "fix: [ux] ..." item is a builder's fix that a play filed, and as a
 // play it could only touch NOTES.md/PLAN.md: qwengb re-ran one 5 times on the tester (2026-12-21)
-var roleRe = regexp.MustCompile(`(?i)^\s*(?:\S+\.\s+)?\[(ux|devops)\]`)
+var roleRe = regexp.MustCompile(`(?i)^\s*(?:[^\s:]+\s+)?\[(ux|devops)\]`)
 
 func roleOf(line string) string {
 	if m := roleRe.FindStringSubmatch(line); m != nil {
