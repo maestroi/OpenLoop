@@ -61,7 +61,7 @@ func safeName(s string) string {
 func ownPushes(runs []ghRun, slug string) []ghRun {
 	var out []ghRun
 	for _, r := range runs {
-		if r.HeadRepo.FullName == slug {
+		if r.HeadRepo.FullName == slug && (r.Event == "push" || r.Event == "pull_request") {
 			out = append(out, r)
 		}
 	}
@@ -150,10 +150,10 @@ func ciState(repo, sha string) string {
 	var r struct {
 		Runs []ghRun `json:"workflow_runs"`
 	}
-	if ghGet(fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?head_sha=%s&per_page=20", slug, sha), &r) != nil {
+	if ghGet(fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?head_sha=%s&per_page=100", slug, sha), &r) != nil {
 		return ""
 	}
-	return ciVerdict(ownPushes(r.Runs, slug), failedSteps)
+	return ciVerdict(ownPushes(r.Runs, slug), failedSteps) // ponytail: first page only; 100 runs on one sha is far past real use
 }
 
 // ciLatest is the CI verdict for the newest commit of the branch with a finished run ("" if none or unreadable).

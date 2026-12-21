@@ -45,6 +45,13 @@ func TestCIUntrustedNames(t *testing.T) {
 	if got := ownPushes([]ghRun{{Name: "a"}, {Name: "b"}}, "o/r"); len(got) != 0 {
 		t.Error("fork run kept")
 	}
+	own := []ghRun{{Event: "push"}, {Event: "pull_request"}, {Event: "issue_comment"}, {Event: "workflow_run"}}
+	for i := range own {
+		own[i].HeadRepo.FullName = "o/r"
+	}
+	if got := ownPushes(own, "o/r"); len(got) != 2 {
+		t.Errorf("only push and pull_request runs count: %d", len(got))
+	}
 }
 
 func TestGhLogLine(t *testing.T) {
