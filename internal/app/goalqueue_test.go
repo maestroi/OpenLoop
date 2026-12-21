@@ -97,6 +97,7 @@ func TestGoalQueueResumesAHalfStart(t *testing.T) {
 	g := filepath.Join(c.projDir(), name+".goals", "03-z80")
 	os.MkdirAll(g, 0755)
 	os.WriteFile(filepath.Join(g, "GOAL.md"), []byte("# Goal\nThe z80 goal for this project.\n"), 0644)
+	c.setEnv(name, map[string]string{"OPENLOOP_GOAL_PENDING": "03-z80", "OPENLOOP_GOAL_FROM": currentBranch(repo) + "@" + gitHead(repo)})
 	br, err := startNextGoal(repo, g) // then the process died: nothing after it ran
 	if err != nil {
 		t.Fatal(err)
@@ -195,5 +196,59 @@ func TestGoalQueueRetriesAFailedStart(t *testing.T) {
 	}
 	if n := strings.Count(gitOut(repo, "log", "--format=%s"), "goal: archive"); n != 1 {
 		t.Fatalf("the goal was archived %d times:\n%s", n, gitOut(repo, "log", "--format=%s"))
+	}
+}
+
+// OL-07: the controller records a goal start before it touches the repo; a start cut off at any step is finished from
+// that record, archiving once. Without the record, the same repo state starts nothing (no skipping the merge check).
+func TestGoalQueueResumesEachCutOffStep(t *testing.T) {
+	for _, step := range []string{"before archive", "after archive", "after new branch", "no record"} {
+		t.Run(step, func(t *testing.T) {
+			c, f := newTestCtl(t)
+			repo, _, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+			name := "cut"
+			os.MkdirAll(c.projDir(), 0755)
+			os.WriteFile(c.envPath(name), []byte("REPO="+repo+"\nPROJECT_REMOTE_URL=git@github.com:me/emu.git\nOPENLOOP_GOAL_BRANCH=openloop/2026-01-01-r1\n"), 0600)
+			g := filepath.Join(c.projDir(), name+".goals", "03-z80")
+			os.MkdirAll(g, 0755)
+			os.WriteFile(filepath.Join(g, "GOAL.md"), []byte("# Goal\nThe z80 goal for this project.\n"), 0644)
+			defer func(old func(string, string, string) bool) { prMerged = old }(prMerged)
+			prMerged = func(string, string, string) bool { return false } // a resume must not need the merge check again
+			old, sha := currentBranch(repo), gitHead(repo)
+			if step != "no record" {
+				c.setEnv(name, map[string]string{"OPENLOOP_GOAL_PENDING": "03-z80", "OPENLOOP_GOAL_FROM": old + "@" + sha})
+			}
+			switch step {
+			case "before archive": // it had moved files, not committed
+				gitRun(repo, "mv", "GOAL.md", "OLD-GOAL.md")
+			default:
+				br, err := startNextGoal(repo, g)
+				if err != nil {
+					t.Fatal(err)
+				}
+				gitRun(repo, "checkout", "-q", "-f", old)
+				gitRun(repo, "branch", "-D", br)
+				if step == "after new branch" {
+					gitRun(repo, "checkout", "-q", "-b", br)
+				}
+			}
+			c.advanceQueue()
+			if step == "no record" {
+				if f.active[name] {
+					t.Fatal("started without the controller's record")
+				}
+				return
+			}
+			env, _ := c.readEnv(name)
+			if !f.active[name] || len(queuedGoals(c.projDir(), name)) != 0 || env["OPENLOOP_GOAL_PENDING"] != "-" {
+				t.Fatalf("not resumed: active %v queue %v env %v", f.active[name], queuedGoals(c.projDir(), name), env)
+			}
+			if g, _ := os.ReadFile(filepath.Join(repo, "GOAL.md")); !strings.Contains(string(g), "z80 goal") || gitDirty(repo) {
+				t.Fatalf("goal %q, dirty %v", g, gitDirty(repo))
+			}
+			if n := strings.Count(gitOut(repo, "log", "--format=%s"), "goal: archive"); n != 1 {
+				t.Fatalf("archived %d times:\n%s", n, gitOut(repo, "log", "--format=%s"))
+			}
+		})
 	}
 }

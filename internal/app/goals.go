@@ -155,32 +155,7 @@ func startNextGoal(repo, goalDir string) (string, error) {
 		return "", fmt.Errorf("not on a branch")
 	}
 
-	remote := pushRemote()
-	if remote != "none" {
-		exec.Command("git", "-C", repo, "fetch", "-q", remote).Run()
-	}
-
-	prURL := ""
-	merged := false
-	{
-		c := exec.Command("gh", "pr", "list", "--head", oldBranch, "--state", "merged", "--json", "state,url", "--jq", `.[0]|.state+" "+.url`) // see prMerged
-		c.Dir = repo
-		if out, err := c.Output(); err == nil {
-			parts := strings.SplitN(strings.TrimSpace(string(out)), " ", 2)
-			if len(parts) > 0 && parts[0] == "MERGED" {
-				merged = true
-			}
-			if len(parts) > 1 {
-				prURL = parts[1]
-			}
-		}
-	}
-
-	def := defaultBranch(repo)
-	base := oldBranch
-	if merged && def != "" && remote != "none" {
-		base = remote + "/" + def
-	}
+	merged, prURL := goalPR(repo, oldBranch)
 
 	// Capture RESULT.md before moving PLAN files (planWithArchive reads the root).
 	note := resultNote(repo, oldBranch, prURL)
@@ -242,7 +217,35 @@ func startNextGoal(repo, goalDir string) (string, error) {
 	if _, err := os.Stat(filepath.Join(repo, "GOAL.md")); err == nil {
 		return "", fmt.Errorf("archive commit did not land: GOAL.md still at repo root")
 	}
+	return startArchivedGoal(repo, goalDir, oldBranch, folderName, merged)
+}
 
+// goalPR fetches and reports whether branch's PR is merged, and its URL (see prMerged).
+func goalPR(repo, branch string) (merged bool, url string) {
+	if remote := pushRemote(); remote != "none" {
+		exec.Command("git", "-C", repo, "fetch", "-q", remote).Run()
+	}
+	c := exec.Command("gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "state,url", "--jq", `.[0]|.state+" "+.url`)
+	c.Dir = repo
+	if out, err := c.Output(); err == nil {
+		parts := strings.SplitN(strings.TrimSpace(string(out)), " ", 2)
+		merged = parts[0] == "MERGED"
+		if len(parts) > 1 {
+			url = parts[1]
+		}
+	}
+	return merged, url
+}
+
+// startArchivedGoal is the part of a goal start after the archive commit (HEAD, on oldBranch): the new branch and the
+// goal commit. resumeGoalStart calls it for a start cut off right after the archive.
+func startArchivedGoal(repo, goalDir, oldBranch, folderName string, merged bool) (string, error) {
+	newGoalPath := filepath.Join(goalDir, "GOAL.md")
+	remote, def := pushRemote(), defaultBranch(repo)
+	base := oldBranch
+	if merged && def != "" && remote != "none" {
+		base = remote + "/" + def
+	}
 	archived := func(err error) error {
 		return fmt.Errorf("archive commit already landed; %w", err)
 	}
@@ -285,6 +288,70 @@ func startNextGoal(repo, goalDir string) (string, error) {
 
 	moveEvidence(repo, folderName)
 	return newBranch, nil
+}
+
+// resumeGoalStart finishes a goal start the controller recorded before it began (from: "<branch>@<sha>", the approved
+// tip) and that was cut off, and returns the new goal's branch. The step it stopped after is read from the repo:
+// nothing archived yet, archive committed, new branch made without its goal commit, or goal commit landed. Anything
+// else means the repo moved on, and a person finishes it.
+func resumeGoalStart(repo, goalDir, from string) (string, error) {
+	oldBranch, sha, _ := strings.Cut(from, "@")
+	if oldBranch == "" || sha == "" {
+		return "", fmt.Errorf("no recorded starting point for the goal start")
+	}
+	git := func(args ...string) error {
+		out, err := exec.Command("git", append([]string{"-C", repo, "-c", "core.hooksPath=/dev/null"}, args...)...).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("git %s: %v: %s", args[0], err, firstLines(string(out), 2))
+		}
+		return nil
+	}
+	cur := currentBranch(repo)
+	if cur != oldBranch && halfStarted(repo, cur, goalDir) { // only the .env, the queue and the loop start are missing
+		tagMergedGoal(repo, oldBranch, nil)
+		moveEvidence(repo, filepath.Base(lastOf(goalDirs(repo))))
+		return cur, nil
+	}
+	if cur != oldBranch { // the new branch exists but its goal commit never landed: drop it, back to the archive
+		if !strings.HasPrefix(cur, "openloop/") {
+			return "", fmt.Errorf("on %q, neither the recorded branch %s nor a new goal branch", cur, oldBranch)
+		}
+		if err := git("checkout", "-q", "-f", oldBranch); err != nil {
+			return "", err
+		}
+		if err := git("branch", "-D", cur); err != nil {
+			return "", err
+		}
+	}
+	head := gitHead(repo)
+	switch {
+	case head == sha: // cut off before the archive commit: put back whatever it had moved, then start over
+		if err := git("reset", "-q", "--hard", sha); err != nil {
+			return "", err
+		}
+		if err := git("clean", "-qfd", "-e", "openloop.log"); err != nil {
+			return "", err
+		}
+		return startNextGoal(repo, goalDir)
+	case gitOut(repo, "rev-parse", "HEAD^") == sha && strings.HasPrefix(gitOut(repo, "log", "-1", "--format=%s"), "goal: archive "):
+		if err := git("reset", "-q", "--hard", "HEAD"); err != nil {
+			return "", err
+		}
+		folder := ""
+		for _, f := range strings.Split(gitOut(repo, "show", "--name-only", "--format=", "HEAD"), "\n") {
+			if rest, ok := strings.CutPrefix(f, "goals/"); ok {
+				folder, _, _ = strings.Cut(rest, "/")
+				break
+			}
+		}
+		if folder == "" {
+			return "", fmt.Errorf("the archive commit names no goals/ folder")
+		}
+		tagMergedGoal(repo, oldBranch, nil)
+		merged, _ := goalPR(repo, oldBranch)
+		return startArchivedGoal(repo, goalDir, oldBranch, folder, merged)
+	}
+	return "", fmt.Errorf("the repo moved on since the recorded goal start (HEAD %.7s, recorded %.7s on %s); finish it by hand", head, sha, oldBranch)
 }
 
 // checkoutNewGoalBranch creates openloop/<date>-<slug>, or -<n> if that name is taken (cap 50).

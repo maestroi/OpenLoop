@@ -344,10 +344,30 @@ func (c *controller) start(name string) (map[string]any, error) {
 	if err := c.endpointFree(name, env); err != nil {
 		return nil, err
 	}
+	if err := c.recordFirstBranch(name, env); err != nil {
+		return nil, err
+	}
 	if out, err := c.Sys("start", "openloop@"+name); err != nil {
 		return nil, apiErr{500, "systemctl start failed: " + firstLines(out, 2)}
 	}
 	return map[string]any{"name": name, "state": "running", "message": "Started."}, nil
+}
+
+// recordFirstBranch: a project's first goal never had its branch recorded (the loop names it itself), so the queue,
+// which fails closed without one, could never advance it (engineering review OL-07). At an operator's start the
+// controller puts the repo on its openloop/ branch and records it; later goals record theirs in finishGoalStart.
+func (c *controller) recordFirstBranch(name string, env map[string]string) error {
+	repo := env["REPO"]
+	if env["OPENLOOP_GOAL_BRANCH"] != "" || !repoReady(repo) {
+		return nil
+	}
+	br := currentBranch(repo)
+	if !strings.HasPrefix(br, "openloop/") {
+		if br = ensureBranch(repo); br == "" {
+			return apiErr{500, "cannot switch " + repo + " to an openloop/ branch"}
+		}
+	}
+	return c.setEnv(name, map[string]string{"OPENLOOP_GOAL_BRANCH": br, "OPENLOOP_GOAL": goalSlug(firstGoalLine(filepath.Join(repo, findGoal(repo))))})
 }
 
 func (c *controller) stop(name string) (map[string]any, error) {
@@ -441,11 +461,42 @@ func (c *controller) startGoalDir(name, dir string) (map[string]any, error) {
 	goalStart.Lock() // a shutdown waits for this: a restart mid-way left qwen8080 archived but never started (2026-12-14)
 	defer goalStart.Unlock()
 	defer withProjectSSH(env)()
+	if gitDirty(repo) { // before the record below: a resume resets to the recorded commit, so the tree must be ours
+		return nil, apiErr{409, "repo has uncommitted changes; commit or stash first"}
+	}
+	// the intent goes outside the repo before the repo changes: the queue resumes a cut-off start only from this
+	// record (engineering review OL-07), never from repo content alone, which a session could forge
+	from := currentBranch(repo) + "@" + gitHead(repo)
+	if err := c.setEnv(name, map[string]string{"OPENLOOP_GOAL_PENDING": filepath.Base(dir), "OPENLOOP_GOAL_FROM": from}); err != nil {
+		return nil, apiErr{500, err.Error()}
+	}
 	br, err := startNextGoal(repo, dir)
 	if err != nil {
+		if gitHead(repo) == from[strings.LastIndex(from, "@")+1:] { // failed before the archive commit: undo, nothing pending
+			exec.Command("git", "-C", repo, "reset", "-q", "--hard").Run()
+			exec.Command("git", "-C", repo, "clean", "-qfd", "-e", "openloop.log").Run()
+			c.clearGoalPending(name)
+		}
 		return nil, apiErr{409, err.Error()}
 	}
 	return c.finishGoalStart(name, dir, br)
+}
+
+// resumeGoal finishes a queued goal start that the controller recorded and that was cut off.
+func (c *controller) resumeGoal(name string, env map[string]string, dir string) (map[string]any, error) {
+	goalStart.Lock()
+	restore := withProjectSSH(env)
+	br, err := resumeGoalStart(env["REPO"], dir, env["OPENLOOP_GOAL_FROM"])
+	restore()
+	goalStart.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return c.finishGoalStart(name, dir, br)
+}
+
+func (c *controller) clearGoalPending(name string) {
+	c.setEnv(name, map[string]string{"OPENLOOP_GOAL_PENDING": "-", "OPENLOOP_GOAL_FROM": "-"})
 }
 
 // goalStart is held while a next goal is being started; the web service takes it before it exits.
@@ -458,14 +509,11 @@ func (c *controller) finishGoalStart(name, dir, br string) (map[string]any, erro
 	if err := c.setEnv(name, map[string]string{"OPENLOOP_GOAL": slug, "OPENLOOP_GOAL_BRANCH": br}); err != nil {
 		return nil, apiErr{500, err.Error()}
 	}
-	// a start that fails is recorded outside the repo, at this exact commit: only that lets the queue finish it later
-	// without the merge check (repo content alone a session could forge); "-" clears it
-	pending := "-"
+	// a start that fails keeps the pending record, so the queue finishes it at a later poll
 	_, err := c.start(name)
-	if env, rerr := c.readEnv(name); rerr == nil && err != nil {
-		pending = filepath.Base(dir) + "@" + gitHead(env["REPO"])
+	if err == nil {
+		c.clearGoalPending(name)
 	}
-	c.setEnv(name, map[string]string{"OPENLOOP_GOAL_PENDING": pending})
 	if err != nil {
 		return map[string]any{
 			"name": name, "branch": br, "started": false,

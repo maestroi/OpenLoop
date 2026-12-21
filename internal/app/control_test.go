@@ -321,3 +321,19 @@ func TestIdeasAPI(t *testing.T) {
 		t.Fatalf("admin read: %d %s", code, body)
 	}
 }
+
+// OL-07: a first goal's branch was never recorded, so the queue could never advance a new project.
+func TestStartRecordsTheFirstGoalBranch(t *testing.T) {
+	c, f := newTestCtl(t)
+	if _, err := c.create("alpha", brief, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.start("alpha"); err != nil || !f.active["alpha"] {
+		t.Fatalf("start: %v", err)
+	}
+	env, _ := c.readEnv("alpha")
+	br := env["OPENLOOP_GOAL_BRANCH"]
+	if !strings.HasPrefix(br, "openloop/") || currentBranch(env["REPO"]) != br || env["OPENLOOP_GOAL"] == "" {
+		t.Fatalf("recorded %q, repo on %q, goal %q", br, currentBranch(env["REPO"]), env["OPENLOOP_GOAL"])
+	}
+}
