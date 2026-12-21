@@ -100,6 +100,18 @@ func TestOneShotWritePolicy(t *testing.T) {
 		t.Fatalf("a bug-hunt that leaves verify.sh red must keep nothing: main %q", show(dir, "main.go"))
 	}
 
+	dir = session(t, "printf -- '- [x] M1 x\\n- [ ] M1b more\\n' > PLAN.md")
+	oneShot(dir, log, "split", "openloop: split increment", "split it")
+	if p := show(dir, "PLAN.md"); strings.Contains(p, "[x]") || !strings.Contains(p, "M1b") {
+		t.Fatalf("a split must not mark items done: %q", p)
+	}
+
+	dir = session(t, "git mv ACCEPTANCE.md hidden.md; git commit -qm hide")
+	oneShot(dir, log, "bug-hunt", "openloop: bug-hunt", "hunt")
+	if show(dir, "ACCEPTANCE.md") != "M1" {
+		t.Fatalf("a renamed-away ACCEPTANCE.md must come back: %q", show(dir, "ACCEPTANCE.md"))
+	}
+
 	if roleGuard("devops", []string{"web/src/App.vue"}) == "" || roleGuard("devops", []string{"src/x.tsx"}) == "" {
 		t.Fatal("DevOps may not change Vue or TSX source")
 	}

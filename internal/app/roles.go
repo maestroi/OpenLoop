@@ -98,8 +98,10 @@ func keepOnlyAllowed(repo, head string, keep func(string) bool, msg string) []st
 		}
 		if !keep(f) {
 			dropped = append(dropped, f)
-		} else if b, err := os.ReadFile(filepath.Join(repo, f)); err == nil {
+		} else if b, ok := readRegular(filepath.Join(repo, f)); ok { // never through a symlink a session planted
 			saved[f] = b
+		} else {
+			dropped = append(dropped, f)
 		}
 	}
 	if len(dropped) == 0 {
