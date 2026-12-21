@@ -204,6 +204,10 @@ func ciWait(repo string) string {
 	}
 }
 
+// ciRequired: OPENLOOP_CI=required makes "no CI to judge" (not on GitHub, no run, unreadable API) block the DONE gate;
+// by default it does not, so offline and private projects stay usable.
+func ciRequired() bool { return os.Getenv("OPENLOOP_CI") == "required" }
+
 // ciWaitMax leaves a check two minutes of its limit (OPENLOOP_CHECK_TIMEOUT) after the wait, never under 8 minutes.
 func ciWaitMax() time.Duration { return max(8*time.Minute, checkTimeout-2*time.Minute) }
 
@@ -218,6 +222,10 @@ func runCI(args []string) {
 	if v == "" || v == "green" {
 		fmt.Println("ci: green" + map[bool]string{true: " (no CI to judge)"}[v == ""])
 		os.Exit(0)
+	}
+	if v == "" && ciRequired() {
+		fmt.Println("ci: no readable CI verdict for HEAD, and OPENLOOP_CI=required")
+		os.Exit(1)
 	}
 	if v == "pending" {
 		fmt.Printf("ci: no verdict yet: CI on HEAD still runs after %s\n", ciWaitMax())
@@ -278,6 +286,9 @@ func queueCI(repo, planPath string, wait bool, log *logx.Logger) bool {
 	} else {
 		v = ciLatest(repo)
 	}
+	if wait && v == "" && ciRequired() {
+		v = "no readable CI verdict for HEAD (OPENLOOP_CI=required: not on GitHub, no run, or the API could not be read)"
+	}
 	if v == "" || v == "green" || v == "none" || (!wait && v == "pending") {
 		return false
 	}
@@ -287,7 +298,8 @@ func queueCI(repo, planPath string, wait bool, log *logx.Logger) bool {
 	log.Log("CI is red: %s", tail(v, 300))
 	os.WriteFile(ciLogPath(repo), []byte(failedLog(repo, v)), 0644)
 	if !queueRegression(planPath, "ci", ciItem(v)) {
-		return false
+		// the fix item is queued already: nothing new to commit, but the DONE gate must still see red, not a pass
+		return wait
 	}
 	gitCommit(repo, "openloop: CI fails, fix queued")
 	return true

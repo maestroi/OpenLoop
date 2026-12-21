@@ -1,6 +1,12 @@
 package app
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"openloop/internal/logx"
+
 	"strings"
 	"testing"
 	"time"
@@ -69,5 +75,28 @@ func TestCIWaitMaxFollowsCheckLimit(t *testing.T) {
 		if checkTimeout = lim; ciWaitMax() != want {
 			t.Errorf("limit %s: wait %s, want %s", lim, ciWaitMax(), want)
 		}
+	}
+}
+
+// OL-19: a red CI at the DONE gate passed once its fix item was already queued (queueRegression returned false), and
+// OPENLOOP_CI=required makes "no CI to judge" block instead of pass.
+func TestQueueCIKeepsTheGateRed(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "openloop/x").Run()
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [ ] M1 x\n"), 0644)
+	gitCommit(dir, "base")
+	log := logx.NewLogger(filepath.Join(t.TempDir(), "log"))
+	if queueCI(dir, dir+"/PLAN.md", true, log) {
+		t.Fatal("no GitHub remote and CI not required: nothing to judge, the gate passes")
+	}
+	t.Setenv("OPENLOOP_CI", "required")
+	if !queueCI(dir, dir+"/PLAN.md", true, log) {
+		t.Fatal("required CI with no verdict must keep the gate red")
+	}
+	if !queueCI(dir, dir+"/PLAN.md", true, log) {
+		t.Fatal("still red with its fix item already queued")
+	}
+	if p, _ := os.ReadFile(dir + "/PLAN.md"); strings.Count(string(p), "regression [ci]") != 1 {
+		t.Fatalf("one fix item: %s", p)
 	}
 }
