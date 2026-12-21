@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"regexp"
 	"strings"
@@ -88,5 +89,25 @@ func TestEmbeddedIndexAssetsResolve(t *testing.T) {
 		if a.Code != 200 {
 			t.Errorf("index.html names %s, served %d", m[1], a.Code)
 		}
+	}
+}
+
+// OL-23: each row looked itself up in a fresh controller list, so N projects cost N² systemctl probes per response.
+func TestProjectListProbesEachUnitOnce(t *testing.T) {
+	c, f := newTestCtl(t)
+	const n = 5
+	for i := range n {
+		if _, err := c.create(fmt.Sprintf("p%d", i), brief, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := 0
+	c.Sys = func(args ...string) (string, error) { calls++; return f.run(args...) }
+	h := newHandler(webCfg{Projects: func() []project { return loadProjects(c.projDir()) }, Token: "viewer-token", AdminToken: "admin-token-0123456789", Ctl: c})
+	req := httptest.NewRequest("GET", "/api/projects", nil)
+	req.Header.Set("Authorization", "Bearer admin-token-0123456789")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if calls > 2*n { // is-active, and is-failed for a stopped unit
+		t.Fatalf("%d systemctl calls for %d projects", calls, n)
 	}
 }

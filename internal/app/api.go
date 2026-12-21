@@ -71,13 +71,20 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 		}
 		return p, ok
 	}
-	ctlState := func(name string) string {
+	// ctlView is one controller snapshot per request: looking each row up in a fresh list() ran every project's
+	// systemctl probes once per row, N² per response (engineering review OL-23)
+	ctlView := func() map[string]projView {
+		m := map[string]projView{}
 		if cfg.Ctl != nil {
 			for _, pv := range cfg.Ctl.list() {
-				if pv.Name == name && (pv.State == "awaiting-key" || pv.State == "failed") {
-					return pv.State
-				}
+				m[pv.Name] = pv
 			}
+		}
+		return m
+	}
+	ctlState := func(views map[string]projView, name string) string {
+		if pv, ok := views[name]; ok && (pv.State == "awaiting-key" || pv.State == "failed") {
+			return pv.State
 		}
 		return ""
 	}
@@ -101,17 +108,15 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			PubKey   string   `json:"pubKey,omitempty"`
 			Assets   []string `json:"assets,omitempty"`
 		}
+		views := ctlView()
 		var managed map[string]projView
-		if cfg.Ctl != nil && role(r) == roleAdmin {
-			managed = map[string]projView{}
-			for _, pv := range cfg.Ctl.list() {
-				managed[pv.Name] = pv
-			}
+		if role(r) == roleAdmin {
+			managed = views
 		}
 		rows := []row{}
 		for _, p := range uniqueNames(cfg.Projects()) {
 			o := overviewOf(p)
-			if s := ctlState(p.Name); s != "" {
+			if s := ctlState(views, p.Name); s != "" {
 				o.State = s
 			}
 			rw := row{Name: p.Name, State: o.State, Done: o.Done, Open: o.Open, Blocked: o.Blocked, Milestones: o.Milestones}
@@ -128,7 +133,7 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 	mux.HandleFunc("GET /api/projects/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := proj(w, r); ok {
 			o := overviewOf(p)
-			if s := ctlState(p.Name); s != "" {
+			if s := ctlState(ctlView(), p.Name); s != "" {
 				o.State = s
 			}
 			writeJSON(w, o)
