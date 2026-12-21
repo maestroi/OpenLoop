@@ -316,6 +316,11 @@ func resumeGoalStart(repo, goalDir, from string) (string, error) {
 		if !strings.HasPrefix(cur, "openloop/") {
 			return "", fmt.Errorf("on %q, neither the recorded branch %s nor a new goal branch", cur, oldBranch)
 		}
+		// only a branch with nothing of its own: at the archive commit (or behind it), or at the default branch it was cut from
+		def := pushRemote() + "/" + defaultBranch(repo)
+		if gitRun(repo, "merge-base", "--is-ancestor", "HEAD", oldBranch) != nil && (defaultBranch(repo) == "" || gitHead(repo) != gitOut(repo, "rev-parse", def)) {
+			return "", fmt.Errorf("%s has commits of its own; not dropping it, finish the goal start by hand", cur)
+		}
 		if err := git("checkout", "-q", "-f", oldBranch); err != nil {
 			return "", err
 		}

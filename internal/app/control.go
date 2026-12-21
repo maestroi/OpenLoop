@@ -350,6 +350,14 @@ func (c *controller) start(name string) (map[string]any, error) {
 	if out, err := c.Sys("start", "openloop@"+name); err != nil {
 		return nil, apiErr{500, "systemctl start failed: " + firstLines(out, 2)}
 	}
+	if p := env["OPENLOOP_GOAL_PENDING"]; p != "" && p != "-" {
+		// any loop start ends a pending goal start (an operator may start it by hand after a failed one): a record
+		// left behind would later let the queue "resume" over the work this loop does
+		if !strings.ContainsAny(p, "/\\") && p != "." && p != ".." {
+			os.RemoveAll(filepath.Join(c.projDir(), name+".goals", p))
+		}
+		c.clearGoalPending(name)
+	}
 	return map[string]any{"name": name, "state": "running", "message": "Started."}, nil
 }
 
@@ -473,9 +481,9 @@ func (c *controller) startGoalDir(name, dir string) (map[string]any, error) {
 	br, err := startNextGoal(repo, dir)
 	if err != nil {
 		if gitHead(repo) == from[strings.LastIndex(from, "@")+1:] { // failed before the archive commit: undo, nothing pending
-			exec.Command("git", "-C", repo, "reset", "-q", "--hard").Run()
-			exec.Command("git", "-C", repo, "clean", "-qfd", "-e", "openloop.log").Run()
-			c.clearGoalPending(name)
+			if gitRun(repo, "reset", "-q", "--hard") == nil && gitRun(repo, "clean", "-qfd", "-e", "openloop.log") == nil {
+				c.clearGoalPending(name)
+			}
 		}
 		return nil, apiErr{409, err.Error()}
 	}
@@ -485,6 +493,10 @@ func (c *controller) startGoalDir(name, dir string) (map[string]any, error) {
 // resumeGoal finishes a queued goal start that the controller recorded and that was cut off.
 func (c *controller) resumeGoal(name string, env map[string]string, dir string) (map[string]any, error) {
 	goalStart.Lock()
+	if c.isActive(name) {
+		goalStart.Unlock()
+		return nil, apiErr{409, "the loop is running"}
+	}
 	restore := withProjectSSH(env)
 	br, err := resumeGoalStart(env["REPO"], dir, env["OPENLOOP_GOAL_FROM"])
 	restore()
@@ -510,10 +522,7 @@ func (c *controller) finishGoalStart(name, dir, br string) (map[string]any, erro
 		return nil, apiErr{500, err.Error()}
 	}
 	// a start that fails keeps the pending record, so the queue finishes it at a later poll
-	_, err := c.start(name)
-	if err == nil {
-		c.clearGoalPending(name)
-	}
+	_, err := c.start(name) // a successful start clears the pending record
 	if err != nil {
 		return map[string]any{
 			"name": name, "branch": br, "started": false,

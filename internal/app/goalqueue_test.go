@@ -252,3 +252,43 @@ func TestGoalQueueResumesEachCutOffStep(t *testing.T) {
 		})
 	}
 }
+
+// A start that failed and was then started by hand: the record goes with that start, so a later poll can never
+// "resume" over the loop's work; and a resume never drops a new branch that has commits of its own.
+func TestGoalPendingNeverOutlivesAStart(t *testing.T) {
+	c, f := newTestCtl(t)
+	repo, _, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+	name := "manual"
+	os.MkdirAll(c.projDir(), 0755)
+	os.WriteFile(c.envPath(name), []byte("REPO="+repo+"\nPROJECT_REMOTE_URL=git@github.com:me/emu.git\nOPENLOOP_GOAL_BRANCH=openloop/2026-01-01-r1\n"), 0600)
+	g := filepath.Join(c.projDir(), name+".goals", "03-z80")
+	os.MkdirAll(g, 0755)
+	os.WriteFile(filepath.Join(g, "GOAL.md"), []byte("# Goal\nThe z80 goal for this project.\n"), 0644)
+	defer func(old func(string, string, string) bool) { prMerged = old }(prMerged)
+	prMerged = func(string, string, string) bool { return true }
+	busy := true
+	c.Sys = func(args ...string) (string, error) {
+		if args[0] == "start" && busy {
+			return "", errors.New("slot busy")
+		}
+		return f.run(args...)
+	}
+	c.advanceQueue() // archived, start failed: pending
+	busy = false
+	if _, err := c.start(name); err != nil {
+		t.Fatal(err)
+	}
+	if env, _ := c.readEnv(name); env["OPENLOOP_GOAL_PENDING"] != "-" || len(queuedGoals(c.projDir(), name)) != 0 {
+		t.Fatalf("a hand start left the record or the queued goal: %v", env)
+	}
+
+	// a forged or stale record over a branch with its own work: refused, branch kept
+	old := gitOut(repo, "rev-parse", "HEAD")
+	gitRun(repo, "checkout", "-q", "-b", "openloop/work")
+	os.WriteFile(filepath.Join(repo, "work.txt"), []byte("x"), 0644)
+	gitRun(repo, "add", "work.txt")
+	gitRun(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "work")
+	if _, err := resumeGoalStart(repo, g, "openloop/2026-01-01-r1@"+old); err == nil || currentBranch(repo) != "openloop/work" {
+		t.Fatalf("dropped a branch with work: %v, on %s", err, currentBranch(repo))
+	}
+}
