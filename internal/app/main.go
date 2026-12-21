@@ -630,6 +630,7 @@ func pause(bad *int, log *logx.Logger) bool {
 // goalMet trusts a DONE file only on a clean committed tree with no open tickets, verify.sh green and every acceptance
 // check green (CHECKS.md and each closed item's own check); otherwise it removes DONE. A failing check is queued.
 func goalMet(repo string, log *logx.Logger) bool {
+	os.Remove(acceptedPath(repo)) // a DONE claim is an input: only a gate that passes below records acceptance
 	if _, err := os.Stat(repo + "/DONE"); err != nil {
 		return false
 	}
@@ -649,6 +650,7 @@ func goalMet(repo string, log *logx.Logger) bool {
 	if gitDirty(repo) { // judge the committed candidate, not a half-written tree
 		gitCommit(repo, "openloop: commit the DONE candidate")
 	}
+	candidate := gitHead(repo)
 	log.Log("DONE claimed: running verify.sh and every acceptance check, earlier goals' included, before the goal counts as met (this can take a while)")
 	defer liveWork(repo, "done gate", "DONE claimed: running verify.sh and every acceptance check (no model; this can take a while)")()
 	verifiedKey = ""
@@ -695,9 +697,35 @@ func goalMet(repo string, log *logx.Logger) bool {
 		gitCommit(repo, "openloop: goal not met (CI fails)")
 		return false
 	}
+	if gitHead(repo) != candidate {
+		log.Log("HEAD moved during the DONE gate (%.7s -> %.7s); judging the new candidate next round", candidate, gitHead(repo))
+		return false
+	}
+	recordAccepted(repo, candidate)
 	log.Log("goal met (DONE + verify.sh and every acceptance check green); stopping")
 	logMetric(repo, metricEvent{Kind: "goal-verified"}, log)
 	return true
+}
+
+// acceptedPath holds the one commit the DONE gate accepted (engineering review OL-01). DONE is committed and pushed before
+// the gate runs, so a stop or crash mid-gate left an unverified claim that the dashboard, the goal queue and the bench
+// merge took for a met goal; they now require this record to name HEAD. New work moves HEAD, which voids it.
+// ponytail: it lives in .git, which sessions can write; isolating the worker (OL-02) is what makes it unforgeable.
+func acceptedPath(repo string) string { return gitSub(repo, "openloop-accepted") }
+
+func recordAccepted(repo, sha string) {
+	tmp := acceptedPath(repo) + ".tmp"
+	if os.WriteFile(tmp, []byte(sha+"\n"), 0644) == nil {
+		os.Rename(tmp, acceptedPath(repo))
+	}
+}
+
+// goalAccepted: the DONE gate accepted exactly the checked-out commit, and that commit holds DONE.
+func goalAccepted(repo string) bool {
+	b, err := os.ReadFile(acceptedPath(repo))
+	head := gitHead(repo)
+	return err == nil && head != "" && strings.TrimSpace(string(b)) == head &&
+		exec.Command("git", "-C", repo, "cat-file", "-e", "HEAD:DONE").Run() == nil
 }
 
 // changedFiles lists files that differ from head (committed or not), plus untracked ones.

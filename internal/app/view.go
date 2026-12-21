@@ -796,7 +796,7 @@ func loopState(repo, lastLine string) string {
 		return "waiting"
 	case loopPIDOf(repo) > 0:
 		return "running"
-	case fileExists(repo + "/DONE"):
+	case goalAccepted(repo): // a DONE file alone is only a claim
 		return "done"
 	}
 	return "stopped"

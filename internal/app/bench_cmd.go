@@ -238,7 +238,7 @@ func (c *controller) benchFinished(name string) bool {
 		return false
 	}
 	repo, br := env["REPO"], env["OPENLOOP_GOAL_BRANCH"]
-	return gitOut(repo, "symbolic-ref", "--short", "HEAD") == br && gitOut(repo, "cat-file", "-t", "HEAD:DONE") == "blob" &&
+	return gitOut(repo, "symbolic-ref", "--short", "HEAD") == br && goalAccepted(repo) &&
 		prMerged(repo, ghRepoOf(env["PROJECT_REMOTE_URL"]), br)
 }
 

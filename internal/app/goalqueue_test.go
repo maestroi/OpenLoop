@@ -292,3 +292,36 @@ func TestGoalPendingNeverOutlivesAStart(t *testing.T) {
 		t.Fatalf("dropped a branch with work: %v, on %s", err, currentBranch(repo))
 	}
 }
+
+// OL-01: DONE is committed and pushed before the gate runs; a loop stopped mid-gate left a claim that the queue, the
+// bench merge and the dashboard read as a met goal. Only the gate's record of the exact HEAD counts.
+func TestUnverifiedDoneIsOnlyAClaim(t *testing.T) {
+	c, f := newTestCtl(t)
+	repo, _, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+	if !goalAccepted(repo) || loopState(repo, "") != "done" {
+		t.Fatal("the fixture's gate-accepted goal must count")
+	}
+	os.Remove(acceptedPath(repo)) // stopped mid-gate: DONE is in HEAD, no acceptance
+	if goalAccepted(repo) || loopState(repo, "") == "done" {
+		t.Fatal("a DONE claim without the gate's record counted")
+	}
+	name := "claimy"
+	os.MkdirAll(c.projDir(), 0755)
+	os.WriteFile(c.envPath(name), []byte("REPO="+repo+"\nPROJECT_REMOTE_URL=git@github.com:me/emu.git\nOPENLOOP_GOAL_BRANCH="+currentBranch(repo)+"\n"), 0600)
+	g := filepath.Join(c.projDir(), name+".goals", "03-next")
+	os.MkdirAll(g, 0755)
+	os.WriteFile(filepath.Join(g, "GOAL.md"), []byte("# Goal\nThe next goal for this project.\n"), 0644)
+	defer func(old func(string, string, string) bool) { prMerged = old }(prMerged)
+	prMerged = func(string, string, string) bool { return true }
+	c.advanceQueue()
+	if f.active[name] {
+		t.Fatal("the queue advanced on an unverified DONE claim")
+	}
+	recordAccepted(repo, gitHead(repo))
+	os.WriteFile(filepath.Join(repo, "more.txt"), []byte("new work\n"), 0644)
+	gitRun(repo, "add", "more.txt")
+	gitRun(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "new work")
+	if goalAccepted(repo) {
+		t.Fatal("new work must void the acceptance")
+	}
+}

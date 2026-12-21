@@ -82,6 +82,7 @@ func nextGoalFixture(t *testing.T, ghState string, mergeToMain bool) (repo, goal
 	git(repo, "add", "-A")
 	git(repo, "commit", "-qm", "old goal")
 	git(repo, "push", "-q", "-u", "origin", oldBranch)
+	recordAccepted(repo, gitHead(repo)) // the DONE gate passed on this commit
 
 	if mergeToMain {
 		git(repo, "push", "-q", "origin", oldBranch+":main")

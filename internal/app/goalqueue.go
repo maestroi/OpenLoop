@@ -87,7 +87,7 @@ func (c *controller) advanceQueue() {
 			}
 			continue
 		}
-		if br != want || exec.Command("git", "-C", repo, "cat-file", "-e", "HEAD:DONE").Run() != nil || !prMerged(repo, gh, br) {
+		if br != want || !goalAccepted(repo) || !prMerged(repo, gh, br) {
 			continue
 		}
 		res, err := c.startGoalDir(p.Name, q[0])
@@ -165,7 +165,7 @@ func (c *controller) benchMerge(name string, env map[string]string) bool {
 	if err != nil || token == "" || want == "" || gh == "" || gitOut(repo, "symbolic-ref", "--short", "HEAD") != want {
 		return false
 	}
-	if exec.Command("git", "-C", repo, "cat-file", "-e", "HEAD:DONE").Run() != nil || prMerged(repo, gh, want) {
+	if !goalAccepted(repo) || prMerged(repo, gh, want) { // never merge an unverified DONE claim
 		return false
 	}
 	err = mergePR(repo, gh, want, gitHead(repo), token)
