@@ -42,6 +42,13 @@ func TestTddRedGreen(t *testing.T) {
 	if why := tdd(dir, head, "x", log); why != "" {
 		t.Fatalf("a test that fails on the old code must be accepted: %s", why)
 	}
+	t.Setenv("OPENLOOP_TDD_CMD", "go test ./... && touch planted")
+	if why := tdd(dir, head, "x", log); why != "" {
+		t.Fatalf("still red then green: %s", why)
+	}
+	if _, err := os.Stat(dir + "/planted"); err == nil {
+		t.Fatal("the gate's test run changed the checkout it judges")
+	}
 	// a failure on the old code that the new code shares (a broken command, a missing tool) is no red evidence (OL-31)
 	t.Setenv("OPENLOOP_TDD_CMD", "go test ./... && false")
 	if tdd(dir, head, "x", log) == "" {
@@ -49,7 +56,12 @@ func TestTddRedGreen(t *testing.T) {
 	}
 	t.Setenv("OPENLOOP_TDD_CMD", "")
 	writeFile(t, dir+"/package.json", "{}")
-	if tddCmd(dir) != "" {
+	if tddCmd(dir, head) != "go test ./..." {
+		t.Fatal("the session's new manifest must not change the judge")
+	}
+	git("add", "-A")
+	git("commit", "-qm", "two kinds")
+	if tddCmd(dir, gitHead(dir)) != "" {
 		t.Fatal("two project kinds: no guessed command")
 	}
 	t.Setenv("OPENLOOP_TDD", "")

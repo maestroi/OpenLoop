@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"openloop/internal/logx"
+	"openloop/internal/redact"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,14 +23,16 @@ var (
 	testRe = regexp.MustCompile(`(^|/)(tests?/|test_[^/]*\.py$)|_test\.(go|py)$|\.(test|spec)\.(js|jsx|mjs|ts|tsx)$`)
 )
 
-func tddCmd(repo string) string {
+// tddCmd reads the project kind from base, the commit before the session: the session must not pick its own judge
+// (adding a second manifest made the command ambiguous, and the gate then accepted unproven).
+func tddCmd(repo, base string) string {
 	if c := os.Getenv("OPENLOOP_TDD_CMD"); c != "" {
 		return c
 	}
 	// one project kind, or none: a map once picked among several at random (engineering review OL-31)
 	var found []string
 	for _, k := range [][2]string{{"Cargo.toml", "cargo test --workspace"}, {"go.mod", "go test ./..."}, {"package.json", "npm test --silent"}} {
-		if _, err := os.Stat(filepath.Join(repo, k[0])); err == nil {
+		if exec.Command("git", "-C", repo, "cat-file", "-e", base+":"+k[0]).Run() == nil {
 			found = append(found, k[1])
 		}
 	}
@@ -65,7 +68,7 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 	if len(tests) == 0 {
 		return "TDD: source changed (" + strings.Join(src, ", ") + ") but no test file was added or changed. Write the failing test first, in its own file (Rust: tests/<name>.rs), see it fail, then make the change."
 	}
-	cmd := tddCmd(repo)
+	cmd := tddCmd(repo, head)
 	if cmd == "" {
 		log.Log("tdd: UNAVAILABLE: no single test command for this project (none or several kinds); set OPENLOOP_TDD_CMD (accepting unproven)")
 		return ""
@@ -89,21 +92,38 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 		defer cancel()
 		c := exec.CommandContext(ctx, "sh", "-c", cmd)
 		c.Dir = wt
-		c.Env = append(os.Environ(), "CARGO_TARGET_DIR="+filepath.Join(gitSub(repo, "openloop-red-target")))
+		c.Env = append(childEnv(os.Environ()), "CARGO_TARGET_DIR="+filepath.Join(gitSub(repo, "openloop-red-target")))
 		killGroup(c)
 		out, err := c.CombinedOutput()
 		return string(out), err == nil, ctx.Err() != nil
 	}
 	// green first: the same command on the new code must pass, or a failure on the old code tells nothing (a missing
 	// compiler, a broken command or an unrelated failure fails both)
-	// (in the checkout itself, as verify.sh runs: the very files judged here, committed or not)
-	out, ok, timedOut := run(repo)
-	if timedOut {
-		log.Log("tdd: UNAVAILABLE: the tests timed out on the new code (accepting unproven)")
+	// (in a worktree holding the checkout's current files, committed or not: tests run here must not change the tree
+	// that is then committed)
+	green := worktree(gitHead(repo))
+	if green == "" {
+		log.Log("tdd: UNAVAILABLE: cannot make a worktree (accepting unproven)")
 		return ""
 	}
+	for _, f := range changedFiles(repo, gitHead(repo)) {
+		if f == "" {
+			continue
+		}
+		if b, ok := readRegular(filepath.Join(repo, f)); ok {
+			os.MkdirAll(filepath.Dir(filepath.Join(green, f)), 0755)
+			os.WriteFile(filepath.Join(green, f), b, 0644)
+		} else {
+			os.Remove(filepath.Join(green, f))
+		}
+	}
+	out, ok, timedOut := run(green)
+	drop(green)
+	if timedOut { // the session's own tests can hang: that is no pass
+		return "TDD: `" + cmd + "` ran out of time (10 min) on the new code; keep the tests fast and bounded"
+	}
 	if !ok {
-		return "TDD: `" + cmd + "` fails on the new code itself, so its failure on the old code proves nothing:\n" + tail(out, 400)
+		return "TDD: `" + cmd + "` fails on the new code itself, so its failure on the old code proves nothing:\n" + tail(redact.RedactBare(out), 400)
 	}
 	wt := worktree(head)
 	if wt == "" {
@@ -120,9 +140,8 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 		os.WriteFile(filepath.Join(wt, t), data, 0644)
 	}
 	out, ok, timedOut = run(wt)
-	if timedOut {
-		log.Log("tdd: UNAVAILABLE: the tests timed out on the old code (accepting unproven)")
-		return ""
+	if timedOut { // a hang is no assertion: the new test must fail on the old code, not wait forever
+		return "TDD: the new tests (" + strings.Join(tests, ", ") + ") hang on the code from before this change instead of failing; give them a timeout and an assertion"
 	}
 	if ok {
 		return "TDD: the new tests (" + strings.Join(tests, ", ") + ") PASS on the code from before this change, so they do not prove it. A test must fail first. Make it assert the behaviour you are adding."
