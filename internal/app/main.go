@@ -137,7 +137,7 @@ func Main() {
 	defer log.Close()
 	log.Project = filepath.Base(repo)
 	guardTERM(func(m string) { log.Log("%s", m) })
-	boundSSH() // a project's GIT_SSH_COMMAND (its deploy key) has no timeouts: qwen8080 hung 84m in `git fetch` (2026-12-14)
+	boundSSH()             // a project's GIT_SSH_COMMAND (its deploy key) has no timeouts: qwen8080 hung 84m in `git fetch` (2026-12-14)
 	stopStaleSessions(log) // before recovery: a dead run's session scope could still be writing the tree recovery resets
 	recoverLeftover(repo, log)
 	if gitDirty(repo) {
