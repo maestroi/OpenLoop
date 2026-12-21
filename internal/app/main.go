@@ -465,7 +465,7 @@ func Main() {
 				return ok
 			}
 			if role == "ux" {
-				if d := keepOnlyAllowed(repo, headBefore, uxMayWrite); len(d) > 0 {
+				if d := keepOnlyAllowed(repo, headBefore, uxMayWrite, "openloop: tester notes (writes outside NOTES.md/PLAN.md dropped)"); len(d) > 0 {
 					log.Log("ux: dropped the tester's writes outside NOTES.md/PLAN.md: %s", strings.Join(d, ", "))
 					kept = gitHead(repo)
 				}
@@ -476,9 +476,9 @@ func Main() {
 			}
 			if contains(changedFiles(repo, headBefore), "verify.sh") {
 				why = "session modified verify.sh, which is not allowed"
-			} else if len(changedProtected(repo, headBefore)) > 0 {
+			} else if p := changedProtected(repo, headBefore); len(p) > 0 {
 				// bench 2026-12-16 run C: release prep rewrote GOAL.md's "redrawn in place" to match a flicker, and QA passed it
-				why = "session modified GOAL.md, which only a person changes: make the product and docs meet it instead"
+				why = "session modified " + strings.Join(p, ", ") + ", which builders may not change (GOAL.md is the person's, ACCEPTANCE.md the lead's): make the product and docs meet them instead"
 			} else if w := roleGuard(role, changedFiles(repo, headBefore)); w != "" {
 				why = w
 			} else if w := review(repo, headBefore, line, log); w != "" {
@@ -782,9 +782,29 @@ func oneShot(repo string, log *logx.Logger, name, commitMsg, prompt string) bool
 		log.Log("%s session failed", name)
 		return false
 	}
-	if name == "split" { // new items restating one already queued would just fail the same way
-		if n := dedupePlan(repo + "/PLAN.md"); n > 0 {
+	switch name {
+	case "split": // a planner: it may change the plan and notes, nothing else
+		if d := keepOnlyAllowed(repo, h, func(f string) bool { return f == "PLAN.md" || f == "NOTES.md" }, "openloop: split (edits outside PLAN.md/NOTES.md dropped)"); len(d) > 0 {
+			log.Log("split: dropped edits outside PLAN.md/NOTES.md: %s", strings.Join(d, ", "))
+		}
+		if n := dedupePlan(repo + "/PLAN.md"); n > 0 { // new items restating one already queued would just fail the same way
 			log.Log("%s: dropped %d near-duplicate plan items", name, n)
+		}
+	case "bug-hunt": // it changes the product, so it meets a builder's gates: protected files, verify.sh, the reviewer
+		if put := restoreProtected(repo, h); len(put) > 0 {
+			log.Log("bug-hunt: put back %s (builders may not change them)", strings.Join(put, ", "))
+		}
+		why := ""
+		if out, err := verify(repo); err != nil {
+			why = "verify.sh fails after it: " + firstLines(tail(out, 300), 2)
+		} else if w := review(repo, h, "bug-hunt: fix what fails, or claim DONE", log); w != "" {
+			why = "the reviewer rejected it: " + w
+		}
+		if why != "" {
+			gitReset(repo, h)
+			log.Log("bug-hunt: its changes are dropped: %s", why)
+			appendNote(repo, "- [bug-hunt] changes dropped: "+firstLines(why, 3))
+			return true // ran, kept nothing: the caller counts the round idle
 		}
 	}
 	gitCommit(repo, commitMsg)
@@ -1846,11 +1866,13 @@ func fastPlan(missing []string) string {
 		"TRY-IT.md is " + tryItGuide + " (check: `" + fastReleaseCheck + "`)\n"
 }
 
-// changedProtected lists the changed files only a person changes: the repo's goal file (any spelling or case) and verify.sh.
+// changedProtected lists the changed files no builder may change: the repo's goal file (any spelling or case) and
+// verify.sh, which only a person changes, and ACCEPTANCE.md, the contract the lead keeps (the solo path once committed
+// builder edits to it unchecked: engineering review OL-09).
 func changedProtected(repo, base string) []string {
 	var out []string
 	for _, c := range changedFiles(repo, base) {
-		if strings.EqualFold(c, goalFile) || strings.EqualFold(c, "GOAL.md") || c == "verify.sh" {
+		if strings.EqualFold(c, goalFile) || strings.EqualFold(c, "GOAL.md") || c == "verify.sh" || c == "ACCEPTANCE.md" {
 			out = append(out, c)
 		}
 	}

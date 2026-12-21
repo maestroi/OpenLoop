@@ -89,7 +89,7 @@ func uxMayWrite(f string) bool { return f == "NOTES.md" || f == "PLAN.md" }
 // without a push (the normal success path pushes after the reviewer), and returns the files it dropped. The session's own
 // commits leave history, so nothing outside its remit can be pushed. A tester's report saved outside NOTES.md must not
 // throw away the play-test itself (qwen8080: ux/reports/cpu-tests.md).
-func keepOnlyAllowed(repo, head string, keep func(string) bool) []string {
+func keepOnlyAllowed(repo, head string, keep func(string) bool, msg string) []string {
 	var dropped []string
 	saved := map[string][]byte{}
 	for _, f := range changedFiles(repo, head) {
@@ -111,7 +111,7 @@ func keepOnlyAllowed(repo, head string, keep func(string) bool) []string {
 		exec.Command("git", "-C", repo, "add", "--", f).Run()
 	}
 	if len(saved) > 0 {
-		exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "openloop: tester notes (writes outside NOTES.md/PLAN.md dropped)").Run()
+		exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "commit", "-qm", msg).Run()
 	}
 	return dropped
 }

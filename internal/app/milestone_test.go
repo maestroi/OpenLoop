@@ -388,7 +388,7 @@ func TestKeepOnlyAllowedKeepsNotes(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "verify.sh"), []byte("exit 1\n"), 0644) // a tracked file it must not change
 	exec.Command("git", "-C", dir, "add", "-A").Run()
 	exec.Command("git", "-C", dir, "commit", "-qm", "tester commit").Run()
-	dropped := keepOnlyAllowed(dir, head, uxMayWrite)
+	dropped := keepOnlyAllowed(dir, head, uxMayWrite, "openloop: tester notes")
 	if len(dropped) != 2 {
 		t.Fatalf("dropped %v, want ux/report.md and verify.sh", dropped)
 	}

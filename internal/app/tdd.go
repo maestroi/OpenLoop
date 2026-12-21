@@ -16,8 +16,9 @@ import (
 // with the new tests dropped on top; inline #[cfg(test)] modules cannot be separated and do not count.
 
 var (
-	srcRe  = regexp.MustCompile(`\.(rs|go|py|js|ts|c|h|cpp)$`)
-	testRe = regexp.MustCompile(`(^|/)(tests?/|test_[^/]*\.py$)|_test\.(go|py)$|\.(test|spec)\.(js|ts)$`)
+	// DevOps's "no source" rule uses srcRe too: a Vue or TSX change slipped past it (engineering review OL-09)
+	srcRe  = regexp.MustCompile(`\.(rs|go|py|js|jsx|mjs|cjs|ts|tsx|vue|svelte|c|h|cc|cpp|hpp)$`)
+	testRe = regexp.MustCompile(`(^|/)(tests?/|test_[^/]*\.py$)|_test\.(go|py)$|\.(test|spec)\.(js|jsx|mjs|ts|tsx)$`)
 )
 
 func tddCmd(repo string) string {

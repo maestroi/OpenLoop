@@ -1,6 +1,12 @@
 package app
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"openloop/internal/logx"
+
 	"strings"
 	"testing"
 )
@@ -54,5 +60,47 @@ func TestDevopsReleasePrep(t *testing.T) {
 	}
 	if roleOf("[devops] Release prep: docs") != "devops" {
 		t.Fatal("the release prep item runs as devops")
+	}
+}
+
+// OL-09: one write policy whichever path the work takes.
+func TestOneShotWritePolicy(t *testing.T) {
+	session := func(t *testing.T, script string) string {
+		dir, bin := t.TempDir(), t.TempDir()
+		exec.Command("git", "-C", dir, "init", "-q", "-b", "openloop/x").Run()
+		for f, body := range map[string]string{"PLAN.md": "- [ ] M1 x\n", "GOAL.md": "# Goal\nBuild it.\n", "ACCEPTANCE.md": "M1\n", "verify.sh": "test ! -e broken\n", "main.go": "package main\n"} {
+			os.WriteFile(filepath.Join(dir, f), []byte(body), 0644)
+		}
+		gitCommit(dir, "base")
+		os.WriteFile(filepath.Join(bin, "opencode"), []byte("#!/bin/sh\ncase \"$*\" in *--help*) exit 0;; esac\ncat >/dev/null\n"+script+"\n"), 0755)
+		t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+		t.Setenv("OPENLOOP_MODEL_URL", "")
+		t.Setenv("OPENLOOP_REVIEW", "off")
+		return dir
+	}
+	log := logx.NewLogger(filepath.Join(t.TempDir(), "log"))
+	show := func(dir, f string) string { return gitOut(dir, "show", "HEAD:"+f) }
+
+	dir := session(t, "echo '- [ ] M1a smaller' > PLAN.md; echo 'package main // hacked' > main.go")
+	oneShot(dir, log, "split", "openloop: split increment", "split it")
+	if !strings.Contains(show(dir, "PLAN.md"), "M1a") || strings.Contains(show(dir, "main.go"), "hacked") || gitDirty(dir) {
+		t.Fatalf("split must keep only its plan edit: plan %q main %q", show(dir, "PLAN.md"), show(dir, "main.go"))
+	}
+
+	dir = session(t, "echo 'M1 changed' > ACCEPTANCE.md; echo 'package main // fix' > main.go")
+	oneShot(dir, log, "bug-hunt", "openloop: bug-hunt", "hunt")
+	if show(dir, "ACCEPTANCE.md") != "M1" || !strings.Contains(show(dir, "main.go"), "fix") {
+		t.Fatalf("bug-hunt: acceptance %q, main %q", show(dir, "ACCEPTANCE.md"), show(dir, "main.go"))
+	}
+
+	dir = session(t, "echo 'package main // breaks' > main.go; touch broken")
+	head := gitHead(dir)
+	oneShot(dir, log, "bug-hunt", "openloop: bug-hunt", "hunt")
+	if strings.Contains(show(dir, "main.go"), "breaks") || gitOut(dir, "rev-list", "--count", head+"..HEAD") != "1" { // only the note
+		t.Fatalf("a bug-hunt that leaves verify.sh red must keep nothing: main %q", show(dir, "main.go"))
+	}
+
+	if roleGuard("devops", []string{"web/src/App.vue"}) == "" || roleGuard("devops", []string{"src/x.tsx"}) == "" {
+		t.Fatal("DevOps may not change Vue or TSX source")
 	}
 }
