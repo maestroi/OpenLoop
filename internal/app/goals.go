@@ -223,7 +223,7 @@ func startNextGoal(repo, goalDir string) (string, error) {
 // goalPR fetches and reports whether branch's PR is merged, and its URL (see prMerged).
 func goalPR(repo, branch string) (merged bool, url string) {
 	if remote := pushRemote(); remote != "none" {
-		exec.Command("git", "-C", repo, "fetch", "-q", remote).Run()
+		netGit(repo, "fetch", "-q", remote).Run()
 	}
 	c := exec.Command("gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "state,url", "--jq", `.[0]|.state+" "+.url`)
 	c.Dir = repo
@@ -485,7 +485,7 @@ func tagMergedGoal(repo, branch string, log *logx.Logger) string {
 		nn = 1
 	}
 	// Merge commit may only exist on the remote until we fetch (loop start has no prior fetch).
-	exec.Command("git", "-C", repo, "fetch", "-q", remote).Run()
+	netGit(repo, "fetch", "-q", remote).Run()
 	goalTag := fmt.Sprintf("goal-%02d", nn)
 	tag := goalTag
 	v := projectVersion(repo, mergeSHA)
@@ -497,7 +497,7 @@ func tagMergedGoal(repo, branch string, log *logx.Logger) string {
 	}
 	// remoteTag: the commit a tag on the remote points at ("" when absent)
 	remoteTag := func(t string) string {
-		out, _ := exec.Command("git", "-C", repo, "ls-remote", "--tags", remote, "refs/tags/"+t, "refs/tags/"+t+"^{}").Output()
+		out, _ := netGit(repo, "ls-remote", "--tags", remote, "refs/tags/"+t, "refs/tags/"+t+"^{}").Output()
 		f := strings.Fields(string(out))
 		if len(f) >= 2 {
 			return f[len(f)-2] // the peeled ^{} line comes last for an annotated tag
@@ -524,7 +524,7 @@ func tagMergedGoal(repo, branch string, log *logx.Logger) string {
 		}
 		return ""
 	}
-	push := exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "push", remote, tag)
+	push := netGit(repo, "-c", "core.hooksPath=/dev/null", "push", remote, tag)
 	if err := push.Run(); err != nil {
 		exec.Command("git", "-C", repo, "tag", "-d", tag).Run()
 		return ""

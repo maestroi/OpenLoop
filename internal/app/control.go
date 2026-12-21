@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -143,25 +144,28 @@ func run(dir string, env []string, timeout time.Duration, name string, args ...s
 	return strings.TrimSpace(string(out)), err
 }
 
-// withProjectSSH gives this process the project's deploy key while a goal start pushes and tags (startNextGoal's git
-// runs with os.Environ): without it QwenChip-8's merged SUPER-CHIP goal was never tagged (2026-12-15, "access rights").
-// Call it under goalStart; the returned func restores the old value.
-// ponytail: process-wide env under a lock; other web git calls set their env explicitly, so they are unaffected.
+// withProjectSSH gives the project's repo its deploy key while a goal start pushes and tags: without it QwenChip-8's
+// merged SUPER-CHIP goal was never tagged (2026-12-15, "access rights"). Only remote git on that repo (netGit) uses it;
+// it once set the whole web process's environment, which every child started meanwhile inherited, another project's
+// loop or a pilot included (engineering review OL-15). The returned func removes it.
 func withProjectSSH(env map[string]string) func() {
-	old, had := os.LookupEnv("GIT_SSH_COMMAND")
-	if s := env["GIT_SSH_COMMAND"]; s != "" {
-		os.Setenv("GIT_SSH_COMMAND", s)
-	} else {
-		os.Unsetenv("GIT_SSH_COMMAND")
+	repo := env["REPO"]
+	repoSSH.Store(repo, boundedSSH(env["GIT_SSH_COMMAND"]))
+	return func() { repoSSH.Delete(repo) }
+}
+
+// repoSSH maps a checkout to the GIT_SSH_COMMAND its remote git runs with in the web process (see withProjectSSH).
+var repoSSH sync.Map
+
+// netGit is git on repo that talks to its remote: with the project's key while withProjectSSH holds one, otherwise
+// with this process's own environment (a loop worker gets its key from its unit).
+func netGit(repo string, args ...string) *exec.Cmd {
+	cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+	if v, ok := repoSSH.Load(repo); ok {
+		cmd.Env = append(slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_SSH_COMMAND=") }),
+			"GIT_SSH_COMMAND="+v.(string))
 	}
-	boundSSH()
-	return func() {
-		if had {
-			os.Setenv("GIT_SSH_COMMAND", old)
-		} else {
-			os.Unsetenv("GIT_SSH_COMMAND")
-		}
-	}
+	return cmd
 }
 
 func gitEnvOf(env map[string]string) []string {

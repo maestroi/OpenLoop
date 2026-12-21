@@ -28,7 +28,7 @@ func NewLogger(path string) *Logger {
 }
 
 func (l *Logger) Log(format string, args ...interface{}) {
-	msg := fmt.Sprintf(format, args...)
+	msg := redact.Redact(fmt.Sprintf(format, args...)) // every caller: provider output reached the log unredacted (OL-15)
 	line := fmt.Sprintf("[%s] %s", time.Now().Format("2006-01-02T15:04:05"), msg)
 	fmt.Println(line)
 	if l.f != nil {

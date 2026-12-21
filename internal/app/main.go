@@ -1796,16 +1796,17 @@ func reproduceAgain(line, check string) string {
 
 // boundSSH makes git's ssh give up on an unreachable or dead connection instead of hanging: connect within 20s, drop a
 // silent link after a minute, never prompt. It extends a GIT_SSH_COMMAND that is already set (a project's deploy key).
-func boundSSH() {
+func boundSSH() { os.Setenv("GIT_SSH_COMMAND", boundedSSH(os.Getenv("GIT_SSH_COMMAND"))) }
+
+func boundedSSH(cur string) string {
 	const opts = " -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
-	cur := os.Getenv("GIT_SSH_COMMAND")
 	if strings.Contains(cur, "ConnectTimeout") {
-		return
+		return cur
 	}
 	if cur == "" {
 		cur = "ssh"
 	}
-	os.Setenv("GIT_SSH_COMMAND", cur+opts)
+	return cur + opts
 }
 
 // The opt-in fast path starts with one builder. Independent play, missing

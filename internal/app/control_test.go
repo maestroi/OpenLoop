@@ -283,12 +283,24 @@ func TestNextGoalAPI(t *testing.T) {
 
 func TestWithProjectSSHSetsAndRestores(t *testing.T) {
 	t.Setenv("GIT_SSH_COMMAND", "ssh -i web")
-	restore := withProjectSSH(map[string]string{"GIT_SSH_COMMAND": "ssh -i /keys/p"})
-	if got := os.Getenv("GIT_SSH_COMMAND"); !strings.HasPrefix(got, "ssh -i /keys/p ") || !strings.Contains(got, "BatchMode=yes") {
+	sshOf := func(c *exec.Cmd) string {
+		for _, kv := range c.Env {
+			if v, ok := strings.CutPrefix(kv, "GIT_SSH_COMMAND="); ok {
+				return v
+			}
+		}
+		return "(inherited)"
+	}
+	restore := withProjectSSH(map[string]string{"REPO": "/p", "GIT_SSH_COMMAND": "ssh -i /keys/p"})
+	if got := sshOf(netGit("/p", "fetch")); !strings.HasPrefix(got, "ssh -i /keys/p ") || !strings.Contains(got, "BatchMode=yes") {
 		t.Fatalf("during: %q", got)
 	}
+	// nothing else sees the key: not this process's environment (every child inherits it), not another repo (OL-15)
+	if os.Getenv("GIT_SSH_COMMAND") != "ssh -i web" || sshOf(netGit("/other", "fetch")) != "(inherited)" {
+		t.Fatalf("leaked: env %q, other repo %q", os.Getenv("GIT_SSH_COMMAND"), sshOf(netGit("/other", "fetch")))
+	}
 	restore()
-	if got := os.Getenv("GIT_SSH_COMMAND"); got != "ssh -i web" {
+	if got := sshOf(netGit("/p", "fetch")); got != "(inherited)" {
 		t.Fatalf("after: %q", got)
 	}
 }
