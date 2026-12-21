@@ -314,6 +314,10 @@ func Main() {
 			}
 		}
 		finish := func() (reopenedNow bool) { // QA once per milestone, on its whole diff; a fail reopens it, nothing is reset
+			// the fast path's judge-skips hold only on a plan the fast path wrote, not on any plan while OPENLOOP_FAST is on
+			fastPlan := onFastPlan(planPath)
+			// a play that filed fixes was attempted, not passed: it closes, but never counts as verified (OL-10)
+			uxFiled := role == "ux" && openCount(planPath) > openBefore
 			if role == "ux" && openCount(planPath) > openBefore && planMilestoneRe.MatchString(line) {
 				// a play-test milestone stays open: its fixes run first, then it plays again (no separate re-check)
 				base, _ := exec.Command("git", "-C", repo, "show", headBefore+":PLAN.md").Output()
@@ -331,11 +335,11 @@ func Main() {
 				// the tester filed fix items and a re-check: rerunning the play before the fixes run makes the next
 				// tester do the fixes itself (qwenchip-8 2026-12-12: M12 reopened four times, ~1h50m)
 				log.Log("ux: the tester filed fixes, the re-check judges them; no QA reopen")
-			} else if role == "ux" && os.Getenv("OPENLOOP_FAST") == "on" {
+			} else if role == "ux" && fastPlan {
 				// fast path: the play is the judge, and every fix it filed already had review and QA (cursorfast
 				// 2026-12-16: QA re-played a passing re-check for 8m19s and found nothing)
 				log.Log("ux: the play is the judge; no QA on it (fast path)")
-			} else if role == "devops" && os.Getenv("OPENLOOP_FAST") == "on" && strings.Contains(strings.ToLower(line), "release prep") {
+			} else if role == "devops" && fastPlan && strings.Contains(strings.ToLower(line), "release prep") {
 				// fast path: the solo kept the docs current, release prep proved them in a fresh clone and the reviewer read
 				// the diff (qwenban run F: QA re-checked the docs for 3 min and found nothing)
 				log.Log("release prep: its check, fresh-clone proof and review judge it; no QA (fast path)")
@@ -393,9 +397,8 @@ func Main() {
 				}
 			}
 			if itemIndex(planPath, line) < 0 && !gitDirty(repo) {
-				logMetric(repo, metricEvent{Kind: "milestone-verified", Milestone: redact.Redact(line)}, log)
-				if roleOf(line) == "ux" {
-					logMetric(repo, metricEvent{Kind: "ux-verified", Milestone: redact.Redact(line)}, log)
+				for _, k := range closeKinds(line, uxFiled) {
+					logMetric(repo, metricEvent{Kind: k, Milestone: redact.Redact(line)}, log)
 				}
 			}
 			return false
@@ -1815,6 +1818,25 @@ const soloPrompt = "You are the only builder of this project in %s. Read GOAL.md
 const fastReleaseCheck = "test -s README.md && test -s CHANGELOG.md && " + tryItCheck
 
 // fastPlanMark heads the fast plan; the tester reads it as "every milestone is closed".
+// onFastPlan: OPENLOOP_FAST is on and the plan is one the fast path wrote; the switch alone must not apply the fast
+// path's judge-skips to an ordinary plan (engineering review OL-10).
+func onFastPlan(planPath string) bool {
+	plan, _ := os.ReadFile(planPath)
+	return os.Getenv("OPENLOOP_FAST") == "on" && bytes.Contains(plan, []byte(fastPlanMark))
+}
+
+// closeKinds are the metric events for a closed item: a play that filed fixes closes as attempted ("ux-findings"), and
+// only an item closed with nothing left to fix counts as verified (it once showed a failed play as a passed one).
+func closeKinds(line string, uxFiled bool) []string {
+	if uxFiled {
+		return []string{"ux-findings"}
+	}
+	if roleOf(line) == "ux" {
+		return []string{"milestone-verified", "ux-verified"}
+	}
+	return []string{"milestone-verified"}
+}
+
 const fastPlanMark = "Fast path: a solo session built toward the whole goal"
 
 // A previous goal can also have an M1. Use the same boundary as the

@@ -104,3 +104,24 @@ func TestOneShotWritePolicy(t *testing.T) {
 		t.Fatal("DevOps may not change Vue or TSX source")
 	}
 }
+
+// OL-10: a play that filed fixes is not a passed play, and OPENLOOP_FAST alone does not apply fast-path skips.
+func TestUXCloseIsNotAPassWhenItFiledFixes(t *testing.T) {
+	if k := closeKinds("[ux] First play", true); len(k) != 1 || k[0] != "ux-findings" {
+		t.Fatalf("filed fixes: %v", k)
+	}
+	if k := closeKinds("[ux] re-check: the keys", false); len(k) != 2 || k[1] != "ux-verified" {
+		t.Fatalf("clean play: %v", k)
+	}
+	dir := t.TempDir()
+	plan := filepath.Join(dir, "PLAN.md")
+	os.WriteFile(plan, []byte("- [ ] M1 x\n"), 0644)
+	t.Setenv("OPENLOOP_FAST", "on")
+	if onFastPlan(plan) {
+		t.Fatal("an ordinary plan with OPENLOOP_FAST=on is not a fast plan")
+	}
+	os.WriteFile(plan, []byte(fastPlan(nil)), 0644)
+	if !onFastPlan(plan) {
+		t.Fatal("the fast path's own plan")
+	}
+}
