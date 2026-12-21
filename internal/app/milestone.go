@@ -89,6 +89,11 @@ const milestoneSessionNote = "\n\nWork toward this item until its check passes; 
 
 // checkLimitNote (with checkTimeout) follows milestoneSessionNote: a session saw a 27-minute check pass and never learned
 // that the loop kills it at 10 minutes.
+// leadCheckLimitNote tells the lead, who writes the items' checks, the limit the loop runs them with: only builders were
+// told, so after qwen8080's limit rose to 30m (2026-12-21) the lead still wrote `[ $SECONDS -lt 600 ]` into sp07's
+// regression item, and QA reopened it at 641s with every gate passing.
+const leadCheckLimitNote = "\n\nThe loop runs each item's check with a %s limit and kills it past that. Write no tighter time bound into a check unless GOAL.md asks for that speed: a timed assertion fails under load while every gate passes."
+
 const checkLimitNote = " The loop runs the item's check with a %s limit (the DONE gate excepted): a check that runs longer fails however it would end, so if it is slower than that, make it faster without making it weaker instead of waiting for it. Dropping a part that only re-runs other items' or earlier goals' checks does not make it weaker: the DONE gate re-runs all of those."
 
 type outcome int

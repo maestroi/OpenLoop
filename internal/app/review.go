@@ -706,6 +706,7 @@ func maybeTriage(repo string, greens *int, log *logx.Logger) {
 	prompt += suite // the sweep commit moved HEAD: reuse this run, not a second one
 	prompt += toolDigest(repo)
 	prompt += slowChecksDigest(repo)
+	prompt += fmt.Sprintf(leadCheckLimitNote, checkTimeout)
 	prompt += recordedChecksDigest(repo)
 	defer os.Remove(commandsLog(repo)) // the next digest covers the sessions after this review
 	if p := parkedRoots(repo); len(p) > 0 {
