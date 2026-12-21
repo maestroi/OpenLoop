@@ -141,9 +141,12 @@ func Main() {
 	defer finish(repo, log)          // normal returns (goal met, stuck, stalled) open a draft PR; os.Exit paths don't
 	os.WriteFile(runMarker(repo), []byte(time.Now().Format(time.RFC3339)), 0644)
 	log.Banner("started " + time.Now().Format("2006-01-02 15:04") + "  rev " + version + "  ladder: " + os.Getenv("OPENLOOP_LADDER"))
-	if b := ensureBranch(repo); b != "" {
-		log.Log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())
+	b := ensureBranch(repo)
+	if b == "" { // never commit, reset or clean on the user's branch
+		fmt.Fprintln(os.Stderr, "cannot switch to an openloop/ branch; refusing to touch the current one")
+		os.Exit(1)
 	}
+	log.Log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())
 	stopStaleSessions(log)
 	tagMergedGoal(repo, "", log)
 	refreshTools(repo, log)
@@ -772,8 +775,12 @@ func head(s string, n int) string {
 }
 
 // gitReset discards everything since head, including untracked files (not openloop.log).
+// A failed reset stops the loop: clean after it would delete untracked files on a tree that was never reset.
 func gitReset(repo, head string) {
-	exec.Command("git", "-C", repo, "reset", "--hard", head).Run()
+	if out, err := exec.Command("git", "-C", repo, "reset", "--hard", head).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "git reset --hard %s failed, stopping before clean: %v %s\n", head, err, firstLines(string(out), 2))
+		os.Exit(1)
+	}
 	exec.Command("git", "-C", repo, "clean", "-fd", "-e", "openloop.log").Run()
 }
 
@@ -794,9 +801,10 @@ func excludeLog(repo string) {
 	}
 }
 
+// gitDirty is true when status fails too: an unreadable tree is never "clean" (no cache, no start, no new goal).
 func gitDirty(repo string) bool {
-	out, _ := exec.Command("git", "-C", repo, "status", "--porcelain").Output()
-	return len(strings.TrimSpace(string(out))) > 0
+	out, err := exec.Command("git", "-C", repo, "status", "--porcelain").Output()
+	return err != nil || len(strings.TrimSpace(string(out))) > 0
 }
 
 func markBlocked(path string, idx int) {
@@ -1081,6 +1089,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	if visionless(model) {
 		prompt += noVisionNote
 	}
+	defer keepBranch(repo, currentBranch(repo), log)
 	d := timeoutFor(name)
 	if len(ladder) > 1 && model == ladder[len(ladder)-1] && !capped(name) {
 		d *= 3 // the top rung thinks longer (~3x medium in the benchmark)
@@ -1276,6 +1285,26 @@ func restoreBackup(repo string) {
 	fmt.Fprintf(os.Stderr, "repo was gone; restored from %s (run state in .git is lost)\n", b)
 }
 
+func currentBranch(repo string) string {
+	out, _ := exec.Command("git", "-C", repo, "symbolic-ref", "--short", "HEAD").Output()
+	return strings.TrimSpace(string(out))
+}
+
+// keepBranch puts a session that switched branches back on the loop's own: the loop's commits, resets and cleans
+// must never land on a human branch. If git cannot switch back, the loop stops rather than work there.
+func keepBranch(repo, want string, log *logx.Logger) {
+	if !strings.HasPrefix(want, "openloop/") {
+		return
+	}
+	if cur := currentBranch(repo); cur != want {
+		log.Log("session left the work branch (%q, want %s); switching back", cur, want)
+		if out, err := exec.Command("git", "-C", repo, "checkout", "-q", want).CombinedOutput(); err != nil {
+			log.Log("cannot return to %s: %v %s; stopping", want, err, firstLines(string(out), 2))
+			os.Exit(1)
+		}
+	}
+}
+
 // ensureBranch moves work onto openloop/<date> (unless already on an openloop/ branch)
 // so auto-commits, resets and pushes never touch the user's branch.
 func ensureBranch(repo string) string {
@@ -1393,7 +1422,17 @@ func failingChecks(repo string, only ...string) []check {
 		}
 	}
 	var failed, todo []check
-	for _, c := range acceptanceChecks(repo) {
+	checks, matched := acceptanceChecks(repo), map[string]bool{}
+	for _, c := range checks {
+		matched[c.Name] = true
+	}
+	gone := retired(repo)
+	for _, n := range only { // a renamed or removed check must not pass by running nothing; a retired one stays closable
+		if _, ok := gone[n]; !matched[n] && !ok {
+			failed = append(failed, check{Name: n, Cmd: "(no such check in CHECKS.md or PLAN.md)"})
+		}
+	}
+	for _, c := range checks {
 		if len(only) > 0 && !slices.Contains(only, c.Name) {
 			continue
 		}

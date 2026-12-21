@@ -167,6 +167,20 @@ func TestBranchAndPush(t *testing.T) {
 	}
 }
 
+// OL-04: a session that runs `git checkout main` must not leave the loop committing and resetting on main.
+func TestKeepBranchReturnsToTheWorkBranch(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "main").Run()
+	os.WriteFile(filepath.Join(dir, "a"), []byte("1"), 0644)
+	gitCommit(dir, "base")
+	b := ensureBranch(dir)
+	exec.Command("git", "-C", dir, "checkout", "-q", "main").Run()
+	keepBranch(dir, b, logx.NewLogger(dir+"/log"))
+	if cur := currentBranch(dir); cur != b {
+		t.Fatalf("on %q, want %q", cur, b)
+	}
+}
+
 func TestSecretsNotCommittedAndNotesRedacted(t *testing.T) {
 	dir := t.TempDir()
 	git := func(args ...string) string {
@@ -1020,6 +1034,15 @@ func TestGateRunsOnlyTheNamedChecks(t *testing.T) {
 	}
 	if f := failingChecks(dir, "bad one"); len(f) != 1 {
 		t.Fatalf("named bad: %v", f)
+	}
+	if f := failingChecks(dir, "ok", "missing"); len(f) != 1 || f[0].Name != "missing" {
+		t.Fatalf("a missing name must fail, not pass by running nothing: %v", f)
+	}
+	os.WriteFile(filepath.Join(dir, "CHECKS.md"), []byte("- **ok**: `true`\n- **old**: `false`\n- **old** retired (superseded by ok): GOAL.md says so\n"), 0644)
+	gitCommit(dir, "retire")
+	failingChecks(dir, "ok") // the retirement holds once its superseding check has passed
+	if f := failingChecks(dir, "old"); len(f) != 0 {
+		t.Fatalf("a retired name stays closable: %v", f)
 	}
 }
 
