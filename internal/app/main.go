@@ -847,13 +847,30 @@ func firstLines(s string, n int) string {
 	return strings.Join(l, " | ")
 }
 
-// verify runs verify.sh, returning combined output.
+// tailBuf keeps the last max bytes written to it: a runaway check's output must not fill the loop's memory.
+type tailBuf struct {
+	b   []byte
+	max int
+}
+
+func (t *tailBuf) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if len(t.b) > 2*t.max { // trim at twice the size, so small writes do not copy every time
+		t.b = append([]byte(nil), t.b[len(t.b)-t.max:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuf) String() string { return tail(string(t.b), t.max) }
+
+// verify runs verify.sh, returning the end of its combined output. Like a session it gets no secrets (childEnv): it runs
+// model-written code (engineering review OL-15).
 func verify(repo string) (string, error) {
-	var buf bytes.Buffer
+	buf := tailBuf{max: 1 << 20}
 	ctx, cancel := context.WithTimeout(context.Background(), verifyTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "verify.sh")
-	cmd.Dir = repo
+	cmd.Dir, cmd.Env = repo, childEnv(os.Environ())
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	killGroup(cmd)
 	t0 := time.Now()
@@ -861,7 +878,7 @@ func verify(repo string) (string, error) {
 	lastVerifyTook = time.Since(t0) // QA runs verify.sh itself: its limit grows with this project's verify time
 	if ctx.Err() != nil {
 		err = fmt.Errorf("verify.sh timed out after %s", verifyTimeout)
-		buf.WriteString(err.Error())
+		buf.Write([]byte(err.Error()))
 	}
 	return buf.String(), err
 }

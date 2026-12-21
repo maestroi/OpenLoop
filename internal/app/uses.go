@@ -3,7 +3,6 @@ package app
 import (
 	"openloop/internal/logx"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -113,8 +112,7 @@ func refreshOneTool(repo, p string, log *logx.Logger) string {
 		}
 		return "- " + p + ": no release yet"
 	}
-	out, err := exec.Command("gh", "release", "view", "-R", slug, "--json", "tagName", "--jq", ".tagName").Output()
-	tag := strings.TrimSpace(string(out))
+	tag, err := ghOut("", "release", "view", "-R", slug, "--json", "tagName", "--jq", ".tagName")
 	if err != nil || tag == "" {
 		return "- " + p + ": no release yet"
 	}
@@ -140,10 +138,9 @@ func refreshOneTool(repo, p string, log *logx.Logger) string {
 		}
 		return "- " + p + " " + tag + ": download failed (no linux binary)"
 	}
-	cmd := exec.Command("gh", "release", "download", tag, "-R", slug, // the tag looked up above, not whatever is latest now (OL-25)
+	_, dlErr := run("", nil, 10*time.Minute, "gh", "release", "download", tag, "-R", slug, // the tag looked up above, not whatever is latest now (OL-25)
 		"--pattern", "*linux*", "--pattern", "README*",
 		"-D", tmp, "--clobber")
-	dlErr := cmd.Run()
 	chmodToolsBinaries(tmp)
 	bin := toolsBinaryName(tmp)
 	if dlErr != nil || bin == "" {

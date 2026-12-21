@@ -556,7 +556,7 @@ func gateCheck(repo, head string, c check, taggedFirst map[string]bool) bool {
 	return run("") || withReleaseTag(repo, run)
 }
 
-// runCheckOut is runCheck that also returns the last 2 KB of the combined output.
+// runCheckOut is runCheck that also returns the last 2 KB of the combined output. The command gets no secrets (childEnv).
 func runCheckOut(dir, cmd string) (bool, string) {
 	limit := checkTimeout
 	if gateCmdRe.MatchString(cmd) {
@@ -567,18 +567,18 @@ func runCheckOut(dir, cmd string) (bool, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	c := exec.CommandContext(ctx, "sh", "-c", cmd)
-	c.Dir = dir
+	c.Dir, c.Env = dir, childEnv(os.Environ())
 	killGroup(c) // with WaitDelay: a background child holding the pipe cannot hang the loop
-	out, err := c.CombinedOutput()
-	if len(out) > 2048 {
-		out = out[len(out)-2048:]
-	}
+	buf := tailBuf{max: 2048}
+	c.Stdout, c.Stderr = &buf, &buf
+	err := c.Run()
+	out := buf.String()
 	if ctx.Err() == context.DeadlineExceeded {
 		// say so: the killed check's own output reads like any failure, and the session that ran it to the end saw it pass
 		// (qwen8080 M7 2026-12-20: sp07 passed after 27 min in the session; the loop's run was killed at 10m, three times)
-		out = append(out, fmt.Sprintf("\n[openloop] check killed: it ran past the loop's %s limit, so it fails however it would end; make it faster without making it weaker\n", limit)...)
+		out += fmt.Sprintf("\n[openloop] check killed: it ran past the loop's %s limit, so it fails however it would end; make it faster without making it weaker\n", limit)
 	}
-	return err == nil, string(out)
+	return err == nil, out
 }
 
 // firstBad returns the first commit in commits (oldest first) at which pass is false, assuming the check passed before

@@ -266,11 +266,11 @@ func failedLog(repo, verdict string) string {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return ""
 	}
-	out, err := exec.Command("gh", "run", "view", m[1], "-R", slug, "--log-failed").Output()
+	out, err := ghOut("", "run", "view", m[1], "-R", slug, "--log-failed")
 	if err != nil {
 		return ""
 	}
-	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	lines := strings.Split(out, "\n")
 	if len(lines) > 80 {
 		lines = lines[len(lines)-80:]
 	}

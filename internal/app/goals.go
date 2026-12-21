@@ -108,10 +108,8 @@ func defaultBranch(repo string) string {
 	if base != "" {
 		return base
 	}
-	c := exec.Command("gh", "repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name")
-	c.Dir = repo
-	out, _ := c.Output()
-	return strings.TrimSpace(string(out))
+	base, _ = ghOut(repo, "repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name")
+	return base
 }
 
 // resultNote builds RESULT.md for an archived goal.
@@ -225,10 +223,8 @@ func goalPR(repo, branch string) (merged bool, url string) {
 	if remote := pushRemote(); remote != "none" {
 		netGit(repo, "fetch", "-q", remote).Run()
 	}
-	c := exec.Command("gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "state,url", "--jq", `.[0]|.state+" "+.url`)
-	c.Dir = repo
-	if out, err := c.Output(); err == nil {
-		parts := strings.SplitN(strings.TrimSpace(string(out)), " ", 2)
+	if out, err := ghOut(repo, "pr", "list", "--head", branch, "--state", "merged", "--json", "state,url", "--jq", `.[0]|.state+" "+.url`); err == nil {
+		parts := strings.SplitN(out, " ", 2)
 		merged = parts[0] == "MERGED"
 		if len(parts) > 1 {
 			url = parts[1]
@@ -465,13 +461,10 @@ func tagMergedGoal(repo, branch string, log *logx.Logger) string {
 	if branch == "" {
 		return ""
 	}
-	c := exec.Command("gh", "pr", "list", "--state", "merged", "--head", branch, "--json", "mergeCommit", "--jq", ".[0].mergeCommit.oid")
-	c.Dir = repo
-	out, err := c.Output()
+	mergeSHA, err := ghOut(repo, "pr", "list", "--state", "merged", "--head", branch, "--json", "mergeCommit", "--jq", ".[0].mergeCommit.oid")
 	if err != nil {
 		return ""
 	}
-	mergeSHA := strings.TrimSpace(string(out))
 	if mergeSHA == "" || mergeSHA == "null" {
 		return ""
 	}

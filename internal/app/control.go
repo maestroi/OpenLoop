@@ -140,7 +140,22 @@ func run(dir string, env []string, timeout time.Duration, name string, args ...s
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
+	killGroup(cmd) // a killed git's ssh child must not hold the pipe past the timeout
 	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// ghTimeout bounds every gh call: one that hangs would stop the goal queue for every project (engineering review OL-14).
+var ghTimeout = 2 * time.Minute
+
+// ghOut runs gh in dir ("" = here) and returns its trimmed stdout; run gives stdout and stderr together.
+func ghOut(dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), ghTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd.Dir = dir
+	killGroup(cmd)
+	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
 

@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -38,13 +37,11 @@ func queuedGoals(projDir, name string) []string {
 var prMerged = func(repo, ghRepo, branch string) bool {
 	// pr list, not pr view BRANCH: view by branch name found no PR for OpenEmergence's merged one (its default branch was
 	// the goal branch), while a merged-state list by head always does.
-	c := exec.Command("gh", "pr", "list", "--head", branch, "--state", "merged", "--repo", ghRepo, "--json", "state,headRefOid", "--jq", `.[]|.state+" "+.headRefOid`)
-	c.Dir = repo
-	out, err := c.Output()
+	out, err := ghOut(repo, "pr", "list", "--head", branch, "--state", "merged", "--repo", ghRepo, "--json", "state,headRefOid", "--jq", `.[]|.state+" "+.headRefOid`)
 	if err != nil {
 		return false
 	}
-	for _, l := range strings.Split(string(out), "\n") {
+	for _, l := range strings.Split(out, "\n") {
 		if strings.TrimSpace(l) == "MERGED "+gitHead(repo) {
 			return true
 		}
@@ -142,11 +139,8 @@ var mergePR = func(repo, ghRepo, branch, head, token string) error {
 		{"pr", "ready", branch, "--repo", ghRepo},
 		{"pr", "merge", branch, "--repo", ghRepo, "--merge", "--match-head-commit", head},
 	} {
-		cmd := exec.Command("gh", args...)
-		cmd.Dir = repo
-		cmd.Env = append(os.Environ(), "GH_TOKEN="+token)
-		if out, err := cmd.CombinedOutput(); err != nil && !(args[1] == "ready" && strings.Contains(string(out), "already")) {
-			return fmt.Errorf("gh %s: %v: %s", args[1], err, firstLines(string(out), 2))
+		if out, err := run(repo, []string{"GH_TOKEN=" + token}, ghTimeout, "gh", args...); err != nil && !(args[1] == "ready" && strings.Contains(out, "already")) {
+			return fmt.Errorf("gh %s: %v: %s", args[1], err, firstLines(out, 2))
 		}
 	}
 	return nil
