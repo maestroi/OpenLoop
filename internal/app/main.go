@@ -697,8 +697,10 @@ func goalMet(repo string, log *logx.Logger) bool {
 		gitCommit(repo, "openloop: goal not met (CI fails)")
 		return false
 	}
-	if gitHead(repo) != candidate {
-		log.Log("HEAD moved during the DONE gate (%.7s -> %.7s); judging the new candidate next round", candidate, gitHead(repo))
+	// tracked edits made during the gate void it (untracked check output does not change the committed candidate, and
+	// counting it would re-run the whole gate every round)
+	if gitHead(repo) != candidate || exec.Command("git", "-C", repo, "diff", "--quiet", "HEAD").Run() != nil {
+		log.Log("the tree changed during the DONE gate (%.7s -> %.7s); judging the new candidate next round", candidate, gitHead(repo))
 		return false
 	}
 	recordAccepted(repo, candidate)
@@ -720,13 +722,18 @@ func recordAccepted(repo, sha string) {
 	}
 }
 
-// goalAccepted: the DONE gate accepted exactly the checked-out commit, and that commit holds DONE.
-func goalAccepted(repo string) bool {
+// acceptedHead is the commit the DONE gate accepted when it is the checked-out one and holds DONE; callers act on that
+// sha, never on a HEAD read again later.
+func acceptedHead(repo string) (string, bool) {
 	b, err := os.ReadFile(acceptedPath(repo))
-	head := gitHead(repo)
-	return err == nil && head != "" && strings.TrimSpace(string(b)) == head &&
-		exec.Command("git", "-C", repo, "cat-file", "-e", "HEAD:DONE").Run() == nil
+	sha := strings.TrimSpace(string(b))
+	if err != nil || sha == "" || sha != gitHead(repo) || exec.Command("git", "-C", repo, "cat-file", "-e", sha+":DONE").Run() != nil {
+		return "", false
+	}
+	return sha, true
 }
+
+func goalAccepted(repo string) bool { _, ok := acceptedHead(repo); return ok }
 
 // changedFiles lists files that differ from head (committed or not), plus untracked ones.
 func changedFiles(repo, head string) []string {

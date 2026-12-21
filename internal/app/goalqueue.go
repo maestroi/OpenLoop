@@ -165,10 +165,11 @@ func (c *controller) benchMerge(name string, env map[string]string) bool {
 	if err != nil || token == "" || want == "" || gh == "" || gitOut(repo, "symbolic-ref", "--short", "HEAD") != want {
 		return false
 	}
-	if !goalAccepted(repo) || prMerged(repo, gh, want) { // never merge an unverified DONE claim
+	sha, ok := acceptedHead(repo)
+	if !ok || prMerged(repo, gh, want) { // never merge an unverified DONE claim
 		return false
 	}
-	err = mergePR(repo, gh, want, gitHead(repo), token)
+	err = mergePR(repo, gh, want, sha, token) // the accepted commit, as the PR's required head
 	c.audit(nil, "bench-merge "+want, name, err)
 	return err == nil
 }
