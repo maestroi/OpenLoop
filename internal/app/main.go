@@ -1472,10 +1472,10 @@ func gitPush(repo string) {
 		exec.Command("git", "-C", repo, "remote", "get-url", remote).Run() != nil {
 		return
 	}
-	if bad := outgoingSecrets(repo, remote); len(bad) > 0 {
+	if bad, err := outgoingSecrets(repo, remote); err != nil || len(bad) > 0 {
 		if !pushWarned {
 			pushWarned = true
-			fmt.Fprintf(os.Stderr, "WARN not pushing: commits not yet on %s add likely secret files: %s\n", remote, strings.Join(bad, ", "))
+			fmt.Fprintf(os.Stderr, "WARN not pushing: commits not yet on %s add likely secret files (%s) or the scan failed (%v)\n", remote, strings.Join(bad, ", "), err)
 		}
 		return
 	}
@@ -1501,16 +1501,21 @@ func gitPush(repo string) {
 
 func publishedPath(repo string) string { return gitSub(repo, "openloop-published") }
 
-// outgoingSecrets lists likely secret files touched by commits on HEAD that no ref of remote has.
-func outgoingSecrets(repo, remote string) []string {
-	out, _ := exec.Command("git", "-C", repo, "log", "--name-only", "--format=", "HEAD", "--not", "--remotes="+remote).Output()
+// outgoingSecrets lists likely secret files touched by commits on HEAD that no ref of remote has, merge commits included
+// (-m: against each parent); NUL-separated, so an unusual file name is not quoted past the match. A failed scan is an
+// error, and gitPush then publishes nothing.
+func outgoingSecrets(repo, remote string) ([]string, error) {
+	out, err := exec.Command("git", "-C", repo, "log", "-z", "-m", "--name-only", "--format=", "HEAD", "--not", "--remotes="+remote).Output()
+	if err != nil {
+		return nil, err
+	}
 	var bad []string
-	for _, f := range strings.Split(string(out), "\n") {
-		if f != "" && secretName.MatchString(f) && !slices.Contains(bad, f) {
+	for _, f := range strings.Split(string(out), "\x00") {
+		if f = strings.Trim(f, "\n"); f != "" && secretName.MatchString(f) && !slices.Contains(bad, f) {
 			bad = append(bad, f)
 		}
 	}
-	return bad
+	return bad, nil
 }
 
 func nextIncrement(path string) (string, int, error) {

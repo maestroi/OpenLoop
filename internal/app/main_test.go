@@ -1207,3 +1207,33 @@ func TestCheckoutLock(t *testing.T) {
 		t.Fatal("a symlinked lock file must not be followed")
 	}
 }
+
+func TestOutgoingSecretsSeesMergesAndOddNames(t *testing.T) {
+	dir, remote := t.TempDir(), t.TempDir()
+	git := func(d string, args ...string) {
+		if out, err := exec.Command("git", append([]string{"-C", d, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	git(remote, "init", "-q", "--bare")
+	git(dir, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(dir, "a"), []byte("1"), 0644)
+	git(dir, "add", "-A")
+	git(dir, "commit", "-qm", "base")
+	git(dir, "remote", "add", "origin", remote)
+	git(dir, "push", "-q", "origin", "main")
+	git(dir, "checkout", "-q", "-b", "side")
+	os.MkdirAll(filepath.Join(dir, "ünï"), 0755)
+	os.WriteFile(filepath.Join(dir, "ünï", "id_rsa"), []byte("k"), 0644)
+	git(dir, "add", "-f", "-A")
+	git(dir, "commit", "-qm", "side")
+	git(dir, "checkout", "-q", "main")
+	git(dir, "merge", "-q", "--no-ff", "-m", "merge", "side")
+	bad, err := outgoingSecrets(dir, "origin")
+	if err != nil || len(bad) != 1 || !strings.HasSuffix(bad[0], "id_rsa") {
+		t.Fatalf("bad %q err %v", bad, err)
+	}
+	if _, err := outgoingSecrets(t.TempDir(), "origin"); err == nil {
+		t.Fatal("a failed scan must be an error")
+	}
+}
