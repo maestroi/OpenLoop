@@ -1,5 +1,8 @@
 # Later: repo structure cleanup
 
+> Historical (2026-12-09). Since then the code moved to `cmd/openloop` and `internal/app` (step 3 below is done) and
+> grew well past 4.8k lines; the remaining steps still describe the old flat package.
+
 Decided 2026-12-09: leave the flat `package main` (about 4.8k lines, one binary) as it is while loop behaviour is still changing fast. Do this once it settles.
 
 ## Why not now
