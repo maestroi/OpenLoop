@@ -210,12 +210,12 @@ func TestAPIGates(t *testing.T) {
 	if a, _ := os.ReadFile(c.Audit); !strings.Contains(string(a), "create gamma") {
 		t.Fatalf("no audit line: %q", a)
 	}
-	// admin token in a URL is never accepted; viewer token in a URL still views
+	// no token is accepted in a URL
 	if r, _ := http.Get(srv.URL + "/projects?token=admin-token-0123456789"); r.StatusCode == 200 {
 		t.Fatal("admin token must not be accepted in a URL")
 	}
-	if r, _ := http.Get(srv.URL + "/projects?token=viewer-token"); r.StatusCode != 200 {
-		t.Fatalf("viewer in URL: %d", r.StatusCode)
+	if r, _ := http.Get(srv.URL + "/projects?token=viewer-token"); r.StatusCode == 200 {
+		t.Fatal("viewer token must not be accepted in a URL")
 	}
 }
 

@@ -33,10 +33,9 @@ do_install() {
   if [[ ! -f "$CFG/web.env" ]]; then
     local viewer admin; viewer="$(rand 16)"; admin="$(rand 24)"
     (umask 077; cat >"$CFG/web.env" <<EOF
-# all interfaces, for a reverse proxy on another machine: restrict the port with the firewall (e.g.
+# this machine only. For a reverse proxy on another machine use 0.0.0.0:8080 and restrict the port with the firewall (e.g.
 #   sudo ufw allow from <proxy-ip> to any port 8080 proto tcp), because plain HTTP on the LAN exposes the tokens.
-# For a proxy on this same VM use 127.0.0.1:8080 instead.
-OPENLOOP_WEB_ADDR=0.0.0.0:8080
+OPENLOOP_WEB_ADDR=127.0.0.1:8080
 OPENLOOP_WEB_TOKEN=$viewer
 OPENLOOP_ADMIN_TOKEN=$admin
 OPENLOOP_PROJECTS_ROOT=$HOME/openloop-projects
@@ -46,15 +45,13 @@ OPENLOOP_PROJECTS_ROOT=$HOME/openloop-projects
 # OPENLOOP_WEB_ORIGINS=https://openloop.example.lan
 EOF
 )
-    echo "web tokens written to $CFG/web.env (mode 600):"
-    echo "  read-only: $viewer"
-    echo "  admin:     $admin"
+    echo "web tokens written to $CFG/web.env (mode 600): OPENLOOP_WEB_TOKEN reads, OPENLOOP_ADMIN_TOKEN controls"
   fi
   loginctl enable-linger "$USER" 2>/dev/null || echo "note: could not enable linger; services stop when you log out"
   systemctl --user daemon-reload
   systemctl --user enable --now openloop-web.service
-  echo "installed. The page listens on 0.0.0.0:8080: allow only your proxy, e.g.  sudo ufw allow from <proxy-ip> to any port 8080 proto tcp"
-  echo "(use 127.0.0.1:8080 in $CFG/web.env if the proxy runs on this VM). Add a project with: openloopctl add <name> <repo-dir>"
+  echo "installed. The page listens on $(sed -n 's/^OPENLOOP_WEB_ADDR=//p' "$CFG/web.env" | tail -1) (OPENLOOP_WEB_ADDR in $CFG/web.env)."
+  echo "Add a project with: openloopctl add <name> <repo-dir>"
 }
 
 do_add() { # openloopctl add <name> <repo-dir> [ladder]

@@ -596,7 +596,9 @@ func TestServeTokenAndEscaping(t *testing.T) {
 	if r, _ := http.Get(api); r.StatusCode != 401 {
 		t.Fatalf("no token: %d", r.StatusCode)
 	}
-	r, _ := http.Get(api + "?token=tok")
+	req, _ := http.NewRequest("GET", api, nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	r, _ := http.DefaultClient.Do(req)
 	body, _ := io.ReadAll(r.Body)
 	if r.StatusCode != 200 || strings.Contains(string(body), "<script>") || !strings.Contains(string(body), `alert(1)`) {
 		t.Fatalf("status %d, body not JSON-escaped: %s", r.StatusCode, body)

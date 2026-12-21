@@ -165,10 +165,7 @@ func newHandler(cfg webCfg) http.Handler {
 				return roleViewer
 			}
 		}
-		if q := r.URL.Query().Get("token"); cfg.Token != "" && eq(q, cfg.Token) { // admin is never accepted in a URL
-			return roleViewer
-		}
-		return roleNone
+		return roleNone // no token is accepted in a URL: those end up in logs and browser history (engineering review OL-18)
 	}
 	setCookie := func(w http.ResponseWriter, r *http.Request, val string, maxAge int) {
 		http.SetCookie(w, &http.Cookie{Name: "openloop", Value: val, Path: "/", MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode,
