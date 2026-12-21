@@ -275,3 +275,14 @@ func TestReadChecksAnyTag(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", strings.Join(got, ","), want)
 	}
 }
+
+func TestEnvDuration(t *testing.T) {
+	t.Setenv("OPENLOOP_T_DUR", "20m")
+	if d := envDuration("OPENLOOP_T_DUR", time.Minute); d != 20*time.Minute {
+		t.Fatal(d)
+	}
+	t.Setenv("OPENLOOP_T_DUR", "junk")
+	if d := envDuration("OPENLOOP_T_DUR", time.Minute); d != time.Minute {
+		t.Fatal(d)
+	}
+}

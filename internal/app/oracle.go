@@ -505,8 +505,17 @@ func parseChecks(text string, md bool) []check {
 	return out
 }
 
-// checkTimeout is a var so tests can shorten it.
-var checkTimeout = 10 * time.Minute
+// checkTimeout is a var so tests can shorten it. OPENLOOP_CHECK_TIMEOUT (a Go duration, e.g. 20m) raises it per project:
+// an emulator's full-suite check got slower as the CPU got more correct (qwen8080 sp07 2026-12-21) and 10m forced
+// the loop to spend items speeding up checks.
+var checkTimeout = envDuration("OPENLOOP_CHECK_TIMEOUT", 10*time.Minute)
+
+func envDuration(name string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(name)); err == nil && d > 0 {
+		return d
+	}
+	return def
+}
 
 // runCheck runs cmd with sh in dir; true = exit 0. The whole process group is killed on timeout.
 func runCheck(dir, cmd string) bool {
