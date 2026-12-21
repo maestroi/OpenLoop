@@ -207,6 +207,7 @@ func readEvents(r io.Reader, log *logx.Logger, stop func(), opts ...func(*stats)
 			}
 		case "compaction":
 			compacted(st.lastCtx, 0)
+			st.lastCtx = 0 // counted: the next step's smaller context is this same compaction (engineering review OL-24)
 		case "step_finish":
 			if e.Part.Reason == "length" || e.Part.Reason == "max_tokens" {
 				st.endReason = "output_limit"

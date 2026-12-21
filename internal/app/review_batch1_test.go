@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"openloop/internal/logx"
 )
 
 // verify.sh and the checks run model-written code: they see what a session sees, no secrets (OL-15).
@@ -51,5 +53,15 @@ func TestHungGhEnds(t *testing.T) {
 	}
 	if d := time.Since(t0); d > 8*time.Second {
 		t.Fatalf("took %s", d)
+	}
+}
+
+func TestExplicitCompactionCountsOnce(t *testing.T) {
+	ev := `{"type":"step_finish","part":{"tokens":{"input":100000,"output":1}}}
+{"type":"compaction"}
+{"type":"step_finish","part":{"tokens":{"input":9000,"output":1}}}
+`
+	if st := readEvents(strings.NewReader(ev), logx.NewLogger(filepath.Join(t.TempDir(), "l")), nil); st.compactions != 1 {
+		t.Fatalf("compactions = %d, want 1", st.compactions)
 	}
 }
