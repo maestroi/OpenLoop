@@ -588,7 +588,16 @@ func qa(repo, head, line string, log *logx.Logger) string {
 		}
 	}
 	clearVerdicts()
-	before, snap := treePrint(repo, head), snapshotTree(repo)
+	before, snap, qaHead := treePrint(repo, head), snapshotTree(repo), gitHead(repo)
+	// restore puts back what QA wrote; when it cannot, the tree goes back to the committed candidate QA was judging,
+	// so the caller's note and commit never carry QA's edits
+	restore := func() bool {
+		if undoChecker(repo, head, before, snap, "qa", log) {
+			return true
+		}
+		gitReset(repo, qaHead)
+		return false
+	}
 	prompt := fmt.Sprintf("You are QA, a fresh pair of eyes. Do not trust anything the author wrote. In %s the author just finished this increment: %s. Their notes are the last lines of NOTES.md and the commit messages since %s (`git log %s..HEAD`). Do this: (1) list what they CLAIM works; (2) run ./verify.sh yourself, plus the repo's evidence or demo command for each claim (for example `sh scripts/evidence.sh`, or the exact command they quote), and compare the real output with what they claimed; (3) if ACCEPTANCE.md exists, say which of its milestones are met by real output; (4) check the increment's own goal was really met, not just that tests pass (a fix must change the observed behaviour; a check that says 'if X then do Y' where X is false is NOT done)."+qaFeatureRule+"%s Never edit, create or delete project files and never commit; write any scratch output (screenshots, logs) under /tmp. Read the Rulings in DIRECTION.md (if present) first: a ruling there overrides the wording of GOAL.md, ACCEPTANCE.md and the item. If the item or goal cannot be met as written because the facts rule it out (the ROM, spec or reference shows the asked-for behaviour does not exist), start QA-FAIL with `contradiction:` and give the evidence; the project lead rules on it. Use at most about 30 tool calls (QA runs once per milestone) and keep output short (pipe through tail -40). If everything claimed is true and the goal is met, write a file named QA-PASS with 2 to 6 lines: each command you ran and its key real output. Reject only when a claim about behaviour or evidence is false or the goal is not met; a slip in bookkeeping (a misquoted diffstat, line count or file list) is not a reason to reject: mention it in QA-PASS. Otherwise write one to four lines into a file named QA-FAIL: what was claimed, the command you ran, the real output, and what is still wrong. Then stop.", repo, line, head, head, visionNote())
 	// QA re-runs the work, so it needs time for this project's verify.sh and the slow item check it may repeat: a fixed 10 minutes killed QA three times
 	// on an item whose check alone took ~9 (qwen8080 sp07 2026-12-20), and the loop reopened a met item for it
@@ -605,17 +614,17 @@ func qa(repo, head, line string, log *logx.Logger) string {
 			qaExtra = 2*qaExtra + timeoutFor("review")
 		}
 		clearVerdicts() // a failed try's verdict must not count for the next try
+		if !restore() { // the next try, or the caller, sees the tree QA was given
+			return "QA modified files and they could not be restored, so the change is no longer the one that passed verify.sh"
+		}
 		if bad >= 2 || !pause(&bad, log) { // pause waits out a model outage without counting it
-			if !undoChecker(repo, head, before, snap, "qa", log) {
-				return "QA modified files and they could not be restored, so the change is no longer the one that passed verify.sh"
-			}
 			return "QA could not run (its session failed: " + lastSessionErr + "); verification pending, the work is kept and checked again"
 		}
 		log.Log("qa session failed; verification pending, retrying QA (limit now %s)", timeoutFor("qa"))
 	}
 	fail, pass := readVerdict(repo+"/QA-FAIL"), readVerdict(repo+"/QA-PASS")
 	switch {
-	case !undoChecker(repo, head, before, snap, "qa", log):
+	case !restore():
 		return "QA modified files and they could not be restored, so the change is no longer the one that passed verify.sh"
 	case fail != "":
 		return "QA failed: " + fail

@@ -460,11 +460,11 @@ func (c *controller) finishGoalStart(name, dir, br string) (map[string]any, erro
 	}
 	if _, err := c.start(name); err != nil {
 		return map[string]any{
-			"name": name, "branch": br,
+			"name": name, "branch": br, "started": false,
 			"message": "Goal archived on " + br + ", but start failed: " + err.Error(),
 		}, nil
 	}
-	return map[string]any{"name": name, "branch": br, "message": "Next goal started on " + br + "."}, nil
+	return map[string]any{"name": name, "branch": br, "started": true, "message": "Next goal started on " + br + "."}, nil
 }
 
 // inbox queues a hint / plan edit; the loop applies it between increments.

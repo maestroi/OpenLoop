@@ -146,6 +146,7 @@ func Main() {
 		fmt.Fprintln(os.Stderr, "cannot switch to an openloop/ branch; refusing to touch the current one")
 		os.Exit(1)
 	}
+	workBranch = b
 	log.Log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())
 	stopStaleSessions(log)
 	tagMergedGoal(repo, "", log)
@@ -777,6 +778,7 @@ func head(s string, n int) string {
 // gitReset discards everything since head, including untracked files (not openloop.log).
 // A failed reset stops the loop: clean after it would delete untracked files on a tree that was never reset.
 func gitReset(repo, head string) {
+	keepBranch(repo)
 	if out, err := exec.Command("git", "-C", repo, "reset", "--hard", head).CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "git reset --hard %s failed, stopping before clean: %v %s\n", head, err, firstLines(string(out), 2))
 		os.Exit(1)
@@ -1089,7 +1091,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	if visionless(model) {
 		prompt += noVisionNote
 	}
-	defer keepBranch(repo, currentBranch(repo), log)
+	defer keepBranch(repo)
 	d := timeoutFor(name)
 	if len(ladder) > 1 && model == ladder[len(ladder)-1] && !capped(name) {
 		d *= 3 // the top rung thinks longer (~3x medium in the benchmark)
@@ -1237,6 +1239,7 @@ func gitHead(repo string) string {
 }
 
 func gitCommit(repo, msg string) {
+	keepBranch(repo)
 	add := exec.Command("git", "-C", repo, "add", "-A") // quiet: the log lines already say what happened
 	add.Run()
 	unstageSecrets(repo)
@@ -1290,16 +1293,19 @@ func currentBranch(repo string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// keepBranch puts a session that switched branches back on the loop's own: the loop's commits, resets and cleans
-// must never land on a human branch. If git cannot switch back, the loop stops rather than work there.
-func keepBranch(repo, want string, log *logx.Logger) {
-	if !strings.HasPrefix(want, "openloop/") {
+// workBranch is the openloop/ branch Main pinned at startup ("" outside a loop run, as in tests and the CLI tools).
+var workBranch string
+
+// keepBranch puts the repo back on workBranch when a session, check or verify switched branches: the loop's commits,
+// resets and cleans must never land on a human branch. If git cannot switch back, the loop stops rather than work there.
+func keepBranch(repo string) {
+	if workBranch == "" {
 		return
 	}
-	if cur := currentBranch(repo); cur != want {
-		log.Log("session left the work branch (%q, want %s); switching back", cur, want)
-		if out, err := exec.Command("git", "-C", repo, "checkout", "-q", want).CombinedOutput(); err != nil {
-			log.Log("cannot return to %s: %v %s; stopping", want, err, firstLines(string(out), 2))
+	if cur := currentBranch(repo); cur != workBranch {
+		fmt.Fprintf(os.Stderr, "left the work branch (%q, want %s); switching back\n", cur, workBranch)
+		if out, err := exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "checkout", "-q", workBranch).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "cannot return to %s: %v %s; stopping\n", workBranch, err, firstLines(string(out), 2))
 			os.Exit(1)
 		}
 	}
@@ -1313,8 +1319,8 @@ func ensureBranch(repo string) string {
 		return b
 	}
 	name := "openloop/" + time.Now().Format("2006-01-02")
-	if exec.Command("git", "-C", repo, "checkout", "-b", name).Run() != nil &&
-		exec.Command("git", "-C", repo, "checkout", name).Run() != nil {
+	if exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "checkout", "-b", name).Run() != nil &&
+		exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "checkout", name).Run() != nil {
 		return ""
 	}
 	return name

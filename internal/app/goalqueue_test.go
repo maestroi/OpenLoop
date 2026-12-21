@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -152,5 +153,39 @@ func TestBenchAutoMerge(t *testing.T) {
 	}
 	if a, _ := os.ReadFile(c.Audit); strings.Contains(string(a), "tok123") {
 		t.Fatal("the token reached the audit log")
+	}
+}
+
+// OL-07: a start that archived the goal but could not start the loop (a busy slot) kept a success result, so the
+// queue dropped the goal and nothing ever started it. The folder now stays and the next poll finishes the start.
+func TestGoalQueueRetriesAFailedStart(t *testing.T) {
+	c, f := newTestCtl(t)
+	repo, _, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+	name := "queuey"
+	os.MkdirAll(c.projDir(), 0755)
+	os.WriteFile(c.envPath(name), []byte("REPO="+repo+"\nPROJECT_REMOTE_URL=git@github.com:me/emu.git\nOPENLOOP_GOAL_BRANCH=openloop/2026-01-01-r1\n"), 0600)
+	g := filepath.Join(c.projDir(), name+".goals", "03-z80")
+	os.MkdirAll(g, 0755)
+	os.WriteFile(filepath.Join(g, "GOAL.md"), []byte("# Goal\nThe 03-z80 goal for this project.\n"), 0644)
+	defer func(old func(string, string, string) bool) { prMerged = old }(prMerged)
+	prMerged = func(string, string, string) bool { return true }
+	busy := true
+	c.Sys = func(args ...string) (string, error) {
+		if args[0] == "start" && busy {
+			return "", errors.New("slot busy")
+		}
+		return f.run(args...)
+	}
+	c.advanceQueue()
+	if f.active[name] || len(queuedGoals(c.projDir(), name)) != 1 {
+		t.Fatal("a failed start must keep its queued goal")
+	}
+	busy = false
+	c.advanceQueue()
+	if !f.active[name] || len(queuedGoals(c.projDir(), name)) != 0 {
+		t.Fatalf("the next poll should finish the start: active %v, queue %v", f.active[name], queuedGoals(c.projDir(), name))
+	}
+	if n := strings.Count(gitOut(repo, "log", "--format=%s"), "goal: archive"); n != 1 {
+		t.Fatalf("the goal was archived %d times:\n%s", n, gitOut(repo, "log", "--format=%s"))
 	}
 }

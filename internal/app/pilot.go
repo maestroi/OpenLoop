@@ -259,11 +259,13 @@ func (c *controller) pilotSend(_ string, b apiBody) (map[string]any, error) {
 	bin, binArgs := sessionCommand(props, name, args...)
 	cmd := exec.Command(bin, binArgs...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = dir, stdin, out, out
-	cmd.Env = childEnv(os.Environ())
+	cmd.Env = slices.DeleteFunc(childEnv(os.Environ()), func(kv string) bool { // a goal start may hold another project's deploy key in this env
+		return strings.HasPrefix(kv, "GIT_SSH_COMMAND=")
+	})
 	if home, err := os.UserHomeDir(); err == nil { // the web unit's PATH has no toolchains; the loop units' has (go test, gopls)
 		cmd.Env = append(cmd.Env, "PATH="+strings.Join([]string{home + "/.local/bin", home + "/go/bin", "/usr/local/go/bin", home + "/.cargo/bin", home + "/.opencode/bin", os.Getenv("PATH")}, ":"))
 	}
-	if t := operatorToken(); t != "" {
+	if t := operatorToken(); t != "" && sess.Provider == "Claude" { // only the client it authenticates: never local opencode
 		cmd.Env = append(cmd.Env, "CLAUDE_CODE_OAUTH_TOKEN="+t)
 	}
 	// Every tool step re-reads the whole context: one 39-step turn at 365k was 12.8M tokens. Compact at ~200k of a 1M

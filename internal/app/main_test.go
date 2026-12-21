@@ -175,7 +175,9 @@ func TestKeepBranchReturnsToTheWorkBranch(t *testing.T) {
 	gitCommit(dir, "base")
 	b := ensureBranch(dir)
 	exec.Command("git", "-C", dir, "checkout", "-q", "main").Run()
-	keepBranch(dir, b, logx.NewLogger(dir+"/log"))
+	workBranch = b
+	defer func() { workBranch = "" }()
+	gitCommit(dir, "nothing") // a sink puts it back before acting
 	if cur := currentBranch(dir); cur != b {
 		t.Fatalf("on %q, want %q", cur, b)
 	}

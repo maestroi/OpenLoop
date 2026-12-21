@@ -77,28 +77,30 @@ func (c *controller) advanceQueue() {
 		if want == "" || gh == "" {
 			continue
 		}
-		if br != want {
-			if halfStarted(repo, br, q[0]) {
-				// a start cut off after the new branch and goal commit landed (the web service restarted mid-way, qwen8080
-				// 2026-12-14): the .env, the queue and the loop were never updated, and nothing would ever update them
+		if halfStarted(repo, br, q[0]) {
+			// a start cut off after the new branch and goal commit landed (the web service restarted mid-way, qwen8080
+			// 2026-12-14), or whose loop failed to start (a busy slot): finish it without archiving again
+			if br != want { // the .env never learned the new branch: the finished goal's release was never tagged either
+				goalStart.Lock() // withProjectSSH changes this process's env: no other goal start may run meanwhile
 				restore := withProjectSSH(env)
-				tagMergedGoal(repo, want, nil) // the finished goal's release, which the cut-off start never tagged
+				tagMergedGoal(repo, want, nil)
 				restore()
+				goalStart.Unlock()
 				moveEvidence(repo, filepath.Base(lastOf(goalDirs(repo))))
-				_, err := c.finishGoalStart(p.Name, q[0], br)
-				c.audit(nil, "queue-resume-goal "+filepath.Base(q[0]), p.Name, err)
-				if err == nil {
-					os.RemoveAll(q[0])
-				}
+			}
+			res, err := c.finishGoalStart(p.Name, q[0], br)
+			c.audit(nil, "queue-resume-goal "+filepath.Base(q[0]), p.Name, err)
+			if err == nil && res["started"] == true {
+				os.RemoveAll(q[0])
 			}
 			continue
 		}
-		if exec.Command("git", "-C", repo, "cat-file", "-e", "HEAD:DONE").Run() != nil || !prMerged(repo, gh, br) {
+		if br != want || exec.Command("git", "-C", repo, "cat-file", "-e", "HEAD:DONE").Run() != nil || !prMerged(repo, gh, br) {
 			continue
 		}
-		_, err = c.startGoalDir(p.Name, q[0])
+		res, err := c.startGoalDir(p.Name, q[0])
 		c.audit(nil, "queue-next-goal "+filepath.Base(q[0]), p.Name, err)
-		if err == nil {
+		if err == nil && res["started"] == true { // a failed start keeps the folder: the next poll finishes it above
 			os.RemoveAll(q[0])
 		}
 	}
