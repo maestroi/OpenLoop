@@ -1,10 +1,12 @@
 package app
 
 import (
+	"openloop/internal/logx"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -95,4 +97,40 @@ func sessionCommand(props []string, name string, args ...string) (string, []stri
 		return name, args
 	}
 	return "systemd-run", append(append(append([]string{"--user", "--scope", "--quiet", "--collect"}, props...), "--", name), args...)
+}
+
+// stopStaleSessions stops session scopes left bound to this loop's unit. BindsTo stops them when the unit stops, but
+// systemd does not propagate a restart to a scope (PartOf neither): qwen8080's regression session outlived the
+// 2026-12-21 08:32 restart and ran sp07 beside the new loop's own run. The new run discards that attempt anyway.
+func stopStaleSessions(log *logx.Logger) {
+	unit, user := ownUnit()
+	if unit == "" || !user {
+		return
+	}
+	out, _ := exec.Command("systemctl", "--user", "show", "-p", "Id", "-p", "BindsTo", "run-u*.scope").Output()
+	for _, s := range boundScopes(string(out), unit) {
+		if exec.Command("systemctl", "--user", "stop", s).Run() == nil {
+			log.Log("stopped %s: a session the last run left behind", s)
+		}
+	}
+}
+
+// boundScopes picks the Ids of the scopes in systemctl show output whose BindsTo names unit.
+func boundScopes(show, unit string) (ids []string) {
+	for _, block := range strings.Split(show, "\n\n") {
+		var id string
+		bound := false
+		for _, l := range strings.Split(block, "\n") {
+			if v, ok := strings.CutPrefix(l, "Id="); ok {
+				id = v
+			}
+			if v, ok := strings.CutPrefix(l, "BindsTo="); ok && slices.Contains(strings.Fields(v), unit) {
+				bound = true
+			}
+		}
+		if bound && strings.HasSuffix(id, ".scope") {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }

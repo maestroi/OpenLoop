@@ -144,6 +144,7 @@ func Main() {
 	if b := ensureBranch(repo); b != "" {
 		log.Log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())
 	}
+	stopStaleSessions(log)
 	tagMergedGoal(repo, "", log)
 	refreshTools(repo, log)
 	if rewriteToolsBlock(repo, loopToolsBegin, loopToolsEnd, loopToolsBlock(repo)) {
