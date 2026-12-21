@@ -100,3 +100,16 @@ func TestQueueCIKeepsTheGateRed(t *testing.T) {
 		t.Fatalf("one fix item: %s", p)
 	}
 }
+
+func TestCIExitRequired(t *testing.T) {
+	if _, ok := ciExit(""); !ok {
+		t.Fatal("no CI to judge passes by default")
+	}
+	t.Setenv("OPENLOOP_CI", "required")
+	if _, ok := ciExit(""); ok {
+		t.Fatal("OPENLOOP_CI=required: no verdict must fail")
+	}
+	if _, ok := ciExit("green"); !ok {
+		t.Fatal("green passes")
+	}
+}

@@ -219,24 +219,34 @@ func runCI(args []string) {
 		repo = args[0]
 	}
 	v := ciWait(repo)
-	if v == "" || v == "green" {
-		fmt.Println("ci: green" + map[bool]string{true: " (no CI to judge)"}[v == ""])
+	msg, pass := ciExit(v)
+	fmt.Println(msg)
+	if pass {
 		os.Exit(0)
 	}
-	if v == "" && ciRequired() {
-		fmt.Println("ci: no readable CI verdict for HEAD, and OPENLOOP_CI=required")
+	if v == "" || v == "pending" {
 		os.Exit(1)
 	}
-	if v == "pending" {
-		fmt.Printf("ci: no verdict yet: CI on HEAD still runs after %s\n", ciWaitMax())
-		os.Exit(1)
-	}
-	fmt.Println("ci: " + v)
 	if l := failedLog(repo, v); l != "" {
 		os.WriteFile(ciLogPath(repo), []byte(l), 0644)
 		fmt.Println("failed steps, last lines:\n" + tail(l, 2500))
 	}
 	os.Exit(1)
+}
+
+// ciExit is `openloop ci`'s verdict line and whether it passes, for a ciWait verdict.
+func ciExit(v string) (string, bool) {
+	switch {
+	case v == "" && ciRequired():
+		return "ci: no readable CI verdict for HEAD, and OPENLOOP_CI=required", false
+	case v == "":
+		return "ci: green (no CI to judge)", true
+	case v == "green":
+		return "ci: green", true
+	case v == "pending":
+		return fmt.Sprintf("ci: no verdict yet: CI on HEAD still runs after %s", ciWaitMax()), false
+	}
+	return "ci: " + v, false
 }
 
 var (
