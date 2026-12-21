@@ -3,6 +3,7 @@ package app
 import (
 	"openloop/internal/logx"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -129,5 +130,20 @@ func TestLineageStallsByTime(t *testing.T) {
 	}
 	if st := readLineage(repo)["M3a"]; st.n != 0 || st.lvl != 1 || st.since != 0 {
 		t.Fatalf("escalation must restart the count and clock: %+v", st)
+	}
+}
+
+// OL-21: a parked lineage belongs to its goal; the next goal's M3 starts clean.
+func TestLineageIsPerGoal(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, ".git"), 0755)
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("# Goal\nBuild the first thing.\n"), 0644)
+	writeLineage(dir, map[string]lineageState{"M3": {lvl: 2}})
+	if len(parkedRoots(dir)) != 1 {
+		t.Fatal("same goal: M3 stays parked")
+	}
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("# Goal\nBuild the second thing.\n"), 0644)
+	if p := parkedRoots(dir); len(p) != 0 {
+		t.Fatalf("another goal's parked roots carried over: %v", p)
 	}
 }

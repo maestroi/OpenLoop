@@ -18,3 +18,12 @@ func TestDedupePlan(t *testing.T) {
 		t.Fatalf("wrong result:\n%s", got)
 	}
 }
+
+// Similar words with different checks are different criteria: both stay (OL-21).
+func TestDedupeKeepsDifferentChecks(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "PLAN.md")
+	os.WriteFile(p, []byte("- [ ] fix: the help screen names the paddle keys (check: `cli --help | grep -q 7`)\n- [ ] fix: the help screen names the paddle keys (check: `cli --help | grep -q 9`)\n"), 0644)
+	if n := dedupePlan(p); n != 0 {
+		t.Fatalf("dropped %d items with different checks", n)
+	}
+}

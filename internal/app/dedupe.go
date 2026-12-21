@@ -8,7 +8,8 @@ import (
 
 // A split or the lead sometimes files the same item again in new words (qwenchip-8 had four "--help names the paddle keys"
 // items, each failing the same way). dedupePlan drops an unchecked item whose first line is nearly the same as an earlier
-// unchecked one (word overlap >= 0.6), with its indented continuation lines. Returns how many it dropped.
+// unchecked one (word overlap >= 0.6) and has the same check, with its indented continuation lines. Returns how many it
+// dropped.
 
 var wordRe = regexp.MustCompile(`[a-z0-9_-]{3,}`)
 
@@ -46,7 +47,9 @@ func dedupePlan(path string) int {
 			skipping = false
 			if strings.HasPrefix(l, "- [ ]") {
 				for _, k := range kept {
-					if similar(l[5:], k) {
+					// the same criterion, not just similar words: two items with different checks are different work, and
+					// word overlap alone once dropped them (engineering review OL-21)
+					if similar(l[5:], k) && milestoneCheck(l[5:]) == milestoneCheck(k) {
 						skipping, dropped = true, dropped+1
 						break
 					}

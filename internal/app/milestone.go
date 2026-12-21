@@ -131,29 +131,50 @@ func capReject(o outcome, rejects int) bool { return o == closeItem && rejects >
 
 // The reject counts are kept per goal in .git: a restart (every deploy) zeroed them, so an item that QA rejected
 // before each restart never reached maxRejects. Counts of another goal are dropped.
-func rejectsPath(repo string) string { return gitSub(repo, "openloop-rejects.json") }
+func countsPath(repo string) string { return gitSub(repo, "openloop-items.json") }
 
-func loadRejects(repo string) map[string]int {
-	var all map[string]map[string]int
-	b, _ := os.ReadFile(rejectsPath(repo))
+// itemCounts: per-item attempts, continues and guard/QA reopens of the current goal, by itemKey.
+type itemCounts struct{ Attempts, Continues, Rejects map[string]int }
+
+// loadCounts reads the current goal's counts; another goal's are dropped, so a new goal reusing an id starts fresh.
+func loadCounts(repo string) itemCounts {
+	var all map[string]itemCounts
+	b, _ := os.ReadFile(countsPath(repo))
 	json.Unmarshal(b, &all)
-	if m := all[currentGoal(repo)]; m != nil {
-		return m
-	}
-	return map[string]int{}
-}
-
-func saveRejects(repo string, m map[string]int) {
-	for k, v := range m {
-		if v == 0 {
-			delete(m, k)
+	c := all[currentGoal(repo)]
+	for _, m := range []*map[string]int{&c.Attempts, &c.Continues, &c.Rejects} {
+		if *m == nil {
+			*m = map[string]int{}
 		}
 	}
-	b, _ := json.Marshal(map[string]map[string]int{currentGoal(repo): m})
-	tmp := rejectsPath(repo) + ".tmp"
-	if os.WriteFile(tmp, b, 0644) == nil {
-		os.Rename(tmp, rejectsPath(repo))
+	return c
+}
+
+func saveCounts(repo string, c itemCounts) {
+	for _, m := range []map[string]int{c.Attempts, c.Continues, c.Rejects} {
+		for k, v := range m {
+			if v == 0 {
+				delete(m, k)
+			}
+		}
 	}
+	b, _ := json.Marshal(map[string]itemCounts{currentGoal(repo): c})
+	tmp := countsPath(repo) + ".tmp"
+	if os.WriteFile(tmp, b, 0644) == nil {
+		os.Rename(tmp, countsPath(repo))
+	}
+}
+
+// itemIDRe: a plan item's id (M3a-2c-r2d, 2.12c-iii, P3, 9a) at the start of its line, before a space, '.' or ':'.
+var itemIDRe = regexp.MustCompile(`^((?:\d+(?:\.\d+)*[a-z]?|[MP]\d+[a-z]?)(?:-[A-Za-z0-9]+)*)(?:[.:]?\s|[.:]?$)`)
+
+// itemKey names an item for its counters: its id, so the lead rewording "M3 x" as "M3 y" keeps the count; an item
+// without an id falls back to its wording. ponytail: two open items sharing an id share counts (they split sooner).
+func itemKey(line string) string {
+	if m := itemIDRe.FindStringSubmatch(line); m != nil {
+		return m[1]
+	}
+	return line
 }
 
 func currentGoal(repo string) string {

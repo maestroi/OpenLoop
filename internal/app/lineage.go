@@ -45,12 +45,20 @@ const (
 
 var lineageNow = time.Now
 
-// readLineage: root -> state, from lines `root n lvl [since]`.
+// readLineage: root -> state, from lines `root n lvl [since]`, of the current goal only: the file starts with
+// `goal <slug>`, and another goal's roots are dropped, so a parked M3 never blocks the next goal's M3 (engineering
+// review OL-21). A file from before the goal line counts as the current goal's.
 func readLineage(repo string) map[string]lineageState {
 	m := map[string]lineageState{}
 	data, _ := os.ReadFile(lineagePath(repo))
 	for _, l := range strings.Split(string(data), "\n") {
 		f := strings.Fields(l)
+		if len(f) == 2 && f[0] == "goal" {
+			if f[1] != currentGoal(repo) {
+				return map[string]lineageState{}
+			}
+			continue
+		}
 		if len(f) < 3 {
 			continue
 		}
@@ -70,6 +78,7 @@ func readLineage(repo string) map[string]lineageState {
 
 func writeLineage(repo string, m map[string]lineageState) {
 	var b strings.Builder
+	fmt.Fprintf(&b, "goal %s\n", currentGoal(repo))
 	for r, v := range m {
 		fmt.Fprintf(&b, "%s %d %d %d\n", r, v.n, v.lvl, v.since)
 	}

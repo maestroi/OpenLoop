@@ -239,17 +239,30 @@ func TestRejectCap(t *testing.T) {
 	}
 }
 
-func TestRejectsSurviveARestartPerGoal(t *testing.T) {
+func TestItemCountsSurviveARestartPerGoal(t *testing.T) {
 	dir := t.TempDir()
 	exec.Command("git", "-C", dir, "init", "-q").Run()
 	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("# Goal\nBuild the first thing.\n"), 0644)
-	saveRejects(dir, map[string]int{"M1 x": 2, "M2 y": 0})
-	if m := loadRejects(dir); m["M1 x"] != 2 || len(m) != 1 {
-		t.Fatalf("after restart: %v", m)
+	c := loadCounts(dir)
+	c.Rejects[itemKey("M1 x")], c.Rejects["M2"] = 2, 0
+	c.Attempts[itemKey("M3a-2c fix the freeze")] = 3
+	saveCounts(dir, c)
+	m := loadCounts(dir)
+	if m.Rejects["M1"] != 2 || len(m.Rejects) != 1 || m.Attempts[itemKey("M3a-2c the freeze, reworded by the lead")] != 3 {
+		t.Fatalf("after restart: %+v", m)
 	}
 	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("# Goal\nBuild the second thing.\n"), 0644)
-	if m := loadRejects(dir); len(m) != 0 {
-		t.Fatalf("another goal's counts carried over: %v", m)
+	if m := loadCounts(dir); len(m.Rejects)+len(m.Attempts) != 0 {
+		t.Fatalf("another goal's counts carried over: %+v", m)
+	}
+}
+
+func TestItemKey(t *testing.T) {
+	for line, want := range map[string]string{"M3a-2c-r2d freeze": "M3a-2c-r2d", "2.12c-iii-d fix": "2.12c-iii-d", "P3. [ux] run it": "P3",
+		"M14 [ux] Release play": "M14", "fix: [ux] frozen screen": "fix: [ux] frozen screen", "Make 3D work": "Make 3D work", "M2": "M2"} {
+		if got := itemKey(line); got != want {
+			t.Errorf("itemKey(%q)=%q want %q", line, got, want)
+		}
 	}
 }
 

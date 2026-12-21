@@ -189,10 +189,13 @@ func Main() {
 		greens = triageEvery
 	}
 	var refSeen time.Time // REFERENCES.md mtime at the last fetch
-	attempts := map[string]int{}
+	// per-item counts, keyed by the item's id (itemKey) so a reworded item keeps them, and saved per goal between items
+	// so a restart (every deploy) no longer zeroes them (engineering review OL-21)
+	counts := loadCounts(repo)
+	attempts := counts.Attempts
 	reopened := map[string]bool{} // QA found the item unmet although its check passes: a passing check no longer closes it
-	continues := map[string]int{} // sessions on one item that kept progress without meeting it (capped by maxContinues)
-	rejects := loadRejects(repo)  // guard/QA reopens of an item whose check passes (capped by maxRejects; survives restarts)
+	continues := counts.Continues // sessions on one item that kept progress without meeting it (capped by maxContinues)
+	rejects := counts.Rejects     // guard/QA reopens of an item whose check passes (capped by maxRejects)
 	for line := range rejects {
 		reopened[line] = true
 	}
@@ -214,6 +217,7 @@ func Main() {
 	for {
 		// publish between items only: a failed attempt is reset by now, so no unverified wip, no solo work before its
 		// protected files are put back, and no checker's edits ever reach the remote (they did when every commit pushed)
+		saveCounts(repo, counts)
 		gitPush(repo)
 		if exe.changed() { // between items: nothing is mid-attempt, so moving onto a new deploy loses nothing
 			log.Log("a new openloop binary was deployed; restarting onto it between items")
@@ -247,6 +251,7 @@ func Main() {
 			os.Exit(1)
 		}
 		refetchReferences(repo, &refSeen, log)
+		key := itemKey(line) // the per-item maps' key: the id, so a reworded item is still the same item
 		if line == "" {
 			if goalMet(repo, log) {
 				if inboxCount(repo) > 0 { // a ticket arrived during the gate: the worker would exit with it unread
@@ -326,8 +331,8 @@ func Main() {
 					os.WriteFile(planPath, []byte(out), 0644)
 					gitCommit(repo, "openloop: the play's fixes run before it plays again")
 				}
-				continues[line]++ // capped like any milestone that keeps not closing
-				reopened[line] = true
+				continues[key]++ // capped like any milestone that keeps not closing
+				reopened[key] = true
 				log.Log("ux: the play filed fixes; they run first, then it plays again: %s", firstLines(line, 1))
 				lastFail = "\n\nAn earlier play of this milestone filed fixes and they have run since. Play again and judge those fixes first; file a new fix only for one that still does not work or for something that stops the play itself, everything else goes into NOTES.md as `later:`."
 				return true
@@ -344,18 +349,18 @@ func Main() {
 				// the diff (qwenban run F: QA re-checked the docs for 3 min and found nothing)
 				log.Log("release prep: its check, fresh-clone proof and review judge it; no QA (fast path)")
 			} else if why := guardRegressions(repo, headBefore, log); why != "" {
-				continues[line]++ // counts toward the cap like a QA reopen
-				rejects[line]++
-				saveRejects(repo, rejects)
-				reopened[line] = true
+				continues[key]++ // counts toward the cap like a QA reopen
+				rejects[key]++
+				saveCounts(repo, counts)
+				reopened[key] = true
 				appendNote(repo, fmt.Sprintf("- [guard] kept open %q: %s", firstLines(line, 1), firstLines(why, 3)))
 				lastFail = "\n\n" + tail(why, 2500)
 				return true
 			} else if why := qa(repo, milestoneBase(repo, line, headBefore), line, log); why != "" {
-				continues[line]++ // a reopen counts toward the cap too
-				rejects[line]++
-				saveRejects(repo, rejects)
-				reopened[line] = true
+				continues[key]++ // a reopen counts toward the cap too
+				rejects[key]++
+				saveCounts(repo, counts)
+				reopened[key] = true
 				log.Log("QA reopened: %s", line)
 				appendNote(repo, fmt.Sprintf("- [qa] reopened %q: %s", firstLines(line, 1), firstLines(why, 3)))
 				if role == "devops" && insertAbove(planPath, line, "- [ ] fix: what QA found checking the release docs; make the product (or, if only the docs are wrong, the docs) match GOAL.md: "+strings.Join(strings.Fields(tail(why, 600)), " ")) {
@@ -385,8 +390,8 @@ func Main() {
 			}
 			checkGreens++
 			clearMilestoneBase(repo, line)
-			delete(continues, line)
-			delete(reopened, line)
+			delete(continues, key)
+			delete(reopened, key)
 			markDone(planPath, itemIndex(planPath, line)) // the session may have added lines above it
 			gitCommit(repo, "openloop: "+line)            // no-op if the session already committed everything
 			if strings.Contains(line, suiteTag) {         // a suite fix: red items may pass now, and the next file goes on top
@@ -403,18 +408,18 @@ func Main() {
 			}
 			return false
 		}
-		if baseOK && !reopened[line] && strings.HasPrefix(strings.ToLower(line), "reproduce") {
+		if baseOK && !reopened[key] && strings.HasPrefix(strings.ToLower(line), "reproduce") {
 			// qwen8080 T2: the lead's reproduce check typed whole lines at once and passed on the broken build
 			log.Log("reproduce check passes on today's code, it reproduces nothing: %s", firstLines(line, 1))
 			queueRegression(planPath, "reproduce", reproduceAgain(line, check))
 			finish()
 			continue
 		}
-		if baseOK && !reopened[line] && !(role == "devops" && strings.Contains(strings.ToLower(line), "release prep")) && !strings.HasPrefix(strings.ToLower(line), "fix:") {
+		if baseOK && !reopened[key] && !(role == "devops" && strings.Contains(strings.ToLower(line), "release prep")) && !strings.HasPrefix(strings.ToLower(line), "fix:") {
 			// release prep always runs: its check (a CHANGELOG section) passed from the early devops item, so the docs and
 			// TRY-IT.md were never brought up to date (qwenban bench 2026-12-15). A fix: item always runs too: a tester saw
 			// the fault, so a check that passes today misses it (qwenban bench: a key-drop fix closed twice with no session)
-			if attempts[line]+continues[line] > 0 { // an earlier session on this item did the work (qwenban run F: read as "nothing was needed")
+			if attempts[key]+continues[key] > 0 { // an earlier session on this item did the work (qwenban run F: read as "nothing was needed")
 				log.Log("check passes after the earlier session's work, closing: %s", firstLines(line, 1))
 			} else {
 				log.Log("check already passes, no session: %s", firstLines(line, 1))
@@ -425,7 +430,7 @@ func Main() {
 			continue
 		}
 		reason, tooBig, findings := "", false, ""
-		model := modelFor("increment", attempts[line])
+		model := modelFor("increment", attempts[key])
 		if m := os.Getenv("OPENLOOP_MODEL_UX"); m != "" && role == "ux" {
 			model = m // a play judges what is on screen: a model that reads images, where the builder model cannot
 		}
@@ -439,7 +444,7 @@ func Main() {
 			}
 			reason, tooBig = "session failed or timed out (increment likely too big): "+lastSessionErr, true
 			if selfAbort(lastSessionErr) && !strings.HasPrefix(lastSessionErr, "aborted after no model output") { // a hung server would hang the handoff too
-				findings = handoff(repo, modelFor("increment", attempts[line]), log) // the session's own summary, before anything is reset
+				findings = handoff(repo, modelFor("increment", attempts[key]), log) // the session's own summary, before anything is reset
 			}
 		}
 		attemptPatch := saveAttempt(repo, headBefore) // before keepGreen drops a red tail
@@ -510,24 +515,24 @@ func Main() {
 			}
 		}
 		bad = 0
-		o := capContinue(sessionOutcome(kept, headBefore, check, claim, checkErr), continues[line])
+		o := capContinue(sessionOutcome(kept, headBefore, check, claim, checkErr), continues[key])
 		if o == failItem && kept != headBefore { // capped: progress, but no milestone after maxContinues sessions
 			reason = fmt.Sprintf("%d sessions kept progress on this item without meeting its check", maxContinues+1)
-			continues[line] = 0
+			continues[key] = 0
 		}
-		if capReject(o, rejects[line]) {
+		if capReject(o, rejects[key]) {
 			// its check keeps passing and the judge keeps reopening it: without this, close and reopen repeat forever
 			// (only continueItem was capped). Go to the ladder, keep the green commits, and have the lead rule.
 			o = failItem
-			reason = fmt.Sprintf("its check passes but QA or the guard reopened it %d times: the check and the judge disagree; the lead rules on which is right (last finding in NOTES.md)", rejects[line])
-			rejects[line], continues[line] = 0, 0
-			saveRejects(repo, rejects)
+			reason = fmt.Sprintf("its check passes but QA or the guard reopened it %d times: the check and the judge disagree; the lead rules on which is right (last finding in NOTES.md)", rejects[key])
+			rejects[key], continues[key] = 0, 0
+			saveCounts(repo, counts)
 			greens = triageEvery
 		}
-		if o != closeItem && !disputed[line] && premiseFalseRe.MatchString(lastSessionText) {
+		if o != closeItem && !disputed[key] && premiseFalseRe.MatchString(lastSessionText) {
 			// bench 2026-12-16: a tester's fix item claimed a board bug whose check could never pass on a correct game; the
 			// session proved it in 33 min, then a retry and a split spent 23 more. The lead rewrites or drops it instead.
-			disputed[line] = true
+			disputed[key] = true
 			gitReset(repo, kept)
 			log.Log("the session reports the item's premise is false; the lead rules on it before another attempt: %s", firstLines(line, 1))
 			appendNote(repo, fmt.Sprintf("- [disputed] %q: the session found its premise false; the lead keeps, rewrites or drops it: %s", firstLines(line, 1), firstLines(tail(strings.TrimSpace(lastSessionText), 800), 8)))
@@ -539,8 +544,8 @@ func Main() {
 		case failItem:
 			slowCheck(repo, line, &greens, log)
 			stall := lineageTick(repo, line) // >0: this root has had stallEvery more sessions without progress
-			attempts[line]++
-			log.Log("attempt %d failed: %s", attempts[line], firstLines(reason, 4))
+			attempts[key]++
+			log.Log("attempt %d failed: %s", attempts[key], firstLines(reason, 4))
 			restoreWiki := keepWiki(repo)
 			gitReset(repo, kept) // headBefore, except a capped item keeps its green commits
 			restoreWiki()
@@ -548,9 +553,9 @@ func Main() {
 			if attemptPatch != "" { // NOTES.md outlives a loop restart and a split; lastFail does not
 				saved = " (its changes are saved in " + attemptPatch + ")"
 			}
-			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed%s: %s", attempts[line], line, saved, firstLines(tail(reason, 400), 3)))
+			appendNote(repo, fmt.Sprintf("- [openloop] attempt %d on %q failed%s: %s", attempts[key], line, saved, firstLines(tail(reason, 400), 3)))
 			if findings != "" {
-				appendNote(repo, fmt.Sprintf("- [handoff] what attempt %d found before it was stopped: %s", attempts[line], findings))
+				appendNote(repo, fmt.Sprintf("- [handoff] what attempt %d found before it was stopped: %s", attempts[key], findings))
 				reason += "\nWhat that session found before it was stopped (start from this, do not redo it):\n" + findings
 			}
 			lastFail = "\n\nYour previous attempt was reverted. Failure:\n" + tail(reason, 2000)
@@ -560,7 +565,7 @@ func Main() {
 			if contradictionRe.MatchString(reason) {
 				greens = triageEvery // the project files disagree: the lead rules on it before the next attempt
 			}
-			act := decide(attempts[line], len(ladder), tooBig, split[line], canSplit(line))
+			act := decide(attempts[key], len(ladder), tooBig, split[key], canSplit(line))
 			if act == doSplit && splitsSinceGreen >= maxSplitsWithoutGreen {
 				// qwen8080 ZX: four splits in a row each re-filed one boot/IRQ fix "as one whole area", ~25 min apiece,
 				// and unnumbered items have no lineage root, so nothing escalated; block it: investigator, then the lead
@@ -571,7 +576,7 @@ func Main() {
 				// wrong answer: next, smarter rung
 			case doSplit:
 				// too big for any rung (or every rung failed): split once; pieces start back at the first rung
-				split[line] = true
+				split[key] = true
 				splitsSinceGreen++
 				if !oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read the last 60 lines of NOTES.md for why (never the whole file). FIRST decide whether it failed because a prerequisite is missing (code not wired up, a feature an earlier increment only stubbed, a tool that does not exist yet): if so, do NOT split it, insert 1-3 `- [ ]` prerequisite increments directly ABOVE it (name the exact file/function) and leave the line itself unchanged. You are PLANNING: at most 10 tool calls, no debugging, never repeat a command. If NOTES.md shows the same area already took several fix items, do NOT split it smaller: the problem is wider than its pieces, so replace the line with ONE milestone that reworks that area as a whole (name the module and the behaviour it must have, with one `(check: ...)`). Otherwise replace that line with 2-4 smaller milestones, each still something a user can see or run and each with its own `(check: ...)` command, that together reach the original one. Put investigation in its own first increment only if NOTES.md does not already record the diagnosis; never repeat an investigation that is already in NOTES.md. Do not add a trailing verify-only item."+noMergeRule+" Never plan an increment that ends with a failing test (a 'red' step): verify.sh must pass after every increment, so a new test and the fix that makes it pass belong in one increment. Never plan an increment that only edits NOTES.md or PLAN.md (recording a result belongs to the increment that produced it). Edit PLAN.md only, then stop.", line, repo)) {
 					// a split that itself failed would just reload the same failing line: park it so the loop moves on
@@ -580,10 +585,10 @@ func Main() {
 					gitCommit(repo, "openloop: blocked "+line)
 				}
 			case block:
-				if !hinted[line] && analyze(repo, line, log) {
+				if !hinted[key] && analyze(repo, line, log) {
 					// one more try, on the top rung, with the investigator's hint in HINTS.md
-					hinted[line] = true
-					attempts[line] = len(ladder) - 1
+					hinted[key] = true
+					attempts[key] = len(ladder) - 1
 					continue
 				}
 				log.Log("blocked: %s", line)
@@ -605,8 +610,8 @@ func Main() {
 			}
 		case continueItem:
 			slowCheck(repo, line, &greens, log)
-			continues[line]++
-			attempts[line], idle, blockStreak = 0, 0, 0
+			continues[key]++
+			attempts[key], idle, blockStreak = 0, 0, 0
 			said := findings
 			if said == "" {
 				said = tail(strings.TrimSpace(lastSessionText), 600)
