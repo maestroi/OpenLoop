@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -72,5 +73,20 @@ func TestProjectListCarriesControlFieldsForAdminsOnly(t *testing.T) {
 	}
 	if b := get("viewer-token"); strings.Contains(b, "pubKey") || strings.Contains(b, "ladder") || !strings.Contains(b, `"name":"alpha"`) {
 		t.Fatal(b)
+	}
+}
+
+// OL-27: a stale committed index.html named assets no clean build had, so a source build served a blank page. Every
+// script and stylesheet the embedded index names must be served.
+func TestEmbeddedIndexAssetsResolve(t *testing.T) {
+	h := spaHandler()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	for _, m := range regexp.MustCompile(`(?:src|href)="(/[^"]+)"`).FindAllStringSubmatch(w.Body.String(), -1) {
+		a := httptest.NewRecorder()
+		h.ServeHTTP(a, httptest.NewRequest("GET", m[1], nil))
+		if a.Code != 200 {
+			t.Errorf("index.html names %s, served %d", m[1], a.Code)
+		}
 	}
 }

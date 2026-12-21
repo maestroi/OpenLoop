@@ -10,6 +10,12 @@ BIN="$HERE/openloop"
 : "${OPENLOOP_LADDER:=qwen3.8-27b/caveling-2-mini#medium,qwen3.8-27b/caveling-2-mini#xhigh}"
 export OPENLOOP_LADDER
 
+# build_src rebuilds from source when this is a checkout (go.mod) and Go is here; a release tarball keeps its shipped binary.
+build_src() {
+  [[ -f "$HERE/go.mod" ]] && command -v go >/dev/null || return 0
+  (cd "$HERE" && go build -ldflags "-X openloop/internal/app.version=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo dev)" -o openloop ./cmd/openloop)
+}
+
 # --- multi-project service setup (systemd --user) ---------------------------------------------------------------
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}/openloop"
 rand() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
@@ -17,7 +23,7 @@ rand() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 do_install() {
   mkdir -p "$HOME/.local/bin" "$CFG/projects" "$CFG/keys" "$HOME/.config/systemd/user"
   chmod 700 "$CFG/keys"
-  command -v go >/dev/null && (cd "$HERE" && go build -o openloop ./cmd/openloop)
+  build_src
   [[ -x "$BIN" ]] || { echo "no $BIN and no go toolchain to build it" >&2; exit 1; }
   install -m 755 "$BIN" "$HOME/.local/bin/openloop"
   ln -sf "$HERE/openloopctl" "$HOME/.local/bin/openloopctl"
@@ -137,7 +143,7 @@ esac
 # web status page (read-only): openloopctl serve <addr> <repo>...   (OPENLOOP_WEB_TOKEN required off-localhost)
 if [[ "${1:-}" == serve ]]; then
   shift
-  command -v go >/dev/null && (cd "$HERE" && go build -o openloop ./cmd/openloop)
+  build_src
   exec "$BIN" serve "$@"
 fi
 
@@ -188,7 +194,7 @@ do_start() {
   local pid; pid="$(find_pid)"
   [[ -z "$pid" ]] || { echo "already running (pid $pid)"; return 1; }
   # always rebuild (incremental, fast) so a start never runs a stale binary; fall back to an existing one without go
-  if command -v go >/dev/null; then (cd "$HERE" && go build -o openloop ./cmd/openloop); fi
+  build_src
   [[ -x "$BIN" ]] || { echo "no $BIN and no go toolchain to build it" >&2; return 1; }
   setsid nohup "$BIN" "$repo" >/dev/null 2>"$errfile" &
   echo $! >"$pidfile"
