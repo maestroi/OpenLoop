@@ -3,8 +3,8 @@ package app
 import (
 	"openloop/internal/logx"
 	"os"
-	"path/filepath"
 	"os/exec"
+	"path/filepath"
 	"testing"
 )
 
