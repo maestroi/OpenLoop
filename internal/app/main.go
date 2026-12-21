@@ -1229,6 +1229,9 @@ func sessionSummary(name, model, elapsed string, st *stats) string {
 // runSession runs opencode with JSON events and logs one summary line:
 // steps, tools, peak context, compactions, output tok/s. Agent text is not echoed.
 func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...string) bool {
+	// this session's result only: a session that never started kept the previous one's reason, reply and timeout, so a
+	// caller blamed this attempt on them (engineering review OL-26). ponytail: globals, since one session runs at a time.
+	lastSessionErr, lastSessionID, lastSessionText, lastSessionCtx, lastSessionTimedOut = "", "", "", 0, false
 	if !waitForModel(model, log) {
 		lastSessionErr = "provider.unreachable: model endpoint down"
 		log.Log("%s skipped: model endpoint still down", name)
@@ -1266,8 +1269,12 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
 	out, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
-		log.Log("could not start opencode")
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		lastSessionErr = "launch: could not start opencode: " + err.Error()
+		log.Log("%s", lastSessionErr)
 		return false
 	}
 	scope := sessionScope(cmd.Process.Pid)

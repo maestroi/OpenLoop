@@ -1237,3 +1237,18 @@ func TestOutgoingSecretsSeesMergesAndOddNames(t *testing.T) {
 		t.Fatal("a failed scan must be an error")
 	}
 }
+
+// OL-26: a session that cannot start reports its own failure, never the previous session's reason, reply or timeout.
+func TestSessionThatNeverStartsLeavesNoStaleResult(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	t.Setenv("PATH", t.TempDir()) // no opencode, no git: the launch itself fails
+	t.Setenv("OPENLOOP_MODEL_URL", "")
+	lastSessionErr, lastSessionText, lastSessionID, lastSessionTimedOut = "old reason", "old reply", "ses_old", true
+	if runSession(dir, "increment", "m", "p", logx.NewLogger(filepath.Join(t.TempDir(), "log"))) {
+		t.Fatal("no opencode, yet the session ran")
+	}
+	if !strings.HasPrefix(lastSessionErr, "launch:") || lastSessionText != "" || lastSessionID != "" || lastSessionTimedOut {
+		t.Fatalf("stale result: err %q text %q id %q timedOut %v", lastSessionErr, lastSessionText, lastSessionID, lastSessionTimedOut)
+	}
+}
