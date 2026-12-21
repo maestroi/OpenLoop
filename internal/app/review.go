@@ -722,6 +722,7 @@ func maybeTriage(repo string, greens *int, log *logx.Logger) {
 	prompt += toolDigest(repo)
 	prompt += slowChecksDigest(repo)
 	prompt += fmt.Sprintf(leadCheckLimitNote, checkTimeout)
+	prompt += unreachableRule
 	prompt += recordedChecksDigest(repo)
 	defer os.Remove(commandsLog(repo)) // the next digest covers the sessions after this review
 	if p := parkedRoots(repo); len(p) > 0 {

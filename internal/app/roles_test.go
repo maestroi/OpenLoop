@@ -165,3 +165,26 @@ func TestUXCloseIsNotAPassWhenItFiledFixes(t *testing.T) {
 		t.Fatal("the fast path's own plan")
 	}
 }
+
+// The lead must be told, in the prompt it really gets, that its own build's failures prove no GOAL clause unreachable.
+func TestLeadIsToldWhatItMayRuleAway(t *testing.T) {
+	dir, bin := t.TempDir(), t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "openloop/x").Run()
+	for f, body := range map[string]string{"PLAN.md": "- [ ] M1 x\n", "GOAL.md": "# Goal\nBuild it.\n", "ACCEPTANCE.md": "M1\n", "verify.sh": "true\n"} {
+		os.WriteFile(filepath.Join(dir, f), []byte(body), 0644)
+	}
+	gitCommit(dir, "base")
+	got := filepath.Join(bin, "prompt")
+	os.WriteFile(filepath.Join(bin, "opencode"), []byte("#!/bin/sh\ncase \"$*\" in *--help*) exit 0;; esac\ncat >"+got+"\n"), 0755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("OPENLOOP_MODEL_URL", "")
+	t.Setenv("OPENLOOP_TRIAGE", "")
+	greens := triageEvery
+	maybeTriage(dir, &greens, logx.NewLogger(filepath.Join(t.TempDir(), "log")))
+	p, _ := os.ReadFile(got)
+	for _, w := range []string{"PROJECT LEAD", "Our build not reaching it is work, never a ruling", "counts every way GOAL.md allows", "This holds for earlier rulings too", "DONE waits for it"} {
+		if !strings.Contains(string(p), w) {
+			t.Fatalf("the lead's prompt lacks %q (%d bytes)", w, len(p))
+		}
+	}
+}

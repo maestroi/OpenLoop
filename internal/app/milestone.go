@@ -90,6 +90,12 @@ const milestoneSessionNote = "\n\nWork toward this item until its check passes; 
 
 // checkLimitNote (with checkTimeout) follows milestoneSessionNote: a session saw a 27-minute check pass and never learned
 // that the loop kills it at 10 minutes.
+// unreachableRule: what the lead may rule away. OpenEmergence's lead (2026-12-21) retired "nobody starved, 3 houses, 25
+// people" and then births as "no product satisfying GOAL can pass": the proof was ten failed runs of its own build and a
+// food sum that left out fishing, which GOAL.md allows without a cap. It lowered ACCEPTANCE.md to what the build reached.
+const unreachableRule = "\n\nWhat you may rule away from GOAL.md: only a clause that contradicts itself or another clause, or one no build could meet. Our build not reaching it is work, never a ruling. These prove nothing about what is reachable: runs, measurements or failed attempts of this project's own build, however many; a limit in our own code that GOAL.md does not set; and sessions that repeat an earlier note. The proof that no build could meet a clause is a derivation from GOAL.md's own numbers (or the target's ROM, spec or reference) that quotes each line it uses and counts every way GOAL.md allows; if it leaves one out, it fails. Never lower ACCEPTANCE.md, an item or a check to the number our build reaches. When a clause stays unmet after several attempts, keep its item unchecked with the strict check, put a different approach in it (name the ones that failed), and order other milestones that do not need it first. " +
+	"This holds for earlier rulings too, whatever is said about keeping them: test each ruling that dropped or lowered a GOAL.md clause against this rule, and when it fails, delete the ruling, put GOAL.md's wording back in ACCEPTANCE.md and add an unchecked item for the clause with a check that demands GOAL.md's own numbers; DONE waits for it."
+
 // leadCheckLimitNote tells the lead, who writes the items' checks, the limit the loop runs them with: only builders were
 // told, so after qwen8080's limit rose to 30m (2026-12-21) the lead still wrote `[ $SECONDS -lt 600 ]` into sp07's
 // regression item, and QA reopened it at 641s with every gate passing.
