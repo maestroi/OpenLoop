@@ -239,6 +239,20 @@ func TestRejectCap(t *testing.T) {
 	}
 }
 
+func TestRejectsSurviveARestartPerGoal(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("# Goal\nBuild the first thing.\n"), 0644)
+	saveRejects(dir, map[string]int{"M1 x": 2, "M2 y": 0})
+	if m := loadRejects(dir); m["M1 x"] != 2 || len(m) != 1 {
+		t.Fatalf("after restart: %v", m)
+	}
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("# Goal\nBuild the second thing.\n"), 0644)
+	if m := loadRejects(dir); len(m) != 0 {
+		t.Fatalf("another goal's counts carried over: %v", m)
+	}
+}
+
 func TestHandoffPromptKeepsCommits(t *testing.T) {
 	if strings.Contains(handoffPrompt, "starts this increment from scratch") || !strings.Contains(handoffPrompt, "committed") {
 		t.Fatal("handoff prompt must say committed green work is kept")

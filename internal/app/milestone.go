@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -127,6 +128,35 @@ const maxContinues = 1
 const maxRejects = 2
 
 func capReject(o outcome, rejects int) bool { return o == closeItem && rejects >= maxRejects }
+
+// The reject counts are kept per goal in .git: a restart (every deploy) zeroed them, so an item that QA rejected
+// before each restart never reached maxRejects. Counts of another goal are dropped.
+func rejectsPath(repo string) string { return gitSub(repo, "openloop-rejects.json") }
+
+func loadRejects(repo string) map[string]int {
+	var all map[string]map[string]int
+	b, _ := os.ReadFile(rejectsPath(repo))
+	json.Unmarshal(b, &all)
+	if m := all[currentGoal(repo)]; m != nil {
+		return m
+	}
+	return map[string]int{}
+}
+
+func saveRejects(repo string, m map[string]int) {
+	for k, v := range m {
+		if v == 0 {
+			delete(m, k)
+		}
+	}
+	b, _ := json.Marshal(map[string]map[string]int{currentGoal(repo): m})
+	tmp := rejectsPath(repo) + ".tmp"
+	if os.WriteFile(tmp, b, 0644) == nil {
+		os.Rename(tmp, rejectsPath(repo))
+	}
+}
+
+func currentGoal(repo string) string { return goalSlug(firstGoalLine(filepath.Join(repo, findGoal(repo)))) }
 
 func capContinue(o outcome, continues int) outcome {
 	if o == continueItem && continues >= maxContinues {

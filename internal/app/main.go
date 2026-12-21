@@ -180,7 +180,10 @@ func Main() {
 	attempts := map[string]int{}
 	reopened := map[string]bool{} // QA found the item unmet although its check passes: a passing check no longer closes it
 	continues := map[string]int{} // sessions on one item that kept progress without meeting it (capped by maxContinues)
-	rejects := map[string]int{}   // guard/QA reopens of an item whose check passes (capped by maxRejects)
+	rejects := loadRejects(repo)  // guard/QA reopens of an item whose check passes (capped by maxRejects; survives restarts)
+	for line := range rejects {
+		reopened[line] = true
+	}
 	split := map[string]bool{}
 	// a split rewrites the line, so split[line] never sees its own pieces fail again; counted from the log because a
 	// restart (every deploy) would zero it: qwen8080 split one boot/IRQ fix ~8 times across ten restarts (2026-12-17)
@@ -316,6 +319,7 @@ func Main() {
 			} else if why := guardRegressions(repo, headBefore, log); why != "" {
 				continues[line]++ // counts toward the cap like a QA reopen
 				rejects[line]++
+				saveRejects(repo, rejects)
 				reopened[line] = true
 				appendNote(repo, fmt.Sprintf("- [guard] kept open %q: %s", firstLines(line, 1), firstLines(why, 3)))
 				lastFail = "\n\n" + tail(why, 2500)
@@ -323,6 +327,7 @@ func Main() {
 			} else if why := qa(repo, milestoneBase(repo, line, headBefore), line, log); why != "" {
 				continues[line]++ // a reopen counts toward the cap too
 				rejects[line]++
+				saveRejects(repo, rejects)
 				reopened[line] = true
 				log.Log("QA reopened: %s", line)
 				appendNote(repo, fmt.Sprintf("- [qa] reopened %q: %s", firstLines(line, 1), firstLines(why, 3)))
@@ -490,6 +495,7 @@ func Main() {
 			o = failItem
 			reason = fmt.Sprintf("its check passes but QA or the guard reopened it %d times: the check and the judge disagree; the lead rules on which is right (last finding in NOTES.md)", rejects[line])
 			rejects[line], continues[line] = 0, 0
+			saveRejects(repo, rejects)
 			greens = triageEvery
 		}
 		if o != closeItem && !disputed[line] && premiseFalseRe.MatchString(lastSessionText) {
