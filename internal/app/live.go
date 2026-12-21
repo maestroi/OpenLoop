@@ -111,12 +111,26 @@ func queueInbox(repo string, it inboxItem) error {
 	dir := gitSub(repo, "openloop-inbox")
 	os.MkdirAll(dir, 0755)
 	b, _ := json.Marshal(it)
-	return os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.json", time.Now().UnixNano())), b, 0644)
+	// written under a temporary name and renamed: the loop reads only finished *.json files, never a half-written one
+	name := filepath.Join(dir, fmt.Sprintf("%d.json", time.Now().UnixNano()))
+	if err := os.WriteFile(name+".tmp", b, 0644); err != nil {
+		return err
+	}
+	return os.Rename(name+".tmp", name)
 }
 
-func inboxCount(repo string) int {
+func inboxCount(repo string) int { return len(inboxItems(repo)) }
+
+// inboxItems: the finished items, in arrival order (names are nanosecond times).
+func inboxItems(repo string) []string {
 	ents, _ := os.ReadDir(gitSub(repo, "openloop-inbox"))
-	return len(ents)
+	var out []string
+	for _, e := range ents {
+		if strings.HasSuffix(e.Name(), ".json") {
+			out = append(out, e.Name())
+		}
+	}
+	return out
 }
 
 // request kinds become tickets in TICKETS.md; the lead files each into the plan where it fits (see ticketRules).
@@ -227,19 +241,34 @@ func insertTop(lines []string, inc string) []string {
 // applyInbox runs at the top of the loop. changed: it committed something; replan: the goal changed, so the lead should re-plan now.
 func applyInbox(repo string, log *logx.Logger) (changed, replan bool) {
 	dir := gitSub(repo, "openloop-inbox")
-	ents, _ := os.ReadDir(dir)
-	if len(ents) == 0 {
+	names := inboxItems(repo)
+	if len(names) == 0 {
 		return false, false
 	}
+	// An item is removed only after its effect is committed (engineering review OL-08: it was removed before it was read,
+	// so a crash lost an accepted instruction). The commit names each item, so one that survived a crash right after its
+	// commit is recognized and not applied twice.
+	recent := gitOut(repo, "log", "-50", "--format=%B")
+	var done []string
 	planPath := repo + "/PLAN.md"
-	for _, e := range ents { // ReadDir is sorted by name = arrival order
-		p := filepath.Join(dir, e.Name())
-		b, _ := os.ReadFile(p)
-		os.Remove(p)
-		var it inboxItem
-		if json.Unmarshal(b, &it) != nil {
+	var ids []string
+	for _, name := range names {
+		p := filepath.Join(dir, name)
+		if strings.Contains(recent, "inbox-id: "+name+"\n") {
+			done = append(done, name)
 			continue
 		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue // left for the next round
+		}
+		var it inboxItem
+		if json.Unmarshal(b, &it) != nil {
+			os.Rename(p, p+".bad") // kept for a person to read, never retried
+			log.Log("inbox: %s is not a valid item; kept as %s.bad", name, name)
+			continue
+		}
+		done, ids = append(done, name), append(ids, "inbox-id: "+name)
 		plan, _ := os.ReadFile(planPath)
 		lines := strings.Split(string(plan), "\n")
 		switch it.Kind {
@@ -291,7 +320,14 @@ func applyInbox(repo string, log *logx.Logger) (changed, replan bool) {
 		log.Log("inbox: applied %s %s", it.Kind, it.ID)
 	}
 	if changed {
-		gitCommit(repo, "openloop: apply web UI inbox")
+		gitCommit(repo, "openloop: apply web UI inbox\n\n"+strings.Join(ids, "\n")+"\n")
+		if len(ids) > 0 && !strings.Contains(gitOut(repo, "log", "-1", "--format=%B"), ids[0]) {
+			log.Log("inbox: the commit did not land; items kept for the next round")
+			return changed, replan
+		}
+	}
+	for _, n := range done {
+		os.Remove(filepath.Join(dir, n))
 	}
 	return changed, replan
 }

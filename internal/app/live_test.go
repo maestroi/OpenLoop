@@ -292,3 +292,33 @@ func TestInboxAndRestartAPI(t *testing.T) {
 		t.Fatalf("restart of a running project: %v %v", res, err)
 	}
 }
+
+// OL-08: an item was removed before it was read; now it goes only after its commit, is applied once even when it
+// survives a crash right after that commit, a half-written item is never read, and an unreadable one is kept aside.
+func TestInboxSurvivesCrashes(t *testing.T) {
+	repo := inboxRepo(t)
+	log := logx.NewLogger(filepath.Join(t.TempDir(), "l"))
+	if err := queueInbox(repo, inboxItem{"hint", "B1", "look at line 60"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := gitSub(repo, "openloop-inbox")
+	name := inboxItems(repo)[0]
+	keep, _ := os.ReadFile(filepath.Join(dir, name))
+	os.WriteFile(filepath.Join(dir, "9.json.tmp"), []byte(`{"kind":"hi`), 0644) // a writer still at work
+	os.WriteFile(filepath.Join(dir, "1.json"), []byte(`not json`), 0644)
+	applyInbox(repo, log)
+	os.WriteFile(filepath.Join(dir, name), keep, 0644) // as if the process died after the commit, before the removal
+	applyInbox(repo, log)
+	if h, _ := os.ReadFile(repo + "/HINTS.md"); strings.Count(string(h), "look at line 60") != 1 {
+		t.Fatalf("applied %d times:\n%s", strings.Count(string(h), "look at line 60"), h)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "1.json.bad")); err != nil {
+		t.Fatal("an unreadable item must be kept aside")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "9.json.tmp")); err != nil {
+		t.Fatal("a half-written item must be left alone")
+	}
+	if inboxCount(repo) != 0 {
+		t.Fatalf("left: %v", inboxItems(repo))
+	}
+}

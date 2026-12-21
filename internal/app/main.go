@@ -240,6 +240,10 @@ func Main() {
 		refetchReferences(repo, &refSeen, log)
 		if line == "" {
 			if goalMet(repo, log) {
+				if inboxCount(repo) > 0 { // a ticket arrived during the gate: the worker would exit with it unread
+					log.Log("inbox: new work arrived during the DONE gate; applying it instead of stopping")
+					continue
+				}
 				return
 			}
 			if l, _, _ := nextIncrement(planPath); l != "" {
@@ -254,6 +258,10 @@ func Main() {
 			}
 			bad = 0
 			if goalMet(repo, log) {
+				if inboxCount(repo) > 0 {
+					log.Log("inbox: new work arrived during the DONE gate; applying it instead of stopping")
+					continue
+				}
 				return
 			}
 			if gitHead(repo) != before {
