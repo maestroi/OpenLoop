@@ -126,12 +126,19 @@ func Main() {
 	repo := os.Args[1]
 	planPath := repo + "/PLAN.md"
 	restoreBackup(repo)
+	if f, ok := lockCheckout(repo); !ok { // before recovery: recovery resets a dirty tree it takes for a dead run's
+		fmt.Fprintln(os.Stderr, "another openloop process owns this checkout; not touching it")
+		os.Exit(1)
+	} else {
+		checkoutLock = f
+	}
 	excludeLog(repo)
 	log := logx.NewLogger(repo + "/openloop.log")
 	defer log.Close()
 	log.Project = filepath.Base(repo)
 	guardTERM(func(m string) { log.Log("%s", m) })
 	boundSSH() // a project's GIT_SSH_COMMAND (its deploy key) has no timeouts: qwen8080 hung 84m in `git fetch` (2026-12-14)
+	stopStaleSessions(log) // before recovery: a dead run's session scope could still be writing the tree recovery resets
 	recoverLeftover(repo, log)
 	if gitDirty(repo) {
 		fmt.Fprintln(os.Stderr, "repo has uncommitted changes; commit or stash first (openloop resets failed attempts)")
@@ -148,7 +155,6 @@ func Main() {
 	}
 	workBranch = b
 	log.Log("branch: %s (push remote: %s; set OPENLOOP_REMOTE=none to disable)", b, pushRemote())
-	stopStaleSessions(log)
 	tagMergedGoal(repo, "", log)
 	refreshTools(repo, log)
 	if rewriteToolsBlock(repo, loopToolsBegin, loopToolsEnd, loopToolsBlock(repo)) {
@@ -828,6 +834,36 @@ func head(s string, n int) string {
 }
 
 // gitReset discards everything since head, including untracked files (not openloop.log).
+// checkoutLock is held (flock on .git/openloop.lock) for the loop's whole life: one owner per checkout (engineering
+// review OL-03). A second loop (a duplicate registration, an overlapping start, a CLI run) took the run marker plus a
+// dirty tree for a dead run and reset the live attempt. The kernel drops the lock when its holder dies, so a killed loop
+// never leaves it behind; a re-exec onto a new binary drops and retakes it (Go opens files close-on-exec).
+var checkoutLock *os.File
+
+func lockCheckout(repo string) (*os.File, bool) {
+	f, err := os.OpenFile(gitSub(repo, "openloop.lock"), os.O_CREATE|os.O_RDWR, 0644)
+	if err != nil {
+		return nil, false
+	}
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		f.Close()
+		return nil, false
+	}
+	return f, true
+}
+
+// checkoutBusy: a live loop process holds the checkout's lock.
+func checkoutBusy(repo string) bool {
+	if _, err := os.Stat(gitSub(repo, "")); err != nil {
+		return false
+	}
+	f, ok := lockCheckout(repo)
+	if ok {
+		f.Close()
+	}
+	return !ok
+}
+
 // A failed reset stops the loop: clean after it would delete untracked files on a tree that was never reset.
 func gitReset(repo, head string) {
 	keepBranch(repo)

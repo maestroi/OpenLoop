@@ -137,7 +137,7 @@ func startNextGoal(repo, goalDir string) (string, error) {
 	if gitDirty(repo) {
 		return "", fmt.Errorf("repo has uncommitted changes; commit or stash first")
 	}
-	if _, err := os.Stat(runMarker(repo)); err == nil {
+	if _, err := os.Stat(runMarker(repo)); err == nil || checkoutBusy(repo) {
 		return "", fmt.Errorf("loop is running; stop it before starting the next goal")
 	}
 	newGoalPath := filepath.Join(goalDir, "GOAL.md")

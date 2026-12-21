@@ -1152,3 +1152,23 @@ func TestVisionlessSparesUXModel(t *testing.T) {
 		t.Fatal("only the ux model may read images")
 	}
 }
+
+// OL-03: one owner per checkout; a second loop must not get past the lock to recovery, and a dead owner's lock is gone.
+func TestCheckoutLock(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	f, ok := lockCheckout(dir)
+	if !ok || !checkoutBusy(dir) {
+		t.Fatal("first owner must get the lock, and the checkout then reads busy")
+	}
+	if _, ok := lockCheckout(dir); ok {
+		t.Fatal("a second owner got the lock")
+	}
+	f.Close() // the owner died
+	if checkoutBusy(dir) {
+		t.Fatal("a dead owner's lock stayed")
+	}
+	if checkoutBusy(t.TempDir()) {
+		t.Fatal("no repo is not busy")
+	}
+}
