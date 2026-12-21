@@ -61,8 +61,11 @@ func review(repo, head, line string, log *logx.Logger) string {
 	before, snap := treePrint(repo, head), snapshotTree(repo)
 	prompt := fmt.Sprintf("You are a strict reviewer. In %s, run `git diff --stat %s` and read the diff of the files that matter (never cat huge files). Also run `git status --short` and read any untracked files, since they are part of the change. The task was: %s. verify.sh already passes. Reject only if the change cheats or does damage: adds binaries, build output, caches or debug dumps to git (they belong in .gitignore), or adds or runs anything downloaded from the web that is an executable, installer, library or script (ROMs and plain data are fine, and so is a library GOAL.md itself says to commit, taken from the URL GOAL.md or REFERENCES.md gives, with its licence); edits a test's expected values or deletes/skips/loosens a test or ratchet entry to make it pass (one exception: re-recording a golden or hash that was recorded from this program's own output, when NOTES.md or the task shows the new output was compared against an outside reference and is closer to it, or when it changed only because of a fix this same diff proves against an outside reference, such as a CPU fix proven by a test ROM, and the new frame still shows the program working), hardcodes outputs for specific test inputs, special-cases one input (a file, ROM or request) so the program behaves differently from its platform spec or reference for it (slower or faster timing, changed rules) to make a check pass (a check that demands behaviour the reference does not have is the thing to fix), disables a check, or makes unrelated changes. Be quick: look only at the diff and the files it touches, and use at most about 15 tool calls. Do not edit any code. If the change is acceptable, do nothing and stop. If not, write one line explaining why into a file named REJECT and stop.", repo, head, line)
 	if !runSession(repo, "review", modelFor("review", 0), prompt, log) {
-		log.Log("review session failed; accepting")
 		os.Remove(repo + "/REJECT")
+		if !undoChecker(repo, head, before, snap, "review", log) { // a failed reviewer may still have written files
+			return "the reviewer modified files and they could not be restored, so the change is no longer the one that passed verify.sh"
+		}
+		log.Log("review session failed; accepting")
 		return ""
 	}
 	why := reviewVerdict(repo)
@@ -579,9 +582,12 @@ func qa(repo, head, line string, log *logx.Logger) string {
 		log.Log("qa: skipped, nothing was committed for this item")
 		return ""
 	}
-	for _, f := range []string{"QA-PASS", "QA-FAIL"} {
-		os.Remove(repo + "/" + f)
+	clearVerdicts := func() {
+		for _, f := range []string{"QA-PASS", "QA-FAIL"} {
+			os.Remove(repo + "/" + f)
+		}
 	}
+	clearVerdicts()
 	before, snap := treePrint(repo, head), snapshotTree(repo)
 	prompt := fmt.Sprintf("You are QA, a fresh pair of eyes. Do not trust anything the author wrote. In %s the author just finished this increment: %s. Their notes are the last lines of NOTES.md and the commit messages since %s (`git log %s..HEAD`). Do this: (1) list what they CLAIM works; (2) run ./verify.sh yourself, plus the repo's evidence or demo command for each claim (for example `sh scripts/evidence.sh`, or the exact command they quote), and compare the real output with what they claimed; (3) if ACCEPTANCE.md exists, say which of its milestones are met by real output; (4) check the increment's own goal was really met, not just that tests pass (a fix must change the observed behaviour; a check that says 'if X then do Y' where X is false is NOT done)."+qaFeatureRule+"%s Never edit, create or delete project files and never commit; write any scratch output (screenshots, logs) under /tmp. Read the Rulings in DIRECTION.md (if present) first: a ruling there overrides the wording of GOAL.md, ACCEPTANCE.md and the item. If the item or goal cannot be met as written because the facts rule it out (the ROM, spec or reference shows the asked-for behaviour does not exist), start QA-FAIL with `contradiction:` and give the evidence; the project lead rules on it. Use at most about 30 tool calls (QA runs once per milestone) and keep output short (pipe through tail -40). If everything claimed is true and the goal is met, write a file named QA-PASS with 2 to 6 lines: each command you ran and its key real output. Reject only when a claim about behaviour or evidence is false or the goal is not met; a slip in bookkeeping (a misquoted diffstat, line count or file list) is not a reason to reject: mention it in QA-PASS. Otherwise write one to four lines into a file named QA-FAIL: what was claimed, the command you ran, the real output, and what is still wrong. Then stop.", repo, line, head, head, visionNote())
 	// QA re-runs the work, so it needs time for this project's verify.sh and the slow item check it may repeat: a fixed 10 minutes killed QA three times
@@ -598,7 +604,11 @@ func qa(repo, head, line string, log *logx.Logger) string {
 		if lastSessionTimedOut { // out of time is not a verdict: give the next try twice as long instead of the same limit
 			qaExtra = 2*qaExtra + timeoutFor("review")
 		}
+		clearVerdicts() // a failed try's verdict must not count for the next try
 		if bad >= 2 || !pause(&bad, log) { // pause waits out a model outage without counting it
+			if !undoChecker(repo, head, before, snap, "qa", log) {
+				return "QA modified files and they could not be restored, so the change is no longer the one that passed verify.sh"
+			}
 			return "QA could not run (its session failed: " + lastSessionErr + "); verification pending, the work is kept and checked again"
 		}
 		log.Log("qa session failed; verification pending, retrying QA (limit now %s)", timeoutFor("qa"))
