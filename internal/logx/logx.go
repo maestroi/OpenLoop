@@ -24,6 +24,7 @@ func NewLogger(path string) *Logger {
 	if err != nil {
 		return &Logger{f: nil}
 	}
+	f.Chmod(0600) // an existing log too
 	return &Logger{f: f}
 }
 
