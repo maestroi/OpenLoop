@@ -924,6 +924,8 @@ func checkoutBusy(repo string) bool {
 // A failed reset stops the loop: clean after it would delete untracked files on a tree that was never reset.
 func gitReset(repo, head string) {
 	keepBranch(repo)
+	// a fresh index first: reset --hard keeps a skip-worktree file's edit on disk, so a session could outlive its reset
+	exec.Command("git", "-C", repo, "read-tree", head).Run()
 	if out, err := exec.Command("git", "-C", repo, "reset", "--hard", head).CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "git reset --hard %s failed, stopping before clean: %v %s\n", head, err, firstLines(string(out), 2))
 		os.Exit(1)
@@ -1928,9 +1930,10 @@ func changedProtected(repo, base string) []string {
 func restoreProtected(repo, base string) []string {
 	var put, failed []string
 	var created, changed []string
+	// a fresh index drops assume-unchanged and skip-worktree flags, which would keep the restore out of the commit
+	// (the work itself stays on disk, and the commit stages it again)
+	exec.Command("git", "-C", repo, "read-tree", "HEAD").Run()
 	for _, f := range changedProtected(repo, base) {
-		// an index flag would keep the restore out of the commit
-		exec.Command("git", "-C", repo, "update-index", "--no-assume-unchanged", "--no-skip-worktree", "--", f).Run()
 		if exec.Command("git", "-C", repo, "cat-file", "-e", base+":"+f).Run() != nil {
 			created = append(created, f)
 		} else {

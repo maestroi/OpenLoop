@@ -118,6 +118,22 @@ func TestOneShotWritePolicy(t *testing.T) {
 		t.Fatal("an edit hidden by assume-unchanged must still be put back")
 	}
 
+	dir = session(t, "git update-index --skip-worktree GOAL.md; echo hijacked > GOAL.md; echo 'package main // fix3' > main.go")
+	oneShot(dir, log, "bug-hunt", "openloop: bug-hunt", "hunt")
+	if b, _ := os.ReadFile(filepath.Join(dir, "GOAL.md")); strings.Contains(string(b), "hijacked") {
+		t.Fatal("an edit hidden by skip-worktree must still be put back")
+	}
+
+	dir = session(t, "")
+	exec.Command("git", "-C", dir, "update-index", "--skip-worktree", "main.go").Run()
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("hijacked"), 0644)
+	workBranch = "openloop/x"
+	defer func() { workBranch = "" }()
+	gitReset(dir, gitHead(dir))
+	if b, _ := os.ReadFile(filepath.Join(dir, "main.go")); string(b) == "hijacked" {
+		t.Fatal("a reset must not keep a skip-worktree edit")
+	}
+
 	dir = session(t, "printf -- '- [X] M1 x\\n- [ ] M1c more\\n' > PLAN.md")
 	oneShot(dir, log, "split", "openloop: split increment", "split it")
 	if p := show(dir, "PLAN.md"); strings.Contains(p, "[X]") {
