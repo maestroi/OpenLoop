@@ -177,7 +177,8 @@ func ciLatest(repo string) string {
 }
 
 // ciWait pushes HEAD and waits for its CI verdict: "" if there is no CI to judge (not on GitHub, no workflow started
-// within 3 minutes, unreadable), "green", or the failure. Gives up as "" after 8 minutes (a check times out at 10).
+// within 3 minutes, unreadable), "green", or the failure. Runs still going when the wait ends give "pending", never "":
+// qwen8080's CI takes ~10 min, the old 8-minute wait passed as "no CI", and a CI fix item closed with nothing fixed.
 func ciWait(repo string) string {
 	if ghSlug(repo) == "" {
 		return ""
@@ -189,14 +190,22 @@ func ciWait(repo string) string {
 		switch {
 		case v == "" || v == "green":
 			return v
-		case v == "none" && time.Since(start) > 3*time.Minute, time.Since(start) > 8*time.Minute:
+		case v == "none" && time.Since(start) > 3*time.Minute:
 			return ""
+		case time.Since(start) > ciWaitMax():
+			if v == "none" || v == "pending" {
+				return "pending"
+			}
+			return v
 		case v != "none" && v != "pending":
 			return v
 		}
 		time.Sleep(time.Minute) // ponytail: fixed poll, stays well under the 60/h anonymous API limit
 	}
 }
+
+// ciWaitMax leaves a check two minutes of its limit (OPENLOOP_CHECK_TIMEOUT) after the wait, never under 8 minutes.
+func ciWaitMax() time.Duration { return max(8*time.Minute, checkTimeout-2*time.Minute) }
 
 // runCI is `openloop ci [repo]`: the check of a queued CI item. Exit 0 when CI on the pushed HEAD is green (or there is
 // none to judge).
@@ -209,6 +218,10 @@ func runCI(args []string) {
 	if v == "" || v == "green" {
 		fmt.Println("ci: green" + map[bool]string{true: " (no CI to judge)"}[v == ""])
 		os.Exit(0)
+	}
+	if v == "pending" {
+		fmt.Printf("ci: no verdict yet: CI on HEAD still runs after %s\n", ciWaitMax())
+		os.Exit(1)
 	}
 	fmt.Println("ci: " + v)
 	if l := failedLog(repo, v); l != "" {
@@ -265,8 +278,11 @@ func queueCI(repo, planPath string, wait bool, log *logx.Logger) bool {
 	} else {
 		v = ciLatest(repo)
 	}
-	if v == "" || v == "green" || v == "none" || v == "pending" {
+	if v == "" || v == "green" || v == "none" || (!wait && v == "pending") {
 		return false
+	}
+	if v == "pending" { // the DONE gate counts no verdict as no pass; the item's check passes once CI ends green
+		v = fmt.Sprintf("no verdict within %s, runs still in progress", ciWaitMax())
 	}
 	log.Log("CI is red: %s", tail(v, 300))
 	os.WriteFile(ciLogPath(repo), []byte(failedLog(repo, v)), 0644)

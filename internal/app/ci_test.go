@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCIVerdict(t *testing.T) {
@@ -58,5 +59,15 @@ func TestGhLogLine(t *testing.T) {
 	l := "fmt, clippy, build, test\tRun ./verify.sh\t2026-12-12T23:22:02.8994479Z \x1b[1mtest x ... FAILED\x1b[0m ^[[1m^[[92mRunning^[[0m"
 	if got := ansiRe.ReplaceAllString(ghLogPre.ReplaceAllString(l, ""), ""); got != "test x ... FAILED Running" {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestCIWaitMaxFollowsCheckLimit(t *testing.T) {
+	old := checkTimeout
+	defer func() { checkTimeout = old }()
+	for lim, want := range map[time.Duration]time.Duration{10 * time.Minute: 8 * time.Minute, 30 * time.Minute: 28 * time.Minute, 5 * time.Minute: 8 * time.Minute} {
+		if checkTimeout = lim; ciWaitMax() != want {
+			t.Errorf("limit %s: wait %s, want %s", lim, ciWaitMax(), want)
+		}
 	}
 }
