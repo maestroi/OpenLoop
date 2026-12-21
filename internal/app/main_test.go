@@ -1192,6 +1192,68 @@ func TestVisionlessSparesUXModel(t *testing.T) {
 	}
 }
 
+// A text-only reviewer (Glimmer) beside a builder that reads images (Qwen4): the note goes to the reviewer only, also
+// when the model itself says so mid-session.
+func TestBlindIsPerModel(t *testing.T) {
+	oldBlind, oldModel := blind, sessionModel
+	defer func() { blind, sessionModel = oldBlind, oldModel }()
+	blind = parseBlind("desk/glimmer, x/y#high")
+	if !visionless("desk/glimmer#low") || !visionless("x/y") || visionless("qwen4/q") || visionless("") {
+		t.Fatalf("listed models only: %v", blind)
+	}
+	blind, sessionModel = parseBlind(""), "desk/glimmer"
+	ev := `{"type":"retry","error":{"type":"provider.internal","message":"image input is not supported - hint: provide the mmproj"}}` + "\n"
+	st := readEvents(strings.NewReader(ev), logx.NewLogger(filepath.Join(t.TempDir(), "l")), func() {})
+	if st.endReason != "no_vision" || noVision || !visionless("desk/glimmer") || visionless("qwen4/q") {
+		t.Fatalf("end=%q noVision=%v blind=%v", st.endReason, noVision, blind)
+	}
+}
+
+func TestReviewModel(t *testing.T) {
+	old := ladder
+	defer func() { ladder = old }()
+	ladder = parseLadder("qwen4/q")
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer up.Close()
+	cfg := filepath.Join(t.TempDir(), "opencode.json")
+	write := func(url string) {
+		os.WriteFile(cfg, []byte(`{"provider":{"qwen4":{"models":{"q":{}}},"desk":{"options":{"baseURL":"`+url+`"},"models":{"glimmer":{}}}}}`), 0644)
+	}
+	write(up.URL)
+	t.Setenv("OPENCODE_CONFIG", cfg)
+	t.Setenv("OPENLOOP_MODEL_URL", "")
+	t.Setenv("OPENLOOP_MODEL_PLAN", "")
+	log := logx.NewLogger(filepath.Join(t.TempDir(), "l"))
+	t.Setenv("OPENLOOP_MODEL_REVIEW", "")
+	if m := judgeModel("qa", log); m != "qwen4/q" {
+		t.Fatalf("unset: %s", m)
+	}
+	t.Setenv("OPENLOOP_MODEL_REVIEW", "desk/glimmer")
+	for _, role := range []string{"review", "qa"} {
+		if m := judgeModel(role, log); m != "desk/glimmer" || modelFor(role, 0) != m {
+			t.Fatalf("%s: %s", role, m)
+		}
+	}
+	for _, role := range []string{"lead", "split", "bootstrap", "analyze", "curate", "bug-hunt", "increment"} {
+		if m := modelFor(role, 0); m != "qwen4/q" {
+			t.Fatalf("%s moved to the review model: %s", role, m)
+		}
+	}
+	t.Setenv("OPENLOOP_MODEL_REVIEW", "desk/typo")
+	if m := judgeModel("review", log); m != "qwen4/q" {
+		t.Fatalf("unknown model must not judge: %s", m)
+	}
+	t.Setenv("OPENLOOP_MODEL_REVIEW", "desk/glimmer")
+	up.Close()
+	if m := judgeModel("qa", log); m != "qwen4/q" {
+		t.Fatalf("reviewer's box is down: %s", m)
+	}
+	t.Setenv("OPENLOOP_MODEL_PLAN", "p/plan")
+	if m := judgeModel("qa", log); m != "p/plan" {
+		t.Fatalf("falls back to the plan model: %s", m)
+	}
+}
+
 // OL-03: one owner per checkout; a second loop must not get past the lock to recovery, and a dead owner's lock is gone.
 func TestCheckoutLock(t *testing.T) {
 	dir := t.TempDir()

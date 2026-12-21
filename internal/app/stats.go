@@ -178,10 +178,14 @@ func readEvents(r io.Reader, log *logx.Logger, stop func(), opts ...func(*stats)
 			if m := strings.ToLower(e.Error.Message); strings.Contains(m, "image input is not supported") || strings.Contains(m, "mmproj") {
 				// the model is up but has no vision: not an outage (qwen8080's release play opened a screenshot on
 				// Glimmer and waited "for the model" forever); later sessions are told not to open images
-				if !noVision {
-					log.Log("the model cannot read images; sessions from now on use text output only")
+				if !visionless(sessionModel) {
+					log.Log("the model cannot read images; its sessions from now on use text output only")
 				}
-				noVision = true
+				if sessionModel == "" {
+					noVision = true
+				} else {
+					blind[modelBase(sessionModel)] = true // this model only: a text-only reviewer must not blind the builder
+				}
 				st.endReason, st.lastErr = "no_vision", "no_vision: the model cannot read images"
 				if stop != nil {
 					stop()

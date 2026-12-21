@@ -138,6 +138,36 @@ func TestLocalProjectLifecycleAndSlots(t *testing.T) {
 	}
 }
 
+func TestEveryEndpointOfAProjectTakesASlot(t *testing.T) {
+	c, _ := newTestCtl(t)
+	for name, ladder := range map[string]string{"alpha": "desk/g", "beta": "xtx/q"} {
+		if _, err := c.create(name, brief, "", ladder); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.setEnv("beta", map[string]string{"OPENLOOP_MODEL_REVIEW": "desk/g"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.start("alpha"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.start("beta"); err == nil || !strings.Contains(err.Error(), `"desk" is busy`) {
+		t.Fatalf("beta's reviewer sits on alpha's endpoint: %v", err)
+	}
+	c.Slots["desk"] = 2
+	if _, err := c.start("beta"); err != nil {
+		t.Fatal(err)
+	}
+	c.stop("alpha")
+	c.Slots["desk"] = 0
+	if _, err := c.start("alpha"); err == nil || !strings.Contains(err.Error(), "running beta") {
+		t.Fatalf("beta's reviewer holds the endpoint: %v", err)
+	}
+	if p := providersOf(map[string]string{"OPENLOOP_LADDER": "a/1,b/2#x,a/3", "OPENLOOP_MODEL_UX": "b/2"}); strings.Join(p, " ") != "a b" {
+		t.Fatalf("%v", p)
+	}
+}
+
 func TestRemoteProjectGetsOwnDeployKey(t *testing.T) {
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("no ssh-keygen")

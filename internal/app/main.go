@@ -635,8 +635,31 @@ func Main() {
 var noVision = os.Getenv("OPENLOOP_VISION") == "off"
 
 func visionless(model string) bool {
-	return noVision && (model == "" || model != os.Getenv("OPENLOOP_MODEL_UX"))
+	return blind[modelBase(model)] || noVision && (model == "" || model != os.Getenv("OPENLOOP_MODEL_UX"))
 }
+
+// blind: the models that read no images, whatever the project's builder can: OPENLOOP_NO_VISION="provider/model,..."
+// (a property of the model, so it belongs in common.env), and any model that said so itself since the last re-exec.
+var blind = parseBlind(os.Getenv("OPENLOOP_NO_VISION"))
+
+func parseBlind(v string) map[string]bool {
+	m := map[string]bool{}
+	for _, id := range strings.Split(v, ",") {
+		if id = modelBase(strings.TrimSpace(id)); id != "" {
+			m[id] = true
+		}
+	}
+	return m
+}
+
+// modelBase drops the variant: provider/model#high reads images exactly when provider/model does.
+func modelBase(model string) string {
+	base, _, _ := strings.Cut(model, "#")
+	return base
+}
+
+// sessionModel is the running session's model, for what its event stream teaches about it.
+var sessionModel string
 
 const noVisionNote = "\n\nThis model cannot read images: never open a .png, .jpg, .ppm or other picture with the read tool (the call fails the whole session). To judge a frame, use text: the `look` command's printed shapes and numbers, a terminal capture .txt, or a pixel/hash comparison."
 
@@ -1055,7 +1078,7 @@ var planBootstrapped bool
 
 // ladder: models tried in order for an increment (attempt 1 -> ladder[0], attempt 2 -> ladder[1], ...).
 // OPENLOOP_LADDER="cheap/model,smart/model". Planning roles and bug-hunt use the last (top) rung,
-// or OPENLOOP_MODEL_PLAN when set. Default: one model, same as before.
+// or OPENLOOP_MODEL_PLAN when set; review and qa use OPENLOOP_MODEL_REVIEW when set. Default: one model, same as before.
 var ladder = parseLadder(os.Getenv("OPENLOOP_LADDER"))
 
 func parseLadder(v string) []string {
@@ -1075,10 +1098,36 @@ func modelFor(name string, attempt int) string {
 	if name == "increment" {
 		return ladder[min(attempt, len(ladder)-1)]
 	}
+	if m := os.Getenv("OPENLOOP_MODEL_REVIEW"); m != "" && (name == "review" || name == "qa") {
+		return m
+	}
 	if m := os.Getenv("OPENLOOP_MODEL_PLAN"); m != "" && name != "bug-hunt" {
 		return m
 	}
 	return ladder[len(ladder)-1]
+}
+
+// judgeModel is modelFor for review and qa. OPENLOOP_MODEL_REVIEW may sit on another box than the builder: when that box
+// is down or the name is not in the opencode config, the usual model judges, so a desktop that is switched off neither
+// stalls the loop nor lets work through unreviewed (review fails open).
+func judgeModel(name string, log *logx.Logger) string {
+	m := os.Getenv("OPENLOOP_MODEL_REVIEW")
+	if m == "" {
+		return modelFor(name, 0)
+	}
+	usual := os.Getenv("OPENLOOP_MODEL_PLAN")
+	if usual == "" {
+		usual = ladder[len(ladder)-1]
+	}
+	if err := checkLadder(m); err != nil {
+		log.Log("WARN OPENLOOP_MODEL_REVIEW: %v; %s runs on %s", err, name, usual)
+		return usual
+	}
+	if u := modelURL(m); u != "" && !modelUp(u) {
+		log.Log("WARN review model %s is unreachable; %s runs on %s", m, name, usual)
+		return usual
+	}
+	return m
 }
 
 const stallLimit = 6 * time.Minute
@@ -1260,6 +1309,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 		log.Log("%s skipped: model endpoint still down", name)
 		return false
 	}
+	sessionModel = model
 	prompt = strings.ReplaceAll(prompt, "GOAL.md", goalFile) // ponytail: prompts say GOAL.md; swap in the repo's actual name
 	if visionless(model) {
 		prompt += noVisionNote

@@ -331,22 +331,34 @@ func (c *controller) state(name string, env map[string]string) string {
 
 // endpointFree reports an error when the project's model endpoint already serves as many running projects as it has
 // slots (default 1): a project sharing an endpoint would slow both and skew any timing.
+// Every endpoint the project uses counts, not only its builder's: a reviewer or [ux] model on another box takes its slot too.
 func (c *controller) endpointFree(name string, env map[string]string) error {
-	prov := providerOf(env["OPENLOOP_LADDER"])
-	limit := 1
-	if n := c.Slots[prov]; n > 0 {
-		limit = n
-	}
-	var holders []string
+	holders := map[string][]string{}
 	for _, p := range loadProjects(c.projDir()) {
-		if pe, err := c.readEnv(p.Name); err == nil && p.Name != name && providerOf(pe["OPENLOOP_LADDER"]) == prov && c.isActive(p.Name) {
-			holders = append(holders, p.Name)
+		if pe, err := c.readEnv(p.Name); err == nil && p.Name != name && c.isActive(p.Name) {
+			for _, prov := range providersOf(pe) {
+				holders[prov] = append(holders[prov], p.Name)
+			}
 		}
 	}
-	if len(holders) >= limit {
-		return apiErr{409, fmt.Sprintf("endpoint %q is busy (limit %d): running %s", prov, limit, strings.Join(holders, ", "))}
+	for _, prov := range providersOf(env) {
+		if limit := max(1, c.Slots[prov]); len(holders[prov]) >= limit {
+			return apiErr{409, fmt.Sprintf("endpoint %q is busy (limit %d): running %s", prov, limit, strings.Join(holders[prov], ", "))}
+		}
 	}
 	return nil
+}
+
+// providersOf lists each endpoint a project's settings use, the builder's first.
+func providersOf(env map[string]string) []string {
+	out := []string{providerOf(env["OPENLOOP_LADDER"])}
+	models := strings.Split(env["OPENLOOP_LADDER"], ",")
+	for _, m := range append(models, env["OPENLOOP_MODEL_PLAN"], env["OPENLOOP_MODEL_REVIEW"], env["OPENLOOP_MODEL_UX"]) {
+		if m = strings.TrimSpace(m); m != "" && !slices.Contains(out, providerOf(m)) {
+			out = append(out, providerOf(m))
+		}
+	}
+	return out
 }
 
 func (c *controller) start(name string) (map[string]any, error) {
