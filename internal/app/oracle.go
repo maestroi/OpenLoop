@@ -710,6 +710,10 @@ func maybeRegress(repo, planPath string, greens *int, log *logx.Logger) bool {
 	queued := false
 	for _, c := range checks {
 		ok, _ := recordCheck(repo, c.Name, c.Cmd, head)
+		if !ok { // once more, as the guard does: a timing check failed under load (OpenEmergence's G3M6 took 320s
+			// instead of 66s while qwen8080's gates ran) and queued a regression against a notes-only commit
+			ok, _ = recordCheck(repo, c.Name, c.Cmd, head)
+		}
 		if ok {
 			state[c.Name] = head
 			continue
