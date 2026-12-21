@@ -11,6 +11,7 @@ describe('proof helpers', () => {
     expect(proofStatus(row({ ran: false, pass: false }))).toBe('pending')
     expect(proofStatus(row({ ran: false, lastPass: 'abc' }))).toBe('passed')
     expect(proofStatus(row({ metric: 3 }))).toBe('ratchet')
+    expect(proofStatus(row({ metric: 3, pass: false }))).toBe('fail')
     expect(proofStatus(row({ retired: 'gone', pass: false }))).toBe('retired')
   })
 
@@ -35,7 +36,8 @@ describe('proof helpers', () => {
       row({ ran: false, pass: false }),
       row({ retired: 'x', pass: false }),
       row({ metric: 9 }),
-    ])).toEqual({ pass: 2, fail: 1, pending: 1, retired: 1 })
+      row({ metric: 9, pass: false }),
+    ])).toEqual({ pass: 2, fail: 2, pending: 1, retired: 1 })
   })
 
   it('sorts milestones numerically', () => {

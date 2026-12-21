@@ -92,7 +92,7 @@ type inboxItem struct {
 	Text string `json:"text"` // hint/ticket body, new increment, note, urgency value, or wontfix reason
 }
 
-var idRe = regexp.MustCompile(`^[A-Za-z0-9.]{1,30}$`)
+var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,29}$`) // split items have hyphens: M3a-2c
 var ticketIDRe = regexp.MustCompile(`^T\d+$`)
 
 func queueInbox(repo string, it inboxItem) error {
@@ -310,7 +310,7 @@ func applyInbox(repo string, log *logx.Logger) (changed, replan bool) {
 			}
 		case "skip":
 			for i, l := range lines {
-				if t := strings.TrimSpace(l); strings.HasPrefix(t, "- [ ] "+it.ID+".") || strings.HasPrefix(t, "- [ ] "+it.ID+" ") {
+				if t := strings.TrimSpace(l); strings.HasPrefix(t, "- [ ] "+it.ID+".") || strings.HasPrefix(t, "- [ ] "+it.ID+" ") || strings.HasPrefix(t, "- [ ] "+it.ID+":") {
 					lines[i] = strings.Replace(l, "- [ ]", "- [!]", 1)
 					changed = os.WriteFile(planPath, []byte(strings.Join(lines, "\n")), 0644) == nil || changed
 					break

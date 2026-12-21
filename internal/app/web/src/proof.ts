@@ -6,8 +6,8 @@ export type StatusFilter = 'all' | 'fail' | 'pending' | 'pass'
 export function proofStatus(r: ProofRow): ProofStatus {
   if (r.retired) return 'retired'
   if (!r.ran) return r.lastPass ? 'passed' : 'pending'
-  if (r.metric !== undefined) return 'ratchet'
-  return r.pass ? 'pass' : 'fail'
+  if (!r.pass) return 'fail' // a metric is a trend, never a verdict
+  return r.metric !== undefined ? 'ratchet' : 'pass'
 }
 
 const rank: Record<ProofStatus, number> = {

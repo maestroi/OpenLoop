@@ -16,16 +16,20 @@ const phone = typeof window !== 'undefined' && window.matchMedia('(max-width: 70
 const errorsOnly = ref(false)
 const lastHour = ref(phone) // phones: last hour by default so the stream fits a glance
 const sessions = ref<{ id: string; title: string; date: string }[]>([])
+const sessionsError = ref('')
 const session = computed(() => String(route.query.session ?? ''))
 const MAX = 5000
 
+const error = ref('')
 async function load() {
-  const text = await getText(projectPath(name.value, `/log?lines=${MAX}${errorsOnly.value ? '&errors=1' : ''}`)).catch(() => '')
+  let text: string
+  try { text = await getText(projectPath(name.value, `/log?lines=${MAX}${errorsOnly.value ? '&errors=1' : ''}`)) } catch (e: any) { error.value = `Could not load the log: ${e.message || e}`; return } // keep the lines already shown
+  error.value = ''
   lines.value = text.split('\n').filter((l) => l)
 }
 onMounted(async () => {
   load()
-  sessions.value = await getJSON<typeof sessions.value>(projectPath(name.value, '/sessions')).catch(() => [])
+  sessions.value = await getJSON<typeof sessions.value>(projectPath(name.value, '/sessions')).catch((e) => { sessionsError.value = `Could not load the sessions: ${e.message || e}`; return [] })
 })
 watch(errorsOnly, load)
 connectEvents(name.value, {
@@ -45,6 +49,7 @@ const pick = (id: string) => router.replace({ query: id ? { session: id } : {} }
 
 <template>
   <main class="logs">
+    <p v-if="error" class="msg bad" role="alert">{{ error }}</p>
     <LogView :name="name" :lines="shown" :follow="follow">
       <label><input type="checkbox" v-model="follow" /> follow</label>
       <label><input type="checkbox" v-model="errorsOnly" /> errors only</label>
@@ -52,6 +57,7 @@ const pick = (id: string) => router.replace({ query: id ? { session: id } : {} }
     </LogView>
     <div class="sessions">
       <h2>Session transcripts</h2>
+      <p v-if="sessionsError" class="msg bad" role="alert">{{ sessionsError }}</p>
       <ul>
         <li v-for="s in sessions" :key="s.id" :class="{ on: s.id === session }"><a href="#" @click.prevent="pick(s.id)">{{ s.title || s.id }}</a> <span class="dim">{{ s.date }}</span></li>
       </ul>

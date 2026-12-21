@@ -35,7 +35,7 @@ async function submit() {
       <option value="hint">hint for an increment</option>
       <option value="skip">skip an increment</option>
     </select>
-    <input v-if="needsId" v-model="incId" class="incid" placeholder="increment id, e.g. P14b.2" />
+    <input v-if="needsId" v-model="incId" class="incid" placeholder="increment id, e.g. M3a-2c" />
     <textarea v-if="kind !== 'skip'" v-model="text" rows="4" placeholder="text"></textarea>
     <button class="btn" :disabled="busy">send</button>
     <p v-if="msg" class="dim">{{ msg }}</p>

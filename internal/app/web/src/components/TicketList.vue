@@ -76,7 +76,8 @@ function onPlanChip(id: string, ev: Event) {
     <h2>Tickets <span class="dim">· {{ openCount }} open</span>
       <button v-if="isAdmin()" class="btn small right" type="button" @click="showForm = !showForm">{{ showForm ? 'close' : '+ new ticket' }}</button>
     </h2>
-    <TicketForm v-if="showForm" :name="name" @sent="showForm = false" />
+    <TicketForm v-if="showForm" :name="name" @sent="(m) => { showForm = false; msg = m }" />
+    <p v-if="msg" class="dim" role="status">{{ msg }}</p>
     <ul class="tickets">
       <li v-for="t in visible" :key="t.id" :class="[t.state, { open: expanded[t.id] }]">
         <button type="button" class="ticket-head" @click="toggle(t.id)">
@@ -125,6 +126,5 @@ function onPlanChip(id: string, ev: Event) {
     <p v-if="mode === 'compact' && closedCount" class="dim ticket-more">
       <router-link :to="`/p/${encodeURIComponent(name)}/plan`">{{ closedCount }} closed on Plan</router-link>
     </p>
-    <p v-if="msg" class="dim">{{ msg }}</p>
   </section>
 </template>

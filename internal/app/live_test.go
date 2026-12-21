@@ -116,7 +116,7 @@ func inboxRepo(t *testing.T) string {
 
 func TestInboxValidationAndApply(t *testing.T) {
 	repo := inboxRepo(t)
-	for _, bad := range []inboxItem{{"hint", "../x", "t"}, {"hint", "B1", ""}, {"add", "", "two\nlines"}, {"skip", "a b", ""}, {"rm", "B1", "x"}, {"hint", "B1", strings.Repeat("x", 5000)}} {
+	for _, bad := range []inboxItem{{"hint", "../x", "t"}, {"hint", "B1", ""}, {"add", "", "two\nlines"}, {"skip", "a b", ""}, {"skip", "-x", ""}, {"rm", "B1", "x"}, {"hint", "B1", strings.Repeat("x", 5000)}} {
 		if queueInbox(repo, bad) == nil {
 			t.Errorf("%+v must be rejected", bad)
 		}
@@ -320,5 +320,25 @@ func TestInboxSurvivesCrashes(t *testing.T) {
 	}
 	if inboxCount(repo) != 0 {
 		t.Fatalf("left: %v", inboxItems(repo))
+	}
+}
+
+// A split item's id has hyphens (M1b-2); skipping it must leave its siblings alone.
+func TestInboxSteersSplitItems(t *testing.T) {
+	repo := inboxRepo(t)
+	os.WriteFile(repo+"/PLAN.md", []byte("# plan\n- [ ] M1b. parent\n- [ ] M1b-2: split\n- [ ] M1b-2c. deeper\n"), 0644)
+	gitCommit(repo, "plan")
+	for _, it := range []inboxItem{{"hint", "M1b-2", "look here"}, {"skip", "M1b-2", ""}} {
+		if err := queueInbox(repo, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	applyInbox(repo, logx.NewLogger(filepath.Join(t.TempDir(), "l")))
+	plan, _ := os.ReadFile(repo + "/PLAN.md")
+	if string(plan) != "# plan\n- [ ] M1b. parent\n- [!] M1b-2: split\n- [ ] M1b-2c. deeper\n" {
+		t.Fatalf("plan wrong:\n%s", plan)
+	}
+	if h, _ := os.ReadFile(repo + "/HINTS.md"); !strings.Contains(string(h), "## M1b-2 (from the web UI)") {
+		t.Fatalf("hint wrong: %s", h)
 	}
 }

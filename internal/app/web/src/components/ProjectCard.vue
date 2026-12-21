@@ -21,9 +21,11 @@ const rungs = ref([...(props.p.ladder ?? '').split(',').map((s) => s.trim()), ''
 const file = ref<HTMLInputElement | null>(null)
 const nowOpen = ref(false)
 const menu = ref(false)
+const active = computed(() => props.p.state === 'running' || props.p.state === 'waiting') // waiting for its model: the loop is up
 
 async function act(action: 'connect' | 'start' | 'stop' | 'archive') {
   if (action === 'archive' && !confirm(`Archive ${props.p.name}? It leaves this list; its repo and files are kept.`)) return
+  if (action === 'stop' && !confirm(`Stop ${props.p.name}?`)) return
   menu.value = false
   try { emit('message', (await post<{ message?: string }>(projectPath(props.p.name, `/${action}`))).message ?? 'ok', false); emit('changed') } catch (e: any) { emit('message', String(e.message ?? e), true) }
 }
@@ -44,9 +46,9 @@ async function upload() {
       <span class="pill state-pill" :class="p.state">{{ p.state }}</span>
       <span v-if="isAdmin()" class="pactions">
         <button v-if="p.state === 'awaiting-key'" class="btn" @click="act('connect')">connect</button>
-        <button v-else-if="p.state === 'running'" class="btn stop" @click="act('stop')">stop</button>
+        <button v-else-if="active" class="btn stop" @click="act('stop')">stop</button>
         <button v-else class="btn" @click="act('start')">start</button>
-        <div v-if="p.state !== 'running'" class="more-wrap">
+        <div v-if="!active" class="more-wrap">
           <button type="button" class="btn ghost more-btn" :aria-expanded="menu" @click="menu = !menu" aria-label="More actions">⋯</button>
           <div v-if="menu" class="more-menu">
             <button type="button" class="btn ghost" @click="act('archive')">archive</button>

@@ -4,7 +4,7 @@ import { post, projectPath } from '../api'
 import { useWhoami } from '../whoami'
 
 const props = defineProps<{ name: string; draft?: string }>()
-const emit = defineEmits<{ sent: [] }>()
+const emit = defineEmits<{ sent: [message: string] }>()
 const { isAdmin } = useWhoami()
 const kind = ref('bug')
 const urgency = ref('normal')
@@ -21,7 +21,7 @@ async function submit() {
     })
     msg.value = r.message ?? 'sent'
     text.value = ''
-    emit('sent')
+    emit('sent', msg.value) // the list closes this form, so it shows the message
   } catch (e: any) {
     msg.value = String(e.message ?? e)
   } finally { busy.value = false }

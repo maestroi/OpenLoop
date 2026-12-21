@@ -87,7 +87,7 @@ const demo = document.documentElement.hasAttribute('data-demo')
       <div ref="content" class="content" :class="{conversation:page==='operator'}">
         <router-view v-slot="{Component}">
           <KeepAlive :key="name" include="Operator">
-            <component :is="Component"/>
+            <component :is="Component" :key="route.path"/>
           </KeepAlive>
         </router-view>
       </div>
