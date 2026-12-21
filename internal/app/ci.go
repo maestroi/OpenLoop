@@ -39,6 +39,7 @@ type ghRun struct {
 	HTMLURL    string `json:"html_url"`
 	JobsURL    string `json:"jobs_url"`
 	HeadSHA    string `json:"head_sha"`
+	Event      string `json:"event"`
 	HeadRepo   struct {
 		FullName string `json:"full_name"`
 	} `json:"head_repository"`
@@ -97,7 +98,11 @@ func ciVerdict(runs []ghRun, steps func(jobsURL string) string) string {
 		case r.Status != "completed":
 			return "pending"
 		case r.Conclusion != "success" && r.Conclusion != "skipped" && r.Conclusion != "neutral":
-			bad = append(bad, fmt.Sprintf("workflow %q %s (%s)%s", safeName(r.Name), safeName(r.Conclusion), url(r.HTMLURL), steps(r.JobsURL)))
+			merged := ""
+			if r.Event == "pull_request" {
+				merged = ", on the pull request: the branch merged with the default branch, so merge origin's default branch in to reproduce"
+			}
+			bad = append(bad, fmt.Sprintf("workflow %q %s (%s)%s%s", safeName(r.Name), safeName(r.Conclusion), url(r.HTMLURL), merged, steps(r.JobsURL)))
 		}
 	}
 	if len(bad) == 0 {
@@ -134,7 +139,9 @@ func failedSteps(jobsURL string) string {
 	return ": failed " + strings.Join(s, ", ")
 }
 
-// ciState is the CI verdict for sha ("" when the repo is not on GitHub or the API cannot be read).
+// ciState is the CI verdict for sha ("" when the repo is not on GitHub or the API cannot be read). Pull-request runs
+// count with the pushes: they build the branch merged with the default branch, and qwen8080 met its goal (2026-12-21)
+// green on push while every PR run failed on a Cargo.lock that main's new crate made stale.
 func ciState(repo, sha string) string {
 	slug := ghSlug(repo)
 	if slug == "" {
@@ -143,7 +150,7 @@ func ciState(repo, sha string) string {
 	var r struct {
 		Runs []ghRun `json:"workflow_runs"`
 	}
-	if ghGet(fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?event=push&head_sha=%s&per_page=20", slug, sha), &r) != nil {
+	if ghGet(fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?head_sha=%s&per_page=20", slug, sha), &r) != nil {
 		return ""
 	}
 	return ciVerdict(ownPushes(r.Runs, slug), failedSteps)
