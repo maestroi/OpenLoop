@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -66,5 +67,22 @@ func TestSSTNoteOnlyForZ80Goals(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("# Add a Z80 core (`--cpu z80`)\n"), 0644)
 	if !strings.Contains(sstNote(dir), " sst --op") {
 		t.Fatal("a Z80 goal must name sst")
+	}
+}
+
+// OL-30: an adapter answering `{}` passed every case, and an adapter error (exit 2) read as zero failing files.
+func TestSSTIncompleteEvidenceIsNotAPass(t *testing.T) {
+	c := sstCase{Final: map[string]json.RawMessage{"a": json.RawMessage("1"), "ram": json.RawMessage("[[0,1]]")}}
+	if d := sstCompare(c, map[string]json.RawMessage{}, map[string]bool{}); len(d) == 0 {
+		t.Fatal("an empty adapter answer passed")
+	}
+	if d := sstCompare(c, map[string]json.RawMessage{"a": json.RawMessage(`"x"`)}, map[string]bool{}); len(d) == 0 {
+		t.Fatal("a malformed number passed")
+	}
+	if l := suiteLines("sst: 00.json case \"00 0000\": adapter died\n"); l != nil {
+		t.Fatalf("an adapter error is no suite result: %v", l)
+	}
+	if l := suiteLines("FAIL ed_b0 0/10  first: x\nsst: 90/100 cases pass in 10 files, 1 files fail\n"); len(l) != 2 {
+		t.Fatalf("a complete run: %v", l)
 	}
 }

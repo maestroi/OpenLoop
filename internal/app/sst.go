@@ -319,6 +319,7 @@ func (a *sstAdapter) stop() {
 // sstCompare lists the differences between the expected final state and the adapter's; keys it does not report go to skipped.
 func sstCompare(c sstCase, got map[string]json.RawMessage, skipped map[string]bool) []string {
 	var diffs []string
+	compared := 0 // a case passes only on state the adapter actually reported: `{}` once counted as a pass
 	keys := make([]string, 0, len(c.Final))
 	for k := range c.Final {
 		keys = append(keys, k)
@@ -333,10 +334,12 @@ func sstCompare(c sstCase, got map[string]json.RawMessage, skipped map[string]bo
 			skipped[k] = true
 			continue
 		}
+		compared++
 		var want, have int
 		json.Unmarshal(c.Final[k], &want)
-		json.Unmarshal(g, &have)
-		if want != have {
+		if json.Unmarshal(g, &have) != nil {
+			diffs = append(diffs, fmt.Sprintf("%s: got %s, not a number", k, g))
+		} else if want != have {
 			d := fmt.Sprintf("%s: want %#x got %#x", k, want, have)
 			if k == "f" || k == "af_" {
 				d += "  flags SZYHXPNC want " + fmt.Sprintf("%08b", want&0xff) + " got " + fmt.Sprintf("%08b", have&0xff) + " (differ: " + sstFlags(want^have) + ")"
@@ -349,6 +352,7 @@ func sstCompare(c sstCase, got map[string]json.RawMessage, skipped map[string]bo
 	if g, ok := got["ram"]; !ok {
 		skipped["ram"] = true
 	} else {
+		compared++
 		json.Unmarshal(g, &gotRAM)
 		have := map[int]int{}
 		for _, p := range gotRAM {
@@ -373,6 +377,7 @@ func sstCompare(c sstCase, got map[string]json.RawMessage, skipped map[string]bo
 			skipped["ports"] = true
 		}
 	} else {
+		compared++
 		var gp [][3]any
 		json.Unmarshal(g, &gp)
 		var gotW []string
@@ -384,6 +389,9 @@ func sstCompare(c sstCase, got map[string]json.RawMessage, skipped map[string]bo
 		if strings.Join(wantW, ",") != strings.Join(gotW, ",") {
 			diffs = append(diffs, fmt.Sprintf("port writes: want [%s] got [%s]", strings.Join(wantW, " "), strings.Join(gotW, " ")))
 		}
+	}
+	if compared == 0 {
+		diffs = append(diffs, "the adapter reported none of the expected state (registers, ram, ports)")
 	}
 	return diffs
 }
@@ -491,16 +499,27 @@ func suiteCommand(repo string) string {
 	return ""
 }
 
-// suiteLines keeps only the sst tool's own report lines.
+// suiteLines keeps only the sst tool's own report lines, and nothing at all unless the run ended in its summary over at
+// least one case: an adapter error ("sst: ... case ...", exit 2) has no FAIL lines and once read as zero failing files,
+// passed the guard and replaced the best baseline.
 func suiteLines(out string) []string {
 	var keep []string
+	complete := false
 	for _, l := range strings.Split(out, "\n") {
 		if strings.HasPrefix(l, "FAIL ") || strings.HasPrefix(l, "sst: ") {
 			keep = append(keep, l)
 		}
+		if m := suiteSummaryRe.FindStringSubmatch(l); m != nil && m[1] != "0" {
+			complete = true
+		}
+	}
+	if !complete {
+		return nil
 	}
 	return keep
 }
+
+var suiteSummaryRe = regexp.MustCompile(`^sst: \d+/(\d+) cases pass in \d+ files, \d+ files fail$`)
 
 func suitePath(repo string) string { return filepath.Join(repo, ".git", "openloop-suite.txt") }
 
