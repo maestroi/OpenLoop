@@ -11,15 +11,17 @@ func TestPruneScratch(t *testing.T) {
 	dir := t.TempDir()
 	sub := filepath.Join(dir, "opencode")
 	old, fresh, oldSub := filepath.Join(dir, "old-build"), filepath.Join(dir, "fresh"), filepath.Join(sub, "parked")
-	for _, d := range []string{old + "/target", fresh, oldSub} {
+	active := filepath.Join(dir, "active-build") // old top-level dir, but a build is writing deep inside it
+	for _, d := range []string{old + "/target", fresh, oldSub, active + "/target"} {
 		os.MkdirAll(d, 0o755)
 	}
+	os.WriteFile(active+"/target/out.o", []byte("x"), 0o644)
 	day := time.Now().Add(-25 * time.Hour)
-	for _, p := range []string{old, oldSub, sub} {
+	for _, p := range []string{old + "/target", old, oldSub, sub, active + "/target", active} {
 		os.Chtimes(p, day, day)
 	}
 	Prune(MaxAge, dir, sub)
-	for p, want := range map[string]bool{old: false, oldSub: false, fresh: true, sub: true} {
+	for p, want := range map[string]bool{old: false, oldSub: false, fresh: true, sub: true, active: true} {
 		if _, err := os.Stat(p); (err == nil) != want {
 			t.Errorf("%s exists=%v, want %v", p, err == nil, want)
 		}

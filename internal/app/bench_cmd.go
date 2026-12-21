@@ -76,9 +76,7 @@ func (c *controller) benchReset(name string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.benchDisarm(name); err != nil {
-		return err
-	}
+	// every check before the first write: a reset refused for an ordinary project must leave its queue, branch and unit alone
 	token, err := c.benchToken(name)
 	if err != nil {
 		return err
@@ -86,6 +84,9 @@ func (c *controller) benchReset(name string) error {
 	gh, remote, repo := ghRepoOf(env["PROJECT_REMOTE_URL"]), env["PROJECT_REMOTE_URL"], env["REPO"]
 	if gh == "" || repo == "" || filepath.Dir(repo) != filepath.Clean(c.Root) {
 		return fmt.Errorf("%s: needs a GitHub remote and a repo under the project root", name)
+	}
+	if err := c.benchDisarm(name); err != nil {
+		return err
 	}
 	// the starting commit, force-pushed as main
 	base, err := os.MkdirTemp("", "openloop-bench-base-*")

@@ -25,7 +25,8 @@ func Age(dir string) time.Duration {
 
 // Prune removes our own entries directly under each dir that were not touched for maxAge. Sessions share
 // /tmp/opencode on purpose (one parks work there for the next), so a day-old entry, not a session's own, is the cut.
-// ponytail: top-level mtime only; a dir whose files change but whose entries never do looks idle. Walk it if that bites.
+// An entry is idle only when nothing inside it changed either: an active build rewrites files deep in a tree whose
+// top-level dir keeps an old mtime, and a top-level check deleted it mid-build (engineering review OL-13).
 func Prune(maxAge time.Duration, dirs ...string) {
 	uid := uint32(os.Getuid())
 	for _, dir := range dirs {
@@ -33,7 +34,7 @@ func Prune(maxAge time.Duration, dirs ...string) {
 		for _, e := range entries {
 			p := filepath.Join(dir, e.Name())
 			info, err := os.Lstat(p)
-			if err != nil || time.Since(info.ModTime()) < maxAge || slices.Contains(dirs, p) {
+			if err != nil || slices.Contains(dirs, p) || touchedWithin(p, maxAge) {
 				continue
 			}
 			if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid == uid {
@@ -41,4 +42,22 @@ func Prune(maxAge time.Duration, dirs ...string) {
 			}
 		}
 	}
+}
+
+// touchedWithin reports whether p or anything under it (symlinks not followed) was modified within d. It stops at the
+// first recent entry, so a live tree costs little; an unreadable entry counts as recent, so it is never removed.
+func touchedWithin(p string, d time.Duration) bool {
+	recent := false
+	filepath.WalkDir(p, func(_ string, e os.DirEntry, err error) error {
+		if err != nil {
+			recent = true
+			return filepath.SkipAll
+		}
+		if info, err := e.Info(); err != nil || time.Since(info.ModTime()) < d {
+			recent = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return recent
 }

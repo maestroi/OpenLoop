@@ -180,3 +180,22 @@ func TestBenchControllerReadsWebRoot(t *testing.T) {
 		t.Fatalf("root = %q", c.Root)
 	}
 }
+
+// OL-06: reset named an ordinary project (no bench token): it must refuse before it drops the queue or the branch.
+func TestBenchResetRefusesBeforeDisarming(t *testing.T) {
+	c, _ := newTestCtl(t)
+	name := "ordinary"
+	os.MkdirAll(c.projDir(), 0755)
+	os.WriteFile(c.envPath(name), []byte("REPO=/somewhere\nOPENLOOP_GOAL_BRANCH=openloop/x\n"), 0600)
+	q := filepath.Join(c.projDir(), name+".goals", "01-next")
+	os.MkdirAll(q, 0755)
+	if c.benchReset(name) == nil {
+		t.Fatal("reset accepted a project without a bench token")
+	}
+	if env, _ := c.readEnv(name); env["OPENLOOP_GOAL_BRANCH"] != "openloop/x" {
+		t.Fatalf("branch changed: %v", env)
+	}
+	if _, err := os.Stat(q); err != nil {
+		t.Fatal("the queue was removed")
+	}
+}
