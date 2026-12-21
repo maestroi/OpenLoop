@@ -571,8 +571,8 @@ func Main() {
 	}
 }
 
-// noVision: the model answered "image input is not supported"; set once per process (the loop re-execs on a new binary).
-var noVision bool
+// noVision: OPENLOOP_VISION=off, or the model answered "image input is not supported" (then set until the next re-exec).
+var noVision = os.Getenv("OPENLOOP_VISION") == "off"
 
 const noVisionNote = "\n\nThis model cannot read images: never open a .png, .jpg, .ppm or other picture with the read tool (the call fails the whole session). To judge a frame, use text: the `look` command's printed shapes and numbers, a terminal capture .txt, or a pixel/hash comparison."
 
