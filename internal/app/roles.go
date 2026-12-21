@@ -130,7 +130,7 @@ func untick(base, cur string) (string, int) {
 		}
 		return s
 	}
-	var done []string // ponytail: O(lines²), plans are a few hundred lines
+	var done []string               // ponytail: O(lines²), plans are a few hundred lines
 	ticked := func(l string) bool { // "- [X]" counts as done too (markdown takes either case)
 		s := strings.TrimSpace(l)
 		return strings.HasPrefix(s, "- [x]") || strings.HasPrefix(s, "- [X]")
