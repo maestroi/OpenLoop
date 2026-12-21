@@ -1163,6 +1163,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	}
 	err = cmd.Wait()
 	lastSessionTimedOut = ctx.Err() == context.DeadlineExceeded
+	releaseSession(model, st.sessionID)
 	end := st.endReason
 	switch {
 	case stalled.Load():

@@ -119,3 +119,22 @@ var thinkingFlag = sync.OnceValue(func() bool {
 	out, _ := exec.Command("opencode", "run", "--help").CombinedOutput()
 	return strings.Contains(string(out), "--thinking")
 })
+
+// releaseSession frees the finished session's slot on servers that keep one per session id (opencode sends its session
+// id as x-session-affinity). Glimmer's muse server on the desk runs one slot and never evicted a finished session, so
+// every next session got 429 "Session capacity exhausted" and the loop waited for a model that was up. Servers without
+// the DELETE /v1/sessions/{id} extension answer 404; that is fine.
+func releaseSession(model, id string) {
+	u := modelURL(model)
+	if u == "" || id == "" {
+		return
+	}
+	req, err := http.NewRequest(http.MethodDelete, strings.TrimSuffix(u, "/")+"/sessions/"+id, nil)
+	if err != nil {
+		return
+	}
+	c := http.Client{Timeout: 5 * time.Second}
+	if resp, err := c.Do(req); err == nil {
+		resp.Body.Close()
+	}
+}

@@ -1106,3 +1106,14 @@ func TestSplitsInLogCountsSinceLastGreen(t *testing.T) {
 		t.Fatal("no green yet: every split counts")
 	}
 }
+
+func TestReleaseSessionDeletesItsSlot(t *testing.T) {
+	got := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got <- r.Method + " " + r.URL.Path }))
+	defer srv.Close()
+	t.Setenv("OPENLOOP_MODEL_URL", srv.URL+"/v1")
+	releaseSession("desk/glimmer", "ses_abc")
+	if g := <-got; g != "DELETE /v1/sessions/ses_abc" {
+		t.Fatalf("got %q", g)
+	}
+}
