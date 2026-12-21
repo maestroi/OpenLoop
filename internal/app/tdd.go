@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"openloop/internal/logx"
 	"os"
 	"os/exec"
@@ -25,12 +26,17 @@ func tddCmd(repo string) string {
 	if c := os.Getenv("OPENLOOP_TDD_CMD"); c != "" {
 		return c
 	}
-	for f, c := range map[string]string{"Cargo.toml": "cargo test --workspace", "go.mod": "go test ./...", "package.json": "npm test --silent"} {
-		if _, err := os.Stat(filepath.Join(repo, f)); err == nil {
-			return c
+	// one project kind, or none: a map once picked among several at random (engineering review OL-31)
+	var found []string
+	for _, k := range [][2]string{{"Cargo.toml", "cargo test --workspace"}, {"go.mod", "go test ./..."}, {"package.json", "npm test --silent"}} {
+		if _, err := os.Stat(filepath.Join(repo, k[0])); err == nil {
+			found = append(found, k[1])
 		}
 	}
-	return ""
+	if len(found) != 1 {
+		return ""
+	}
+	return found[0]
 }
 
 // tddSplit separates changed files into source and test files.
@@ -61,20 +67,50 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 	}
 	cmd := tddCmd(repo)
 	if cmd == "" {
-		log.Log("tdd: no test command for this project; set OPENLOOP_TDD_CMD (accepting)")
+		log.Log("tdd: UNAVAILABLE: no single test command for this project (none or several kinds); set OPENLOOP_TDD_CMD (accepting unproven)")
 		return ""
 	}
-	wt, err := os.MkdirTemp("", "openloop-red-")
-	if err != nil {
-		return ""
-	}
-	defer os.RemoveAll(wt)
 	git := func(args ...string) error { return exec.Command("git", append([]string{"-C", repo}, args...)...).Run() }
-	if git("worktree", "add", "--detach", "-f", wt, head) != nil {
-		log.Log("tdd: cannot make a worktree (accepting)")
+	worktree := func(at string) string {
+		wt, err := os.MkdirTemp("", "openloop-red-")
+		if err != nil {
+			return ""
+		}
+		if git("worktree", "add", "--detach", "-f", wt, at) != nil {
+			os.RemoveAll(wt)
+			return ""
+		}
+		return wt
+	}
+	drop := func(wt string) { git("worktree", "remove", "--force", wt); os.RemoveAll(wt) }
+	// run: the command's output, whether it passed, and whether it ran out of time (a kill is no verdict)
+	run := func(wt string) (string, bool, bool) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		c := exec.CommandContext(ctx, "sh", "-c", cmd)
+		c.Dir = wt
+		c.Env = append(os.Environ(), "CARGO_TARGET_DIR="+filepath.Join(gitSub(repo, "openloop-red-target")))
+		killGroup(c)
+		out, err := c.CombinedOutput()
+		return string(out), err == nil, ctx.Err() != nil
+	}
+	// green first: the same command on the new code must pass, or a failure on the old code tells nothing (a missing
+	// compiler, a broken command or an unrelated failure fails both)
+	// (in the checkout itself, as verify.sh runs: the very files judged here, committed or not)
+	out, ok, timedOut := run(repo)
+	if timedOut {
+		log.Log("tdd: UNAVAILABLE: the tests timed out on the new code (accepting unproven)")
 		return ""
 	}
-	defer git("worktree", "remove", "--force", wt)
+	if !ok {
+		return "TDD: `" + cmd + "` fails on the new code itself, so its failure on the old code proves nothing:\n" + tail(out, 400)
+	}
+	wt := worktree(head)
+	if wt == "" {
+		log.Log("tdd: UNAVAILABLE: cannot make a worktree (accepting unproven)")
+		return ""
+	}
+	defer drop(wt)
 	for _, t := range tests { // the new tests, on top of the OLD source
 		data, err := os.ReadFile(filepath.Join(repo, t))
 		if err != nil {
@@ -83,16 +119,15 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 		os.MkdirAll(filepath.Dir(filepath.Join(wt, t)), 0755)
 		os.WriteFile(filepath.Join(wt, t), data, 0644)
 	}
-	c := exec.Command("sh", "-c", cmd)
-	c.Dir = wt
-	c.Env = append(os.Environ(), "CARGO_TARGET_DIR="+filepath.Join(gitSub(repo, "openloop-red-target")))
-	timer := time.AfterFunc(10*time.Minute, func() { c.Process.Kill() })
-	out, err := c.CombinedOutput()
-	timer.Stop()
-	if err == nil {
+	out, ok, timedOut = run(wt)
+	if timedOut {
+		log.Log("tdd: UNAVAILABLE: the tests timed out on the old code (accepting unproven)")
+		return ""
+	}
+	if ok {
 		return "TDD: the new tests (" + strings.Join(tests, ", ") + ") PASS on the code from before this change, so they do not prove it. A test must fail first. Make it assert the behaviour you are adding."
 	}
-	log.Log("tdd: red on old source as required (%s)", firstLines(tail(string(out), 200), 1))
+	log.Log("tdd: red on old source, green on new, as required (%s)", firstLines(tail(out, 200), 1))
 	return ""
 }
 

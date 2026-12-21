@@ -42,6 +42,16 @@ func TestTddRedGreen(t *testing.T) {
 	if why := tdd(dir, head, "x", log); why != "" {
 		t.Fatalf("a test that fails on the old code must be accepted: %s", why)
 	}
+	// a failure on the old code that the new code shares (a broken command, a missing tool) is no red evidence (OL-31)
+	t.Setenv("OPENLOOP_TDD_CMD", "go test ./... && false")
+	if tdd(dir, head, "x", log) == "" {
+		t.Fatal("a command that fails on the new code too proves nothing")
+	}
+	t.Setenv("OPENLOOP_TDD_CMD", "")
+	writeFile(t, dir+"/package.json", "{}")
+	if tddCmd(dir) != "" {
+		t.Fatal("two project kinds: no guessed command")
+	}
 	t.Setenv("OPENLOOP_TDD", "")
 	writeFile(t, dir+"/a_test.go", "package a\n")
 	if tdd(dir, head, "x", log) != "" {
