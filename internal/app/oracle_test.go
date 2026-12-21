@@ -286,3 +286,22 @@ func TestEnvDuration(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestParallelPassesKeepsFailuresForTheSerialRun(t *testing.T) {
+	repo := t.TempDir()
+	os.Mkdir(filepath.Join(repo, ".git"), 0755)
+	cs := []check{{Name: "a", Cmd: "true"}, {Name: "b", Cmd: "false"}, {Name: "c", Cmd: "sleep 0.2"}}
+	if got := parallelPasses(repo, "h", cs, nil); len(got) != 0 {
+		t.Fatal("serial by default", got)
+	}
+	t.Setenv("OPENLOOP_GATE_JOBS", "3")
+	got := parallelPasses(repo, "h", cs, nil)
+	if !got["a\x00true"] || got["b\x00false"] || !got["c\x00sleep 0.2"] {
+		t.Fatal(got)
+	}
+	for _, r := range readCheckRuns(repo, 10) {
+		if !r.Pass {
+			t.Fatal("a parallel failure must not be recorded", r)
+		}
+	}
+}

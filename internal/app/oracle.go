@@ -25,7 +25,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -798,4 +800,43 @@ func ensureGitignore(repo string, log *logx.Logger) {
 	if len(add) > 0 || (len(files) > 0 && files[0] != "") {
 		exec.Command("git", "-C", repo, "commit", "-q", "-m", "openloop: ignore build output and debug files").Run()
 	}
+}
+
+// parallelPasses runs checks OPENLOOP_GATE_JOBS at a time (unset or 1: none, the gate stays serial) and returns the
+// ones that passed, recorded like any run. A check that fails here is not recorded: the caller re-runs it alone, so
+// two checks that collide (a port, a temp file, CPU-bound timing) cost a retry, never a verdict. Release-tag checks
+// stay serial (the temporary tag is repo state). qwen8080's DONE gate ran 214 checks one by one for 50+ min at load 0.9
+// on 8 cores (2026-12-21). ponytail: opt-in per project; two checks that share a fixed server port could pass against
+// each other's server, so leave it off for projects whose checks start servers.
+func parallelPasses(repo, head string, cs []check, taggedFirst map[string]bool) map[string]bool {
+	jobs, _ := strconv.Atoi(os.Getenv("OPENLOOP_GATE_JOBS"))
+	passed := map[string]bool{}
+	if jobs <= 1 {
+		return passed
+	}
+	var mu sync.Mutex
+	sem := make(chan struct{}, jobs)
+	var wg sync.WaitGroup
+	for _, c := range cs {
+		key := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Name+"\x00"+c.Cmd)))
+		if taggedFirst[key] {
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(c check, key string) {
+			defer func() { <-sem; wg.Done() }()
+			t := time.Now()
+			ok, out := runCheckOut(repo, c.Cmd)
+			if !ok {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			appendCheckRun(repo, checkRun{Check: c.Name, Commit: head, CommandKey: key, Time: time.Now().Unix(), Secs: int64(time.Since(t).Seconds()), Pass: true, Metric: parseMetric(out), Tail: redact.Redact(out)})
+			passed[c.Name+"\x00"+c.Cmd] = true
+		}(c, key)
+	}
+	wg.Wait()
+	return passed
 }

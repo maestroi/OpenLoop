@@ -1392,7 +1392,7 @@ func failingChecks(repo string, only ...string) []check {
 			taggedFirst[r.CommandKey] = r.LocalTag != ""
 		}
 	}
-	var failed []check
+	var failed, todo []check
 	for _, c := range acceptanceChecks(repo) {
 		if len(only) > 0 && !slices.Contains(only, c.Name) {
 			continue
@@ -1404,7 +1404,12 @@ func failingChecks(repo string, only ...string) []check {
 		if key != "" && key == verifiedKey && verifyOnlyRe.MatchString(c.Cmd) {
 			continue // the DONE gate ran verify.sh on this very tree a moment ago
 		}
-		if !gateCheck(repo, head, c, taggedFirst) {
+		todo = append(todo, c)
+	}
+	passedTogether := parallelPasses(repo, head, todo, taggedFirst)
+	for _, c := range todo {
+		line := key + " " + c.Cmd + "\n"
+		if !passedTogether[c.Name+"\x00"+c.Cmd] && !gateCheck(repo, head, c, taggedFirst) {
 			failed = append(failed, c)
 		} else if key != "" {
 			if len(seen) > 1<<20 { // ponytail: keep it small; only the current tree's passes matter
