@@ -71,6 +71,40 @@ func TestSlowChecksDigest(t *testing.T) {
 	}
 }
 
+// The shapes are qwen8080's sp07 (names in a list, run through $1), its sw01 (a prefix and $i) and OpenEmergence's
+// donegate (paths written out); a comment, a check's own name in its messages and a shared helper are no re-run.
+func TestNestedChecks(t *testing.T) {
+	repo, _ := gitRepo(t)
+	os.MkdirAll(repo+"/checks", 0755)
+	for name, body := range map[string]string{
+		"sp07.sh":  "# also covers z09\ngates=\"sw01 m01 \\\nm08-fixed\"\nrun() { \"$wt/checks/$1.sh\"; }\nfor g in $gates; do run $g; done\n",
+		"sw01.sh":  "for i in 01 02; do \"$REPO_DIR/checks/cpm$i.sh\" || exit 1; done\n",
+		"wrap.sh":  "sh checks/m01.sh && ./checks/fetch.sh\n",
+		"gate.sh":  "openloop gate\n",
+		"m01.sh":   "# like checks/cpm01.sh\n./checks/fetch.sh\necho 'checks/m01.sh: PASS'\npython3 checks/png.py $1\n",
+		"cpm01.sh": "true\n", "cpm02.sh": "true\n", "m08-fixed.sh": "true\n", "z09.sh": "true\n", "fetch.sh": "true\n",
+		"test_m01.py": "GATE = 'checks/m01.sh'\n",
+	} {
+		os.WriteFile(repo+"/checks/"+name, []byte(body), 0755)
+	}
+	md := "- **fetch** (M1): `./checks/fetch.sh --check`\n"
+	for _, n := range []string{"sp07", "sw01", "wrap", "gate", "m01", "cpm01", "cpm02", "m08-fixed", "z09"} {
+		md += "- **" + n + "** (M1): `sh ./checks/" + n + ".sh`\n"
+	}
+	md += "- **t** (M1): `python3 checks/test_m01.py`\n"
+	os.WriteFile(repo+"/CHECKS.md", []byte(md), 0644)
+	got := strings.Join(nestedChecks(repo), "; ")
+	want := "`checks/sp07.sh` re-runs 3 (m01.sh, m08-fixed.sh, sw01.sh); `checks/sw01.sh` re-runs 2 (cpm01.sh, cpm02.sh); " +
+		"`checks/wrap.sh` re-runs 1 (m01.sh); `checks/gate.sh` re-runs all of them (openloop gate)"
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	appendCheckRun(repo, checkRun{Check: "sp07", Time: 1, Pass: true, Secs: 700})
+	if d := slowChecksDigest(repo); !strings.Contains(d, want) || !strings.Contains(d, "not weakening") {
+		t.Fatalf("the lead is not told:\n%s", d)
+	}
+}
+
 func TestVerifyOnlyRe(t *testing.T) {
 	for cmd, want := range map[string]bool{"./verify.sh": true, "./verify.sh && echo $?": true, "sh ./verify.sh": true, "./verify.sh && cargo run": false, "./checks/cpm01.sh": false} {
 		if verifyOnlyRe.MatchString(cmd) != want {

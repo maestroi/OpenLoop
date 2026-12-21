@@ -186,7 +186,101 @@ func slowChecksDigest(repo string) string {
 	for _, r := range rs[:min(len(rs), toolDigestTop)] {
 		lines = append(lines, fmt.Sprintf("`%s` %s", r.name, dur.Format(time.Duration(r.secs)*time.Second)))
 	}
-	return fmt.Sprintf("\n\nOne round of the acceptance checks takes %s (%d timed checks; the DONE gate runs them all, earlier goals' included). Slowest: %s. If one costs far more than what it proves needs, add ONE `- [ ] fix: ...` item directly above the next unchecked milestone that makes the slowest one faster without making it weaker: the same inputs and the same assertions, but run headless instead of in a terminal where it does not test the terminal itself, drive a terminal with `openloop play` (waiting for text) instead of fixed sleeps, use the release build, or run a duplicate assertion once (when two checks prove the same thing, retire one in CHECKS.md with `- **<old>** retired (superseded by <new>): <why>`). Its `(check: ...)` runs the faster check and it must pass. Never drop or loosen an assertion to save time. At most one such item per review.", dur.Format(time.Duration(total)*time.Second), len(rs), strings.Join(lines, "; "))
+	return fmt.Sprintf("\n\nOne round of the acceptance checks takes %s (%d timed checks; the DONE gate runs them all, earlier goals' included). Slowest: %s. If one costs far more than what it proves needs, add ONE `- [ ] fix: ...` item directly above the next unchecked milestone that makes the slowest one faster without making it weaker: the same inputs and the same assertions, but run headless instead of in a terminal where it does not test the terminal itself, drive a terminal with `openloop play` (waiting for text) instead of fixed sleeps, use the release build, or run a duplicate assertion once (when two checks prove the same thing, retire one in CHECKS.md with `- **<old>** retired (superseded by <new>): <why>`). Its `(check: ...)` runs the faster check and it must pass. Never drop or loosen an assertion to save time. At most one such item per review.", dur.Format(time.Duration(total)*time.Second), len(rs), strings.Join(lines, "; ")) + nestedNote(nestedChecks(repo))
+}
+
+func nestedNote(nested []string) string {
+	if len(nested) == 0 {
+		return ""
+	}
+	return "\n\nThese check scripts appear to run other checks, so the DONE gate does that work more than once: " + strings.Join(nested, "; ") + ". Prefer this for the one speed item: read the script, and if it does re-run them, plan the item that takes the re-runs out of it and keeps every assertion of its own. That is not weakening: each of those checks stays in CHECKS.md and the DONE gate runs it anyway. Leave a script alone when what it runs is only a shared helper, or when a check it runs is not itself listed in CHECKS.md."
+}
+
+var (
+	// soleScriptRe: a check that is one script and nothing else; with arguments (`fetch.sh --check`) it is a shared helper.
+	soleScriptRe = regexp.MustCompile(`^(?:(?:sh|bash|python3)\s+)?(?:\./)?(checks/[\w.-]+\.(?:sh|py))$`)
+	checkPathRe  = regexp.MustCompile(`checks/([\w.${}-]+\.(?:sh|py))\b`)
+	shellVarRe   = regexp.MustCompile(`\$\{?\w+\}?`)
+	fileWordRe   = regexp.MustCompile(`[\w-]+`)
+)
+
+// nestedChecks lists the check scripts that run other checks' scripts, the most re-runs first. noRerunRule keeps new
+// items from doing it; this finds the ones already closed: qwen8080's sp07 ran 37 other gates inside a gate that runs
+// them all (2026-12-21). ponytail: a text scan of checks/ scripts, not a shell parser and not through helpers; the lead
+// reads the script before it plans anything.
+func nestedChecks(repo string) []string {
+	scripts := map[string]bool{} // base names
+	for _, c := range acceptanceChecks(repo) {
+		if m := soleScriptRe.FindStringSubmatch(strings.TrimSpace(c.Cmd)); m != nil {
+			scripts[filepath.Base(m[1])] = true
+		}
+	}
+	type nest struct {
+		script string
+		runs   []string
+		all    bool
+	}
+	var found []nest
+	for self := range scripts {
+		if !strings.HasSuffix(self, ".sh") {
+			continue // checks/test_cpm09.py tests cpm09.sh, and a docstring naming a script runs nothing
+		}
+		data, ok := readRegularIn(repo, "checks", self)
+		if !ok {
+			continue
+		}
+		var code []string
+		for _, l := range strings.Split(string(data), "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(l), "#") {
+				code = append(code, l)
+			}
+		}
+		text, runs := strings.Join(code, "\n"), map[string]bool{}
+		for _, m := range checkPathRe.FindAllStringSubmatch(text, -1) {
+			fixed := shellVarRe.Split(m[1], -1)
+			switch {
+			case len(fixed) == 1: // checks/m01.sh
+				runs[m[1]] = true
+			case strings.Trim(strings.Join(fixed, ""), ".") == strings.TrimPrefix(filepath.Ext(m[1]), "."): // checks/$1.sh: the names are words elsewhere in the script
+				for _, w := range fileWordRe.FindAllString(text, -1) {
+					runs[w+filepath.Ext(m[1])] = true
+				}
+			default: // checks/cpm$i.sh
+				for s := range scripts {
+					if ok, _ := filepath.Match(strings.Join(fixed, "*"), s); ok {
+						runs[s] = true
+					}
+				}
+			}
+		}
+		n := nest{script: self, all: gateCmdRe.MatchString(text)}
+		for r := range runs {
+			if scripts[r] && r != self {
+				n.runs = append(n.runs, r)
+			}
+		}
+		if n.all || len(n.runs) > 0 {
+			sort.Strings(n.runs)
+			found = append(found, n)
+		}
+	}
+	sort.Slice(found, func(i, j int) bool {
+		a, b := found[i], found[j]
+		return len(a.runs) > len(b.runs) || len(a.runs) == len(b.runs) && a.script < b.script
+	})
+	var out []string
+	for _, n := range found[:min(len(found), toolDigestTop)] {
+		if n.all {
+			out = append(out, fmt.Sprintf("`checks/%s` re-runs all of them (openloop gate)", n.script))
+			continue
+		}
+		names := strings.Join(n.runs[:min(len(n.runs), 6)], ", ")
+		if len(n.runs) > 6 {
+			names += ", ..."
+		}
+		out = append(out, fmt.Sprintf("`checks/%s` re-runs %d (%s)", n.script, len(n.runs), names))
+	}
+	return out
 }
 
 // recordedChecksDigest gives the lead each acceptance check's latest recorded result, so it re-runs none of them: qwen8080's
