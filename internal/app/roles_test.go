@@ -6,7 +6,7 @@ import (
 )
 
 func TestRoles(t *testing.T) {
-	for line, want := range map[string]string{"P3. [ux] run it": "ux", "[devops] CI": "devops", "9a. normal [ux] later": "", "P4. fix ppu": ""} {
+	for line, want := range map[string]string{"P3. [ux] run it": "ux", "[devops] CI": "devops", "9a. normal [ux] later": "", "P4. fix ppu": "", "fix: [ux] frozen screen": ""} {
 		if got := roleOf(line); got != want {
 			t.Errorf("roleOf(%q)=%q want %q", line, got, want)
 		}
