@@ -1,0 +1,129 @@
+package app
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"openloop/internal/logx"
+)
+
+func TestPickWorkPassesOverWaitingItems(t *testing.T) {
+	const waiting = "- [!] M1 village (check: false)\n- [ ] M5b births — red until M1's\n  banked stock opens the gate\n"
+	for _, c := range []struct{ plan, line, blocker string }{
+		{waiting, "M5b births — red until M1's", "M1"},
+		{waiting + "- [ ] M8 docs\n", "M8 docs", ""},
+		{waiting + "- [ ] M1-r1 new approach; the rest is blocked behind M1\n", "M1-r1 new approach; the rest is blocked behind M1", ""},
+		{"- [!] M1 a\n- [ ] M10 b, waits for M1\n", "M10 b, waits for M1", "M1"},
+		{"- [!] M1 a\n- [ ] M5 b, red until M10 lands\n", "M5 b, red until M10 lands", ""},
+		{"- [x] M1 a\n- [ ] M5 b, red until M1 lands\n", "M5 b, red until M1 lands", ""},
+		{"- [!] M1 a\n", "", ""},
+	} {
+		p := filepath.Join(t.TempDir(), "PLAN.md")
+		os.WriteFile(p, []byte(c.plan), 0644)
+		if line, _, b, err := pickWork(p); line != c.line || b != c.blocker || err != nil {
+			t.Errorf("%q: got %q waiting for %q (%v)", c.plan, line, b, err)
+		}
+	}
+}
+
+// The lead is asked once to reopen the blocker; its new item runs first, and a lead that adds nothing is not asked again.
+func TestLeadReopensWhatEverythingWaitsFor(t *testing.T) {
+	log := logx.NewLogger(filepath.Join(t.TempDir(), "l"))
+	repo, planPath := sweepRepo(t, "# Plan\n- [!] M1 village (check: false)\n- [ ] M5b births, red until M1 lands (check: false)\n")
+	os.Remove(repo + "/TOOLS.md") // no suite: with one, suiteDigest would launch this test binary again and again
+	os.Remove(suitePath(repo))
+	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("OPENLOOP_MODEL_URL", "")
+	t.Setenv("OPENLOOP_TRIAGE", "")
+	waitAsked, waitBlocker = false, ""
+	t.Cleanup(func() { waitAsked, waitBlocker = false, "" })
+	lead := func(do string) {
+		os.WriteFile(filepath.Join(bin, "opencode"), []byte("#!/bin/sh\ncase \"$*\" in *--help*) exit 0;; esac\n(echo \"$*\"; cat) >>"+calls+"\necho CALL >>"+calls+"\n"+do+"\n"), 0755)
+	}
+	lead("true")
+	greens := 0
+	for range 3 {
+		if line, _, err := nextWork(repo, &greens, log); !strings.HasPrefix(line, "M5b") || err != nil {
+			t.Fatalf("got %q %v", line, err)
+		}
+	}
+	got, _ := os.ReadFile(calls)
+	if n := strings.Count(string(got), "CALL\n"); n != 1 || !strings.Contains(string(got), "waits for M1, which is blocked") {
+		t.Fatalf("%d lead runs, want one that is told about M1:\n%s", n, got)
+	}
+	waitAsked = false
+	lead("echo '- [ ] M1-r1 another way (check: false)' >>" + planPath)
+	if line, _, _ := nextWork(repo, &greens, log); !strings.HasPrefix(line, "M1-r1") {
+		t.Fatalf("got %q, want the reopened blocker", line)
+	}
+	if waitBlocker != "" || waitNote() != "" {
+		t.Fatal("the note outlived its lead run")
+	}
+}
+
+func TestCheckCannotChangeProtectedFiles(t *testing.T) {
+	repo, _ := sweepRepo(t, "# Plan\n")
+	os.WriteFile(repo+"/GOAL.md", []byte("goal\n"), 0644)
+	os.WriteFile(repo+"/verify.sh", []byte("#!/bin/sh\n"), 0755)
+	os.WriteFile(repo+"/.gitignore", []byte("DIRECTION.md\n"), 0644)
+	gitCommit(repo, "files")
+	ok, out := runCheckOut(repo, "echo weaker >GOAL.md; echo ruling >DIRECTION.md; rm verify.sh")
+	if ok || !strings.Contains(out, "changed DIRECTION.md, GOAL.md, verify.sh") {
+		t.Fatalf("ok %v: %s", ok, out)
+	}
+	fi, err := os.Stat(repo + "/verify.sh")
+	if _, gone := os.Lstat(repo + "/DIRECTION.md"); gone == nil || err != nil || fi.Mode().Perm() != 0755 || gitDirty(repo) {
+		t.Fatal("not put back")
+	}
+	if ok, out := runCheckOut(repo, "true"); !ok {
+		t.Fatalf("a harmless check fails: %s", out)
+	}
+	os.WriteFile(repo+"/GOAL.md", []byte("a person is editing\n"), 0644)
+	runCheckOut(repo, "true")
+	if b, _ := os.ReadFile(repo + "/GOAL.md"); string(b) != "a person is editing\n" {
+		t.Fatalf("lost an unsaved edit: %q", b)
+	}
+}
+
+// The builder's "premise false" reaches the lead although the reviewer spoke after it.
+func TestDisputeSurvivesTheReview(t *testing.T) {
+	if os.Getenv("OPENLOOP_TEST_WORKER") == "1" {
+		os.Args = []string{"openloop", os.Getenv("OPENLOOP_TEST_REPO")}
+		Main()
+		return
+	}
+	dir, commit := gitRepo(t)
+	bin := t.TempDir()
+	for name, text := range map[string]string{"GOAL.md": "x\n", "TOOLS.md": "x\n", "ACCEPTANCE.md": "x\n", "ARCHITECTURE.md": "x\n", "TRY-IT.md": "x\n", "LESSONS.md": "x\n",
+		"PLAN.md": "- [ ] M5 births (check: false)\n"} {
+		os.WriteFile(dir+"/"+name, []byte(text), 0644)
+	}
+	commit(true)
+	os.WriteFile(bin+"/opencode", []byte(`#!/bin/sh
+case "$*" in *--help*) exit 0;; esac
+prompt=$(cat)
+say() { echo "{\"type\":\"text\",\"sessionID\":\"s\",\"part\":{\"text\":\"$1\"}}"; }
+case "$prompt" in
+  *"No unchecked items remain"*) echo checked > DONE ;;
+  *"PROJECT LEAD"*) if grep -q disputed NOTES.md; then echo ruled >> .git/calls; echo "# Plan" > PLAN.md; fi ;;
+  *"Do the first unchecked increment"*) echo build >> .git/calls; echo "package x" > x.go; say "Stopped: premise false, red until M1." ;;
+  *"You are a strict reviewer"*) echo review >> .git/calls; say "Reviewing the diff." ;;
+esac
+`), 0755)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestDisputeSurvivesTheReview$")
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "OPENLOOP_TEST_WORKER=1", "OPENLOOP_TEST_REPO="+dir,
+		"OPENLOOP_MODEL_URL=", "OPENLOOP_REMOTE=none", "OPENLOOP_PR=none", "OPENLOOP_NOTIFY_URL=", "OPENLOOP_REEXEC=",
+		"OPENLOOP_REVIEW=on", "OPENLOOP_TDD=off", "OPENLOOP_QA=off", "OPENLOOP_CURATE=off", "OPENLOOP_TRIAGE=on")
+	out, _ := cmd.CombinedOutput()
+	if calls, _ := os.ReadFile(dir + "/.git/calls"); string(calls) != "build\nreview\nruled\n" {
+		t.Fatalf("calls %q\n%s", calls, out)
+	}
+}

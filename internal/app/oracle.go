@@ -571,12 +571,17 @@ func runCheckOut(dir, cmd string) (bool, string) {
 	killGroup(c) // with WaitDelay: a background child holding the pipe cannot hang the loop
 	buf := tailBuf{max: 2048}
 	c.Stdout, c.Stderr = &buf, &buf
+	putBack := guardProtected(dir)
 	err := c.Run()
 	out := buf.String()
 	if ctx.Err() == context.DeadlineExceeded {
 		// say so: the killed check's own output reads like any failure, and the session that ran it to the end saw it pass
 		// (qwen8080 M7 2026-12-20: sp07 passed after 27 min in the session; the loop's run was killed at 10m, three times)
 		out += fmt.Sprintf("\n[openloop] check killed: it ran past the loop's %s limit, so it fails however it would end; make it faster without making it weaker\n", limit)
+	}
+	if p := putBack(); len(p) > 0 {
+		out += fmt.Sprintf("\n[openloop] the check changed %s, which no check may do; put back, and the check fails\n", strings.Join(p, ", "))
+		return false, out
 	}
 	return err == nil, out
 }

@@ -457,6 +457,7 @@ func Main() {
 				findings = handoff(repo, modelFor("increment", attempts[key]), log) // the session's own summary, before anything is reset
 			}
 		}
+		builderSaid := lastSessionText                // review and QA sessions overwrite it, and a "premise false" was lost with it
 		attemptPatch := saveAttempt(repo, headBefore) // before keepGreen drops a red tail
 		claim := milestoneClaimed(repo)
 		kept := keepGreen(repo, headBefore, line, keepBack) // committed green progress survives a red ending
@@ -514,7 +515,7 @@ func Main() {
 				kept, reason, claim = headBefore, why, ""
 			}
 		} else if reason == "" {
-			reason = "the session kept no commit that passes verify.sh:\n" + tail(lastSessionText, 600)
+			reason = "the session kept no commit that passes verify.sh:\n" + tail(builderSaid, 600)
 		}
 		var checkErr error
 		checkOut := ""
@@ -542,13 +543,13 @@ func Main() {
 			saveCounts(repo, counts)
 			greens = triageEvery
 		}
-		if o != closeItem && !disputed[key] && premiseFalseRe.MatchString(lastSessionText) {
+		if o != closeItem && !disputed[key] && premiseFalseRe.MatchString(builderSaid) {
 			// bench 2026-12-16: a tester's fix item claimed a board bug whose check could never pass on a correct game; the
 			// session proved it in 33 min, then a retry and a split spent 23 more. The lead rewrites or drops it instead.
 			disputed[key] = true
 			gitReset(repo, kept)
 			log.Log("the session reports the item's premise is false; the lead rules on it before another attempt: %s", firstLines(line, 1))
-			appendNote(repo, fmt.Sprintf("- [disputed] %q: the session found its premise false; the lead keeps, rewrites or drops it: %s", firstLines(line, 1), firstLines(tail(strings.TrimSpace(lastSessionText), 800), 8)))
+			appendNote(repo, fmt.Sprintf("- [disputed] %q: the session found its premise false; the lead keeps, rewrites or drops it: %s", firstLines(line, 1), firstLines(tail(strings.TrimSpace(builderSaid), 800), 8)))
 			gitCommit(repo, "openloop: item disputed")
 			fb, greens = feedback{}, triageEvery
 			continue
@@ -624,7 +625,7 @@ func Main() {
 			attempts[key], idle, blockStreak = 0, 0, 0
 			said := findings
 			if said == "" {
-				said = tail(strings.TrimSpace(lastSessionText), 600)
+				said = tail(strings.TrimSpace(builderSaid), 600)
 			}
 			log.Log("progress: %s", line)
 			appendNote(repo, fmt.Sprintf("- [continue] %q: %s", firstLines(line, 1), firstLines(said, 6)))
@@ -1150,7 +1151,7 @@ func timeoutFor(name string) time.Duration {
 	case "split":
 		return 8 * time.Minute
 	case "lead":
-		if leadPlanEmpty {
+		if leadPlanEmpty || waitBlocker != "" {
 			return sessionTimeout // it runs every acceptance check, as refine did (qwenchip-8 2026-12-15: killed at 12 min)
 		}
 		return 12 * time.Minute // editing PLAN.md, not debugging: a longer one is a spiral
@@ -2029,7 +2030,7 @@ func changedProtected(repo, base string) []string {
 	}
 	// and the bytes themselves: git diff misses an edit hidden by an index flag (assume-unchanged, skip-worktree) and says
 	// nothing when it fails, so an exact-name file that differs from base, or that git cannot show, counts as changed
-	for _, f := range []string{goalFile, "GOAL.md", "verify.sh", "ACCEPTANCE.md", "DIRECTION.md"} {
+	for _, f := range protectedFiles() {
 		disk, onDisk := readRegular(filepath.Join(repo, f))
 		_, statErr := os.Lstat(filepath.Join(repo, f))
 		was, err := exec.Command("git", "-C", repo, "show", base+":"+f).Output()
@@ -2041,6 +2042,55 @@ func changedProtected(repo, base string) []string {
 		}
 	}
 	return out
+}
+
+// protectedFiles: what builders, and the checks they write, may not change.
+func protectedFiles() []string {
+	return []string{goalFile, "GOAL.md", "verify.sh", "ACCEPTANCE.md", "DIRECTION.md"}
+}
+
+// guardProtected notes the committed protected files before a check runs; the returned func puts back those the check
+// changed and names them. A check is a script a builder may have written, and it runs after changedProtected looked. A
+// file that already differed from HEAD is left alone: it is a person's unsaved edit, or another check's to put back.
+func guardProtected(repo string) func() []string {
+	type state struct {
+		data []byte
+		mode os.FileMode
+		in   bool
+	}
+	was := map[string]state{}
+	for _, f := range protectedFiles() {
+		p := filepath.Join(repo, f)
+		head, err := exec.Command("git", "-C", repo, "show", "HEAD:"+f).Output()
+		fi, statErr := os.Lstat(p)
+		if err != nil {
+			if statErr != nil && gitHead(repo) != "" {
+				was[f] = state{}
+			}
+		} else if disk, ok := readRegular(p); ok && statErr == nil && bytes.Equal(disk, head) {
+			was[f] = state{head, fi.Mode().Perm(), true}
+		}
+	}
+	return func() (changed []string) {
+		for f, w := range was {
+			p := filepath.Join(repo, f)
+			disk, ok := readRegular(p)
+			_, statErr := os.Lstat(p)
+			if (statErr == nil) == w.in && (!w.in || ok && bytes.Equal(disk, w.data)) {
+				continue
+			}
+			changed = append(changed, f)
+			err := os.RemoveAll(p)
+			if err == nil && w.in {
+				err = os.WriteFile(p, w.data, w.mode)
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "openloop: could not put back %s after a check changed it: %v\n", f, err)
+			}
+		}
+		slices.Sort(changed)
+		return changed
+	}
 }
 
 // restoreProtected puts GOAL.md and verify.sh back to base when a session changed them, keeping the rest of its work: the

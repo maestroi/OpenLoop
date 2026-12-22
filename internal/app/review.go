@@ -688,10 +688,26 @@ const planEmptyNote = "\n\nNo unchecked items remain in PLAN.md. Reconsider each
 // can claim DONE. Never run two empty-plan reviews for the same decision.
 func nextWork(repo string, greens *int, log *logx.Logger) (string, int, error) {
 	plan := repo + "/PLAN.md"
-	line, idx, err := nextIncrement(plan)
-	if err == nil && line != "" && *greens >= triageEvery {
+	line, idx, blocker, err := pickWork(plan)
+	for err == nil && line != "" {
+		if blocker == "" {
+			waitAsked = false
+		} else if !waitAsked {
+			waitAsked = true
+			if recheckBlocked(repo, plan, log) > 0 { // the blocker may be met by now
+				line, idx, blocker, err = pickWork(plan)
+				waitAsked = false
+				continue
+			}
+			log.Log("every open item waits for blocked %s: the lead reopens it before they run", blocker)
+			waitBlocker, *greens = blocker, triageEvery
+		}
+		if *greens < triageEvery {
+			break
+		}
 		maybeTriage(repo, greens, log)
-		line, idx, err = nextIncrement(plan)
+		waitBlocker, *greens = "", 0
+		line, idx, blocker, err = pickWork(plan)
 	}
 	if err != nil || line != "" {
 		return line, idx, err
@@ -699,7 +715,7 @@ func nextWork(repo string, greens *int, log *logx.Logger) (string, int, error) {
 	log.Log("plan exhausted: the lead checks the goal and re-plans")
 	*greens = triageEvery
 	maybeTriage(repo, greens, log)
-	line, idx, err = nextIncrement(plan)
+	line, idx, _, err = pickWork(plan)
 	if line != "" && os.Remove(repo+"/DONE") == nil {
 		gitCommit(repo, "openloop: DONE not trusted, triage found failing checks")
 	}
@@ -755,6 +771,7 @@ func maybeTriage(repo string, greens *int, log *logx.Logger) {
 	if p := parkedRoots(repo); len(p) > 0 {
 		prompt += "\n\nThe loop parked these plan lineages after too many attempts without closing them: " + strings.Join(p, ", ") + ". While other unchecked work remains, add no increments for them and do not reorder their blocked lines above other work."
 	}
+	prompt += waitNote()
 	if !runSession(repo, "lead", modelFor("lead", 0), prompt, log) {
 		gitReset(repo, h)
 		log.Log("lead session failed")
