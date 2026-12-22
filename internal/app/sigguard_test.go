@@ -14,3 +14,11 @@ func TestSessionScopeOutsideScope(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestSessionScopeNames(t *testing.T) {
+	for name, want := range map[string]bool{"run-u12.scope": true, "run-r189c52c48e334d57b6325fb8429d68a5.scope": true, "init.scope": false, "app-org.chromium.Chromium-1209310.scope": false, "openloop@x.service": false} {
+		if sessionScopeRe.MatchString(name) != want {
+			t.Errorf("%s: want %v", name, want)
+		}
+	}
+}

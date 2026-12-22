@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -109,7 +110,7 @@ func stopStaleSessions(log *logx.Logger) {
 	if unit == "" || !user {
 		return
 	}
-	out, _ := exec.Command("systemctl", "--user", "show", "-p", "Id", "-p", "BindsTo", "run-u*.scope").Output()
+	out, _ := exec.Command("systemctl", "--user", "show", "-p", "Id", "-p", "BindsTo", "run-*.scope").Output()
 	for _, s := range boundScopes(string(out), unit) {
 		if exec.Command("systemctl", "--user", "stop", s).Run() == nil {
 			log.Log("stopped %s: a session the last run left behind", s)
@@ -137,6 +138,10 @@ func boundScopes(show, unit string) (ids []string) {
 	return ids
 }
 
+// sessionScopeRe: systemd-run calls its scopes run-u12.scope or run-r<32 hex>.scope, depending on its version and on how
+// it reaches the manager. Matching only the first kind, nothing was ever cleaned up on the VM (2026-12-22).
+var sessionScopeRe = regexp.MustCompile(`^run-(u\d+|r[0-9a-f]+)\.scope$`)
+
 // sessionScope names the transient scope pid runs in ("" outside one: no systemd, or not moved there yet).
 // systemd-run moves itself into the scope before it execs, so this waits up to 2s for that when sessions get scopes.
 func sessionScope(pid int) string {
@@ -146,7 +151,7 @@ func sessionScope(pid int) string {
 			return ""
 		}
 		for _, l := range strings.Split(string(b), "\n") {
-			if u := path.Base(strings.TrimPrefix(l, "0::")); strings.HasPrefix(l, "0::") && strings.HasPrefix(u, "run-u") && strings.HasSuffix(u, ".scope") {
+			if u := path.Base(strings.TrimPrefix(l, "0::")); strings.HasPrefix(l, "0::") && sessionScopeRe.MatchString(u) {
 				return u
 			}
 		}
