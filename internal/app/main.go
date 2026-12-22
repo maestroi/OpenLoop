@@ -295,7 +295,7 @@ func Main() {
 		curIncrement = line
 		untrackClaim(repo) // before headBefore, so its removal is no part of the session's change
 		headBefore := gitHead(repo)
-		sessionNote := milestoneSessionNote + sweepRule + fmt.Sprintf(checkLimitNote, checkTimeout)
+		sessionNote := milestoneSessionNote + sweepRule + causeRule + fmt.Sprintf(checkLimitNote, checkTimeout)
 		if len(goalDirs(repo)) > 0 {
 			sessionNote += goalsNote
 		}

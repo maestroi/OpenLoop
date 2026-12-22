@@ -182,7 +182,7 @@ func TestLeadIsToldWhatItMayRuleAway(t *testing.T) {
 	greens := triageEvery
 	maybeTriage(dir, &greens, logx.NewLogger(filepath.Join(t.TempDir(), "log")))
 	p, _ := os.ReadFile(got)
-	for _, w := range []string{"PROJECT LEAD", "Our build not reaching it is work, never a ruling", "counts every way GOAL.md allows", "This holds for earlier rulings too", "DONE waits for it", "do not try values one at a time"} {
+	for _, w := range []string{"PROJECT LEAD", "Our build not reaching it is work, never a ruling", "counts every way GOAL.md allows", "This holds for earlier rulings too", "DONE waits for it", "do not try values one at a time", "test it by removing it completely"} {
 		if !strings.Contains(string(p), w) {
 			t.Fatalf("the lead's prompt lacks %q (%d bytes)", w, len(p))
 		}
