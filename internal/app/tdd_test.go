@@ -97,3 +97,28 @@ func TestOverlayStaysInsideTheWorktree(t *testing.T) {
 		t.Fatal("wrote outside the worktree through a symlink")
 	}
 }
+
+// The gate builds into a shared folder, and a test that opens target/debug/<program> must still find its build there:
+// OpenGB's t1_term did, and four sessions' good work was discarded (2026-12-22).
+func TestTddBuildIsFoundInTarget(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(dir+"/src", 0755)
+	os.MkdirAll(dir+"/tests", 0755)
+	writeFile(t, dir+"/Cargo.toml", "")
+	writeFile(t, dir+"/src/a.rs", "old")
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-qm", "base"}} {
+		if out, err := execGit(dir, args...); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	t.Setenv("OPENLOOP_TDD", "on")
+	t.Setenv("OPENLOOP_TDD_CMD", `mkdir -p "$CARGO_TARGET_DIR/debug" && cp src/a.rs "$CARGO_TARGET_DIR/debug/a" && grep -q new target/debug/a`)
+	writeFile(t, dir+"/src/a.rs", "new")
+	writeFile(t, dir+"/tests/a.rs", "test")
+	if why := tdd(dir, gitHead(dir), "x", &logx.Logger{}); why != "" {
+		t.Fatalf("the build must be found in target/: %s", why)
+	}
+	if _, err := os.Stat(gitSub(dir, "openloop-red-target") + "/debug/a"); err != nil {
+		t.Fatal("dropping the worktree must leave the shared build folder alone")
+	}
+}

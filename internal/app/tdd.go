@@ -94,7 +94,11 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 		defer cancel()
 		c := exec.CommandContext(ctx, "sh", "-c", cmd)
 		c.Dir = wt
-		c.Env = append(childEnv(os.Environ()), "CARGO_TARGET_DIR="+filepath.Join(gitSub(repo, "openloop-red-target")))
+		target := gitSub(repo, "openloop-red-target")
+		c.Env = append(childEnv(os.Environ()), "CARGO_TARGET_DIR="+target)
+		if _, err := os.Stat(filepath.Join(wt, "Cargo.toml")); err == nil {
+			os.Symlink(target, filepath.Join(wt, "target")) // tests also open target/debug/<program>; a tracked target stays as it is
+		}
 		killGroup(c)
 		out, err := c.CombinedOutput()
 		return string(out), err == nil, ctx.Err() != nil
