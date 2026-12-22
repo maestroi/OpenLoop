@@ -149,3 +149,31 @@ func TestMaybeRegressLeavesEarlierGoalChecksToTheGate(t *testing.T) {
 		t.Fatal("the DONE gate must still run the earlier goal's check")
 	}
 }
+
+// OpenEmergence 2026-12-22: a plan item's name cut at 60 characters ended in a space, so nothing could retire its check.
+func TestAnyPlanItemsCheckCanBeRetired(t *testing.T) {
+	d := t.TempDir()
+	os.MkdirAll(d+"/.git", 0755)
+	cut := strings.Repeat("a", 59) + " and more" // the 60th character is the space
+	os.WriteFile(d+"/PLAN.md", []byte("- [x] "+cut+" (check: `false`)\n- [x] M2 a **bold** item (check: `test -f no`)\n"), 0644)
+	os.WriteFile(d+"/CHECKS.md", []byte("- **new** (M1): `true`\n"), 0644)
+	appendCheckRun(d, checkRun{Check: "new", Pass: true})
+	names := []string{}
+	for _, c := range acceptanceChecks(d) {
+		names = append(names, c.Name)
+	}
+	if len(names) != 3 {
+		t.Fatalf("want new and both items' checks, got %q", names)
+	}
+	if f := failingChecks(d, "plan "+cut[:60]); len(f) != 1 || f[0].Cmd != "false" {
+		t.Fatalf("an item filed with the raw name must still find its check, got %v", f)
+	}
+	f, _ := os.OpenFile(d+"/CHECKS.md", os.O_APPEND|os.O_WRONLY, 0644)
+	for _, n := range names[1:] {
+		f.WriteString("- **" + n + "** retired (superseded by new): GOAL.md changed it\n")
+	}
+	f.Close()
+	if cs := acceptanceChecks(d); len(cs) != 1 || cs[0].Name != "new" {
+		t.Fatalf("both retired by the names the gate reports, got %v", cs)
+	}
+}

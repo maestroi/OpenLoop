@@ -744,7 +744,7 @@ func goalMet(repo string, log *logx.Logger) bool {
 		gate := selfExe() + " gate " + strings.Join(names, " ")
 		log.Log("DONE claimed but %d check(s) fail, first %q; removing DONE", len(failed), tail(failed[0].Name, 80))
 		os.Remove(repo + "/DONE")
-		queueRegression(repo+"/PLAN.md", "done-gate", fmt.Sprintf("- [ ] regression [done-gate]: %d check(s) fail at the DONE claim: %s. Run `%s` to see them fail (never the bare gate: it runs every check and can outlast your session; the next DONE claim does that). Make them all pass together without weakening any; if two contradict (fixing one breaks another), change the outdated one's files or layout so both hold, and say which in NOTES.md; when they cannot both hold and GOAL.md settles which is right, retire the outdated one by adding `- **<old>** retired (superseded by <new>): <why, quoting GOAL.md>` to CHECKS.md (it holds only while <new> passes). (check: `%s`)", len(failed), strings.Join(list, "; "), gate, gate))
+		queueRegression(repo+"/PLAN.md", "done-gate", fmt.Sprintf("- [ ] regression [done-gate]: %d check(s) fail at the DONE claim: %s. Run `%s` to see them fail (never the bare gate: it runs every check and can outlast your session; the next DONE claim does that). First compare each with GOAL.md and the goal changes in TICKETS.md: they win over a check from an earlier goal. One that demands what they have since changed (an old default, count or limit) is outdated: never change the product back for it, retire it (below). Make the others pass together without weakening any; if two contradict (fixing one breaks another), change the outdated one's files or layout so both hold, and say which in NOTES.md. Retire an outdated one, when GOAL.md or a goal change settles it, by adding `- **<old>** retired (superseded by <new>): <why, quoting GOAL.md>` to CHECKS.md, with <old> as named in the command above and <new> an active CHECKS.md check of what is asked now (it holds only while <new> passes). (check: `%s`)", len(failed), strings.Join(list, "; "), gate, gate))
 		gitCommit(repo, "openloop: goal not met (checks fail)")
 		return false
 	}
@@ -1706,6 +1706,11 @@ func failingChecks(repo string, only ...string) []check {
 		matched[c.Name] = true
 	}
 	gone := retired(repo)
+	for i, n := range only { // items filed before gateName carry the raw name
+		if strings.HasPrefix(n, "plan ") {
+			only[i] = gateName(n)
+		}
+	}
 	for _, n := range only { // a renamed or removed check must not pass by running nothing; a retired one stays closable
 		if _, ok := gone[n]; !matched[n] && !ok {
 			failed = append(failed, check{Name: n, Cmd: "(no such check in CHECKS.md or PLAN.md)"})
@@ -1797,6 +1802,10 @@ func toolchainKey(h io.Writer, repo string) bool {
 	return true
 }
 
+// gateName is a plan item's check name as a `- **<name>** retired` bullet can hold it: no `*`, no space at the ends. Cut
+// at 60 characters it could end in a space, and OpenEmergence then had a check no retirement could match (2026-12-22).
+func gateName(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "*", "")) }
+
 func acceptanceChecks(repo string) []check {
 	cs, seen := readChecks(repo), map[string]bool{}
 	for _, c := range cs {
@@ -1823,7 +1832,7 @@ func acceptanceChecks(repo string) []check {
 			if cmd := milestoneCheck(blockAt(lines, i)); cmd != "" && !seen[cmd] && !journalCheckRe.MatchString(cmd) {
 				seen[cmd] = true
 				r := []rune(strings.TrimSpace(strings.TrimSpace(l)[5:]))
-				if name := "plan " + string(r[:min(60, len(r))]); gone[name] == "" {
+				if name := gateName("plan " + string(r[:min(60, len(r))])); gone[name] == "" {
 					cs = append(cs, check{Name: name, Cmd: cmd})
 				}
 			}
