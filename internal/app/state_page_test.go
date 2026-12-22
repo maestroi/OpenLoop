@@ -126,4 +126,14 @@ func TestStricterCheckIsNoRegression(t *testing.T) {
 	if p := step("births", "0\n"); !strings.Contains(p, "regression [born]") {
 		t.Fatalf("a real regression was missed: %s", p)
 	}
+	// a check that cannot run in a fresh worktree proves nothing about its age: the break is still reported
+	step(".gitignore", "rom\n")
+	os.WriteFile(repo+"/rom", []byte("x"), 0644)
+	step("PLAN.md", "- [ ] next\n")
+	step("births", "4\n")
+	step("checks/m5.sh", "test -s rom && ! grep -qx 0 births\n")
+	os.WriteFile(repo+"/checks/m5.sh", []byte("# again\ntest -s rom && ! grep -qx 0 births\n"), 0644)
+	if p := step("births", "0\n"); !strings.Contains(p, "regression [born]") {
+		t.Fatalf("a regression in a check that needs an ignored file was missed: %s", p)
+	}
 }

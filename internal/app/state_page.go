@@ -202,7 +202,10 @@ func checkGotStricter(repo, good, cmd string) bool {
 	if len(files) == 0 {
 		return false
 	}
-	return !passesAt(repo, good, cmd, func(wt string) {
+	today := func(wt string) {
 		exec.Command("git", append([]string{"-C", wt, "checkout", gitHead(repo), "--"}, files...)...).Run()
-	})
+	}
+	// the check as it was must pass in such a worktree: one that needs git-ignored files (ROMs, a build) fails there
+	// whatever it says, and a real regression would be waved through. Today's version must fail twice, not flake once.
+	return passesAt(repo, good, cmd) && !passesAt(repo, good, cmd, today) && !passesAt(repo, good, cmd, today)
 }
