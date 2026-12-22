@@ -546,3 +546,10 @@ func TestQALooksAtAnItemNobodyBuilt(t *testing.T) {
 		t.Fatalf("wrong prompt: %.200s", p)
 	}
 }
+
+// Whoever works on a stuck measured target is told to sweep: the first version left out the investigators.
+func TestInvestigatorsAreToldToSweep(t *testing.T) {
+	if p := diagnosePrompt("/r", "M1", "senior investigator", "Write"); !strings.Contains(p, "do not try values one at a time") || strings.Contains(p, "%!") {
+		t.Fatalf("diagnose prompt lacks the sweep rule or is garbled: %s", tail(p, 300))
+	}
+}

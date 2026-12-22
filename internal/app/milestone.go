@@ -119,6 +119,9 @@ const unreachableRule = "\n\nWhat you may rule away from GOAL.md: only a clause 
 // simulation that runs in seconds.
 const sweepRule = "\n\nMeasured targets: when earlier sessions missed a number the product must reach (a score, a rate, a survival count) and one run needs no model and takes seconds, do not try values one at a time. Put the free numbers of the behaviour (thresholds, shares, orders, distances, now often buried in code) in one struct or file whose defaults keep today's behaviour, and sweep them: many settings in parallel, on at most half the cores (`nice -n 19 xargs -P $(( ($(nproc)+1)/2 ))`; other loops share this machine), in batches that finish within a few minutes, with the sweep script under tools/. Choose by the target, then confirm the winner on inputs or seeds the sweep did not use, so it is no lucky fit, and write the best few and their numbers in NOTES.md. Numbers GOAL.md or its references fix are not free: never change them in the product; you may vary them in a scratch copy only to report in NOTES.md which one holds the target back. When no setting comes close, the product lacks a behaviour, not a value: build that and sweep again. A sweep measures this build, so it never proves a target unreachable."
 
+// sweepDiagnosis is for the investigators, whose code changes are dropped: only what the sweep showed survives.
+const sweepDiagnosis = sweepRule + " You are investigating, so run the sweep as an experiment in this checkout or a copy under /tmp and record what outlives it: the free numbers with file:line, the ranges tried, the best settings with their results, and the exact edit that applies them.\n\n"
+
 // leadCheckLimitNote tells the lead, who writes the items' checks, the limit the loop runs them with: only builders were
 // told, so after qwen8080's limit rose to 30m (2026-12-21) the lead still wrote `[ $SECONDS -lt 600 ]` into sp07's
 // regression item, and QA reopened it at 641s with every gate passing.
