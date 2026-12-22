@@ -1,9 +1,8 @@
 package app
 
 // GitHub Actions status for the loop's pushed branch. qwen8080 2026-12-12: CI failed on every push for ten hours (a pty
-// test that passes on the VM fails on the runner) and the loop never knew: it only pushes. The VM has no gh, and the
-// projects are public, so this reads the public REST API without a token (60 requests an hour per IP; logs need a token,
-// so a failure is reported as its failed job and step names plus the run's URL).
+// test that passes on the VM fails on the runner) and the loop never knew: it only pushes. This reads the public REST API
+// without a token (60 requests an hour per IP), and through a logged-in gh what that cannot see: a private project.
 
 import (
 	"encoding/json"
@@ -15,6 +14,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -75,10 +75,50 @@ func ghGet(url string, v any) error {
 		return err
 	}
 	defer resp.Body.Close()
+	// a private repo is a 404 without a login: OpenGB's CI failed for a day and the loop took it for "no CI" (2026-12-22)
+	if (resp.StatusCode == 404 || resp.StatusCode == 403) && strings.HasPrefix(url, "https://api.github.com/repos/") {
+		if out, err := ghOut("", "api", "--method", "GET", url); err == nil {
+			return json.Unmarshal([]byte(out), v)
+		}
+	}
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("%s: %s", url, resp.Status)
 	}
 	return json.NewDecoder(resp.Body).Decode(v)
+}
+
+var privateRepos sync.Map // slug -> bool, asked once per process
+
+// privateRepo: GitHub bills Actions minutes for these only. Unknown (no gh, no answer) counts as public.
+func privateRepo(repo string) bool {
+	slug := ghSlug(repo)
+	if slug == "" {
+		return false
+	}
+	if v, ok := privateRepos.Load(slug); ok {
+		return v.(bool)
+	}
+	out, err := ghOut("", "api", "repos/"+slug, "--jq", ".private")
+	if err != nil {
+		return false
+	}
+	p := strings.TrimSpace(out) == "true"
+	privateRepos.Store(slug, p)
+	return p
+}
+
+const privatePushEvery = 6 * time.Hour
+
+// pushDue: a private repo's branch is published at most every privatePushEvery. Every push starts its CI, and OpenGB,
+// pushed after each item, used about 2500 billed minutes in December 2026. The DONE gate, a CI fix's check and the end
+// of a run push at once (pushNow).
+func pushDue(repo string) bool {
+	if !privateRepo(repo) {
+		return true
+	}
+	b, _ := os.ReadFile(publishedPath(repo))
+	fi, err := os.Stat(publishedPath(repo))
+	return err != nil || !strings.HasPrefix(string(b), currentBranch(repo)+" ") || time.Since(fi.ModTime()) >= privatePushEvery
 }
 
 // ciVerdict sums up the runs of one commit: "none" (no workflow ran), "pending", "green", or the failure.
@@ -166,7 +206,7 @@ func ciLatest(repo string) string {
 	var r struct {
 		Runs []ghRun `json:"workflow_runs"`
 	}
-	url := fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?event=push&branch=%s&status=completed&per_page=5", slug, strings.TrimSpace(string(branch)))
+	url := fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?branch=%s&status=completed&per_page=5", slug, strings.TrimSpace(string(branch)))
 	if ghGet(url, &r) != nil {
 		return ""
 	}
@@ -183,7 +223,7 @@ func ciWait(repo string) string {
 	if ghSlug(repo) == "" {
 		return ""
 	}
-	gitPush(repo)
+	pushNow(repo)
 	sha, start := gitHead(repo), time.Now()
 	for {
 		v := ciState(repo, sha)

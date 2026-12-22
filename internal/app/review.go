@@ -689,6 +689,10 @@ const planEmptyNote = "\n\nNo unchecked items remain in PLAN.md. Reconsider each
 // can claim DONE. Never run two empty-plan reviews for the same decision.
 func nextWork(repo string, greens *int, log *logx.Logger) (string, int, error) {
 	plan := repo + "/PLAN.md"
+	if n := numberedPlan(plan); n > 0 {
+		gitCommit(repo, "openloop: plan items as checkboxes")
+		log.Log("PLAN.md: %d numbered items turned into `- [ ]` items", n)
+	}
 	line, idx, blocker, err := pickWork(plan)
 	for err == nil && line != "" {
 		if blocker == "" {

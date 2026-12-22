@@ -137,3 +137,23 @@ func TestLeadStaysDueAcrossADeploy(t *testing.T) {
 		}
 	}
 }
+
+func TestNumberedPlan(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "PLAN.md")
+	put := func(s string) { os.WriteFile(p, []byte(s), 0644) }
+	put("# PLAN\n1. a rule\n\n## Ladder\n1. `- [ ] M1 a (check: `sh a.sh`)`\n2. `- [ ] M2 b `x` c`\n10) - [x] M3 d\n")
+	if n := numberedPlan(p); n != 3 {
+		t.Fatalf("rewrote %d, want 3", n)
+	}
+	b, _ := os.ReadFile(p)
+	if want := "# PLAN\n1. a rule\n\n## Ladder\n- [ ] M1 a (check: `sh a.sh`)\n- [ ] M2 b `x` c\n- [x] M3 d\n"; string(b) != want {
+		t.Fatalf("got\n%s", b)
+	}
+	if l, _, _ := nextIncrement(p); milestoneCheck(l) != "sh a.sh" {
+		t.Fatalf("the item's check is unreadable: %q", l)
+	}
+	put("1. `- [ ] an example in prose`\n- [ ] M1 real\n")
+	if numberedPlan(p) != 0 {
+		t.Fatal("touched a plan the loop can already read")
+	}
+}
