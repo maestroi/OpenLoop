@@ -174,11 +174,7 @@ func Main() {
 	}
 	seedPlaybook(repo, log)
 	fetchReferences(repo, log)
-	greens := triageEvery                   // the lead (checks, re-plan, DIRECTION.md) is the first job at startup, then every triageEvery greens
-	if os.Getenv("OPENLOOP_REEXEC") != "" { // restarted onto a new deploy between items: nothing for the lead to see
-		os.Unsetenv("OPENLOOP_REEXEC")
-		greens = 0
-	}
+	greens := startGreens()
 	if planBootstrapped {
 		greens = 0
 	}
@@ -223,7 +219,7 @@ func Main() {
 		if exe.changed() { // between items: nothing is mid-attempt, so moving onto a new deploy loses nothing
 			log.Log("a new openloop binary was deployed; restarting onto it between items")
 			os.Remove(runMarker(repo))
-			os.Setenv("OPENLOOP_REEXEC", "1") // the project did not change: the new process skips the startup lead
+			os.Setenv("OPENLOOP_REEXEC", strconv.Itoa(greens)) // see startGreens
 			if err := syscall.Exec(exe.path, os.Args, os.Environ()); err != nil {
 				os.Unsetenv("OPENLOOP_REEXEC")
 				log.Log("could not restart onto the new binary: %v", err)
@@ -1867,6 +1863,19 @@ func stampExe() exeStamp {
 	p := selfExe()
 	fi, _ := os.Stat(p)
 	return exeStamp{p, fi}
+}
+
+// startGreens: the lead (checks, re-plan, DIRECTION.md) is the first job at startup, then every triageEvery greens. A
+// restart onto a new deploy between items carries the count on in OPENLOOP_REEXEC: nothing new for the lead to see, but a
+// lead that was due stays due. It was dropped, so OpenGB twice re-ran an item whose premise a session had just shown to
+// be false, instead of having the lead rule on it (2026-12-22).
+func startGreens() int {
+	v := os.Getenv("OPENLOOP_REEXEC")
+	os.Unsetenv("OPENLOOP_REEXEC")
+	if n, err := strconv.Atoi(v); err == nil {
+		return n
+	}
+	return triageEvery
 }
 
 // changed: the path now holds a different file (an unreadable path is not a change).

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +126,14 @@ esac
 	out, _ := cmd.CombinedOutput()
 	if calls, _ := os.ReadFile(dir + "/.git/calls"); string(calls) != "build\nreview\nruled\n" {
 		t.Fatalf("calls %q\n%s", calls, out)
+	}
+}
+
+func TestLeadStaysDueAcrossADeploy(t *testing.T) {
+	for v, want := range map[string]int{"": triageEvery, "0": 0, strconv.Itoa(triageEvery): triageEvery} {
+		t.Setenv("OPENLOOP_REEXEC", v)
+		if got := startGreens(); got != want || os.Getenv("OPENLOOP_REEXEC") != "" {
+			t.Errorf("%q: got %d, want %d", v, got, want)
+		}
 	}
 }
