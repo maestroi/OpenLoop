@@ -471,3 +471,38 @@ func TestPassesOnceTagged(t *testing.T) {
 		t.Fatalf("the temporary tag stayed: %q", out)
 	}
 }
+
+// A tracked MILESTONE-MET leaves git for good, and a session that commits it by force does not bring it into the change.
+func TestClaimFileStaysOutOfGit(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "openloop/x").Run()
+	claim := filepath.Join(dir, "MILESTONE-MET")
+	os.WriteFile(claim, []byte("M1 old record\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0644)
+	gitCommit(dir, "base")
+	if !untrackClaim(dir) || gitOut(dir, "ls-files") != "main.go" || gitDirty(dir) {
+		t.Fatalf("a tracked claim file must leave git: %q", gitOut(dir, "ls-files"))
+	}
+	head := gitHead(dir)
+	if untrackClaim(dir) || gitHead(dir) != head {
+		t.Fatal("nothing tracked: no commit")
+	}
+	os.WriteFile(claim, []byte("M2 met\n"), 0644)
+	if gitDirty(dir) {
+		t.Fatal("an uncommitted claim must not make the tree dirty")
+	}
+	gitCommit(dir, "nothing")
+	if gitHead(dir) != head {
+		t.Fatal("add -A must not commit the claim")
+	}
+	if got := milestoneClaimed(dir); got != "M2 met" {
+		t.Fatalf("the loop must still read the claim, got %q", got)
+	}
+	os.WriteFile(claim, []byte("M2 met\n"), 0644)
+	exec.Command("git", "-C", dir, "add", "-f", "MILESTONE-MET").Run()
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main // work\n"), 0644)
+	gitCommit(dir, "session")
+	if !untrackClaim(dir) || strings.TrimSpace(strings.Join(changedFiles(dir, head), " ")) != "main.go" {
+		t.Fatalf("the reviewed change must hold only the work: %v", changedFiles(dir, head))
+	}
+}

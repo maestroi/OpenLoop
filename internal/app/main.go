@@ -293,6 +293,7 @@ func Main() {
 		}
 		log.Log("increment: %s", line)
 		curIncrement = line
+		untrackClaim(repo) // before headBefore, so its removal is no part of the session's change
 		headBefore := gitHead(repo)
 		sessionNote := milestoneSessionNote + fmt.Sprintf(checkLimitNote, checkTimeout)
 		if len(goalDirs(repo)) > 0 {
@@ -451,6 +452,9 @@ func Main() {
 		attemptPatch := saveAttempt(repo, headBefore) // before keepGreen drops a red tail
 		claim := milestoneClaimed(repo)
 		kept := keepGreen(repo, headBefore, line, keepBack) // committed green progress survives a red ending
+		if untrackClaim(repo) {                             // the session committed it anyway
+			kept = gitHead(repo)
+		}
 		// Red-to-green evidence and the close decision inspect the same kept change.
 		// Scope this to one attempt. A rollback must never reuse the rejected result.
 		loopCheck = itemCheckRun{}

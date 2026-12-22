@@ -72,6 +72,25 @@ func keepGreen(repo, headBefore, line string, maxBack int) string {
 // milestoneClaimed is the session's MILESTONE-MET text (removed once read), or "".
 func milestoneClaimed(repo string) string { return readVerdict(repo + "/MILESTONE-MET") }
 
+// untrackClaim keeps MILESTONE-MET out of git: it is a session's note to the loop, which runs the check itself. Projects
+// committed it, made it a permanent record in LESSONS.md, and the reviewer then threw away two sessions' green work for
+// overwriting it (OpenEmergence 2026-12-22). Returns whether it had to be untracked.
+func untrackClaim(repo string) bool {
+	excludeLocal(repo, "/MILESTONE-MET")
+	tracked := gitOut(repo, "ls-files", "--", "MILESTONE-MET") != ""
+	if tracked {
+		gitRun(repo, "rm", "-q", "-f", "--cached", "--", "MILESTONE-MET")
+	}
+	os.Remove(filepath.Join(repo, "MILESTONE-MET")) // a stale claim must not speak for the next session
+	if tracked {
+		gitCommit(repo, "openloop: MILESTONE-MET is a session's note to the loop, not a project file")
+	}
+	return tracked
+}
+
+// claimNote tells the judges the same, whatever a project's own lessons say about the file.
+const claimNote = " MILESTONE-MET is a throwaway note from a session to the loop, which deletes it: a missing, overwritten or removed MILESTONE-MET is never a reason to reject, whatever LESSONS.md or PLAN.md says about keeping it."
+
 // milestoneRule sizes plan items everywhere a prompt plans work (bootstrap, refine, split, lead).
 var milestoneRule = "Each `- [ ]` item is one milestone a user can see or run (from ACCEPTANCE.md, e.g. `M5 Br8kout plays in the TUI (check: <command>)`), naming in `(check: ...)` the one shell command that proves it: it exits 0 exactly when the milestone is met, and nothing else goes inside the parentheses (put what must be seen into the command: `cmd | grep -q usage`, `! cmd` for a run that must fail, or a checks/ script); a session works on it until that check passes and it may take several sessions, so never slice a milestone into internal steps that nobody can see. Milestones are a ladder: each one adds one thing a person can see or run on top of the one before, in the order it can be built, about an hour of work; a milestone that needs a whole subsystem working at once (a full instruction set, an assembler, a protocol) is too big and is reached through smaller visible rungs, simplest ground truth first (for an emulator: the test programs that need the fewest instructions, then the instruction tests, then the real programs). Small `- [ ] fix: ...` items are only for one failing or weak check after a milestone closed." + noMergeRule + noRerunRule
 
@@ -86,7 +105,7 @@ var noRerunRule = fmt.Sprintf(" An item's check tests only what that item adds: 
 const noMergeRule = " No check may need a person's action: a merged PR, a pushed tag or a published release exists only after a person merges, which waits for this goal to be met, so such a check never passes. Prove a release locally instead (the release workflow exists and parses, a local build with the manifest's version prints it); when an existing item, check or ACCEPTANCE.md milestone asks for a tag, release or merge, rewrite it to that local proof (retire the old check in CHECKS.md if needed) and record the ruling."
 
 // milestoneSessionNote is appended to the increment prompt.
-const milestoneSessionNote = "\n\nWork toward this item until its check passes; do as much as you can in this session. After every step that leaves ./verify.sh green, commit it. When the check passes, write a file MILESTONE-MET with the command and its real output (2-6 lines); the loop runs the check itself before it believes you. If you run low on room, stop at a green commit and say in 3-5 lines what is done and what is next. If GOAL.md asks CI to check something this item delivers and .github/workflows does not run it yet, add that CI step in this item."
+const milestoneSessionNote = "\n\nWork toward this item until its check passes; do as much as you can in this session. After every step that leaves ./verify.sh green, commit it. When the check passes, write a file MILESTONE-MET with the command and its real output (2-6 lines; a throwaway note the loop reads and deletes: never commit it or keep records in it, whatever LESSONS.md or PLAN.md says; lasting evidence goes in NOTES.md); the loop runs the check itself before it believes you. If you run low on room, stop at a green commit and say in 3-5 lines what is done and what is next. If GOAL.md asks CI to check something this item delivers and .github/workflows does not run it yet, add that CI step in this item."
 
 // checkLimitNote (with checkTimeout) follows milestoneSessionNote: a session saw a 27-minute check pass and never learned
 // that the loop kills it at 10 minutes.
