@@ -75,6 +75,22 @@ func TestSuiteRatchetQueuesNewFailures(t *testing.T) {
 func TestRecheckBlockedClosesPassingItems(t *testing.T) {
 	log := logx.NewLogger(filepath.Join(t.TempDir(), "l"))
 	repo, planPath := sweepRepo(t, "# Plan\n- [!] M3a z80doc freeze (check: true)\n- [!] M3b whole suite (check: false)\n- [!] tool: no check here\n")
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("OPENLOOP_MODEL_URL", "")
+	t.Setenv("OPENLOOP_QA", "")
+	judge := func(verdict string) {
+		os.WriteFile(filepath.Join(bin, "opencode"), []byte("#!/bin/sh\ncase \"$*\" in *--help*) exit 0;; esac\ncat >/dev/null\necho 'what shows it' >"+repo+"/"+verdict+"\n"), 0755)
+	}
+	judge("QA-FAIL")
+	if n := recheckBlocked(repo, planPath, log); n != 0 || gitDirty(repo) {
+		t.Fatalf("a weak check closed %d blocked items (dirty %v)", n, gitDirty(repo))
+	}
+	judge("QA-PASS")
+	if n := recheckBlocked(repo, planPath, log); n != 0 {
+		t.Fatal("QA's no holds for this run")
+	}
+	delete(qaRefused, "M3a z80doc freeze (check: true)")
 	if n := recheckBlocked(repo, planPath, log); n != 1 {
 		t.Fatalf("closed %d, want 1", n)
 	}

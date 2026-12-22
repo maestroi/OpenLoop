@@ -741,7 +741,7 @@ func maybeRegress(repo, planPath string, greens *int, log *logx.Logger) bool {
 		culprit := firstBad(commits, func(sha string) bool { return passesAt(repo, sha, c.Cmd) })
 		subj := gitOut(repo, "log", "-1", "--format=%s", culprit)
 		log.Log("REGRESSION: check %q passed at %s, fails since %s %q", c.Name, good[:min(7, len(good))], culprit[:min(7, len(culprit))], tail(subj, 80))
-		line := fmt.Sprintf("- [ ] regression [%s]: check `%s` passed at %s but fails since %s %q. Read `git show %s`, find why that change broke it and fix it without losing what that change added. (verify: `%s` exits 0)", c.Name, c.Cmd, good[:min(7, len(good))], culprit[:min(7, len(culprit))], tail(redact.Redact(subj), 80), culprit[:min(7, len(culprit))], c.Cmd)
+		line := fmt.Sprintf("- [ ] regression [%s]: check `%s` passed at %s but fails since %s %q. Read `git show %s`, find why that change broke it and fix it without losing what that change added. (check: `%s`)", c.Name, c.Cmd, good[:min(7, len(good))], culprit[:min(7, len(culprit))], tail(redact.Redact(subj), 80), culprit[:min(7, len(culprit))], c.Cmd)
 		if queueRegression(planPath, c.Name, line) {
 			queued = true
 		}

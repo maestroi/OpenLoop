@@ -119,6 +119,9 @@ func TestMaybeRegressFindsCulprit(t *testing.T) {
 	n = triageEvery
 	maybeRegress(d, d+"/PLAN.md", &n, l)
 	plan, _ := os.ReadFile(d + "/PLAN.md")
+	if milestoneCheck(string(plan)) == "" {
+		t.Fatalf("a regression item must carry a check the loop can run: %s", plan)
+	}
 	if !strings.HasPrefix(string(plan), "- [ ] regression [works]") || !strings.Contains(string(plan), `"breaks it"`) {
 		t.Fatal(string(plan))
 	}

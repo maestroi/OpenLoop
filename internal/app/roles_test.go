@@ -181,6 +181,15 @@ func TestLeadIsToldWhatItMayRuleAway(t *testing.T) {
 	t.Setenv("OPENLOOP_TRIAGE", "")
 	greens := triageEvery
 	maybeTriage(dir, &greens, logx.NewLogger(filepath.Join(t.TempDir(), "log")))
+	if p, _ := os.ReadFile(got); !strings.Contains(string(p), "PROJECT LEAD") || strings.Contains(string(p), "do not try values one at a time") {
+		t.Fatal("nothing was missed yet: no sweep rule in the lead's prompt")
+	}
+	lineageTick(dir, "M1e x")
+	if !missedBefore(dir, "M1 the same milestone, filed again") || missedBefore(dir, "M10 another") || missedBefore(dir, "fix: x") {
+		t.Fatal("a missed milestone is recognised by its number")
+	}
+	greens = triageEvery
+	maybeTriage(dir, &greens, logx.NewLogger(filepath.Join(t.TempDir(), "log")))
 	p, _ := os.ReadFile(got)
 	for _, w := range []string{"PROJECT LEAD", "Our build not reaching it is work, never a ruling", "counts every way GOAL.md allows", "This holds for earlier rulings too", "DONE waits for it", "do not try values one at a time", "test it by removing it completely"} {
 		if !strings.Contains(string(p), w) {

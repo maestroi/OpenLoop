@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The sweep turns the reference suite's failures into plan items the lead cannot wave off. qwen8080's lead saw the
@@ -137,15 +138,20 @@ func suiteRatchet(repo, oldHead string, oldLines, newLines []string, log *logx.L
 	return false
 }
 
+var qaRefused = map[string]bool{} // blocked items whose passing check QA found too weak, this run
+
 // recheckBlocked runs the check of every blocked item once and closes those that pass now: after a reference-suite fix,
 // items blocked on a symptom of that bug resolve on their own evidence (no item is deleted or hand-edited).
+//
+// A check that passes on an item nobody finished may just be weak, so QA looks first, as at any item closed without a
+// session. An item QA turned down stays blocked for the rest of this run; the lead reads why in NOTES.md.
 func recheckBlocked(repo, planPath string, log *logx.Logger) int {
 	data, err := os.ReadFile(planPath)
 	if err != nil {
 		return 0
 	}
 	lines := strings.Split(string(data), "\n")
-	closed := 0
+	closed, judged := 0, false
 	for i, l := range lines {
 		if !strings.HasPrefix(strings.TrimSpace(l), "- [!]") {
 			continue
@@ -154,7 +160,23 @@ func recheckBlocked(repo, planPath string, log *logx.Logger) int {
 		if check == "" {
 			continue
 		}
+		t0 := time.Now()
 		if ok, _ := runCheckOut(repo, check); ok {
+			item := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "- [!]"))
+			if qaRefused[item] {
+				continue
+			}
+			prev := loopCheck
+			loopCheck = itemCheckRun{cmd: check, took: time.Since(t0), pass: true}
+			why := qa(repo, gitHead(repo), item, log)
+			loopCheck = prev
+			judged = true
+			if why != "" {
+				qaRefused[item] = !strings.HasPrefix(why, "QA could not run")
+				log.Log("blocked item's check passes but QA does not agree, it stays blocked: %s", firstLines(item, 1))
+				appendNote(repo, fmt.Sprintf("- [qa] kept blocked %q though its check passes: %s", firstLines(item, 1), firstLines(why, 3)))
+				continue
+			}
 			lines[i] = strings.Replace(l, "- [!]", "- [x]", 1)
 			closed++
 			log.Log("blocked item's check passes now, closing: %s", firstLines(strings.TrimSpace(l), 1))
@@ -163,6 +185,8 @@ func recheckBlocked(repo, planPath string, log *logx.Logger) int {
 	if closed > 0 {
 		os.WriteFile(planPath, []byte(strings.Join(lines, "\n")), 0644)
 		gitCommit(repo, fmt.Sprintf("openloop: %d blocked items pass their checks now", closed))
+	} else if judged {
+		gitCommit(repo, "openloop: note")
 	}
 	return closed
 }

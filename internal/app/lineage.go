@@ -85,6 +85,22 @@ func writeLineage(repo string, m map[string]lineageState) {
 	os.WriteFile(lineagePath(repo), []byte(b.String()), 0644)
 }
 
+// missedBefore: sessions on line's lineage already failed, also under an earlier id (the lead re-files a stuck M1e as
+// M1). With no line: any lineage. The sweep and cause rules are extra reading only a missed target needs.
+func missedBefore(repo, line string) bool {
+	m := readLineage(repo)
+	if line != "" {
+		root := lineageRoot(line)
+		for r := range m { // M1 and M1e are one milestone here
+			if root != "" && strings.TrimRight(r, "abcdefghijklmnopqrstuvwxyz") == strings.TrimRight(root, "abcdefghijklmnopqrstuvwxyz") {
+				return true
+			}
+		}
+		return false
+	}
+	return len(m) > 0
+}
+
 // lineageTick counts one failed attempt; it returns the new escalation level when one is due (stallEvery failures, or
 // stallMinFails failures spread over stallAfter), else 0.
 func lineageTick(repo, line string) int {
