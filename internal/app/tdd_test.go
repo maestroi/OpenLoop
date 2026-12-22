@@ -9,7 +9,7 @@ import (
 )
 
 func TestTddSplit(t *testing.T) {
-	src, tests := tddSplit([]string{"src/cpu.rs", "tests/cpu_ret.rs", "NOTES.md", "pkg/a_test.go", "pkg/a.go", "test_x.py", "web/app.test.ts", "verify.sh", "scripts/pty_keypad_check.py", ""})
+	src, tests := tddSplit([]string{"src/cpu.rs", "tests/cpu_ret.rs", "NOTES.md", "pkg/a_test.go", "pkg/a.go", "test_x.py", "web/app.test.ts", "verify.sh", "scripts/pty_keypad_check.py", "tools/m1fish/main.go", "tools/m1fish/main_test.go", ""})
 	if len(src) != 2 || len(tests) != 4 {
 		t.Fatalf("src=%v tests=%v", src, tests)
 	}
