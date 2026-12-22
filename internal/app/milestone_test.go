@@ -506,3 +506,43 @@ func TestClaimFileStaysOutOfGit(t *testing.T) {
 		t.Fatalf("the reviewed change must hold only the work: %v", changedFiles(dir, head))
 	}
 }
+
+// An item that is about to close with no work done gets a look from QA, unless the check is all it asks for.
+func TestQALooksAtAnItemNobodyBuilt(t *testing.T) {
+	dir, bin := t.TempDir(), t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q", "-b", "openloop/x").Run()
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [ ] M2 restore the check (check: sh c.sh)\n"), 0644)
+	gitCommit(dir, "base")
+	got := filepath.Join(bin, "prompt")
+	os.WriteFile(filepath.Join(bin, "opencode"), []byte("#!/bin/sh\ncase \"$*\" in *--help*) exit 0;; esac\ncat >"+got+"\necho 'the script still has the old leg' >"+dir+"/QA-FAIL\n"), 0755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("OPENLOOP_MODEL_URL", "")
+	t.Setenv("OPENLOOP_QA", "")
+	t.Setenv("OPENLOOP_FAST", "")
+	log := logx.NewLogger(filepath.Join(t.TempDir(), "log"))
+	defer func() { loopCheck = itemCheckRun{} }()
+	head := gitHead(dir)
+
+	loopCheck = itemCheckRun{}
+	if why := qa(dir, head, "M2 restore the check", log); why != "" {
+		t.Fatalf("no passing check, nothing committed: nothing to judge, got %q", why)
+	}
+	loopCheck = itemCheckRun{cmd: "sh c.sh", pass: true}
+	for _, l := range []string{"regression [ci]: x", coverageItem + " for M1", "z80 case " + suiteTag + "z80)"} {
+		if !checkIsTheItem(l) {
+			t.Fatalf("%q asks only for its check", l)
+		}
+	}
+	if why := qa(dir, head, "regression [ci]: x", log); why != "" {
+		t.Fatalf("a regression item closes on its check, got %q", why)
+	}
+	if _, err := os.Stat(got); err == nil {
+		t.Fatal("no session was due yet")
+	}
+	if why := qa(dir, head, "M2 restore the check", log); !strings.Contains(why, "old leg") {
+		t.Fatalf("QA's finding must keep the item open, got %q", why)
+	}
+	if p, _ := os.ReadFile(got); !strings.Contains(string(p), "no session has built anything") || !strings.Contains(string(p), "sh c.sh") {
+		t.Fatalf("wrong prompt: %.200s", p)
+	}
+}

@@ -295,7 +295,7 @@ func Main() {
 		curIncrement = line
 		untrackClaim(repo) // before headBefore, so its removal is no part of the session's change
 		headBefore := gitHead(repo)
-		sessionNote := milestoneSessionNote + fmt.Sprintf(checkLimitNote, checkTimeout)
+		sessionNote := milestoneSessionNote + sweepRule + fmt.Sprintf(checkLimitNote, checkTimeout)
 		if len(goalDirs(repo)) > 0 {
 			sessionNote += goalsNote
 		}
@@ -313,9 +313,13 @@ func Main() {
 		if milestoneBase(repo, line, "") == "" {
 			setMilestoneBase(repo, line, headBefore) // under .git: survives restarts, so QA sees the whole milestone
 		}
-		baseOK := false // the check passes before the session starts: the item is already met, no session needed
+		baseOK := false            // the check passes before the session starts: the item is already met, no session needed
+		loopCheck = itemCheckRun{} // not the previous item's
 		if check != "" {
-			if baseOK, _ = runCheckOut(repo, check); !baseOK && passesOnceTagged(repo, check) {
+			t0 := time.Now()
+			baseOK, _ = runCheckOut(repo, check)
+			loopCheck = itemCheckRun{cmd: check, took: time.Since(t0), pass: baseOK}
+			if !baseOK && passesOnceTagged(repo, check) {
 				log.Log("the check passes once the release tag exists, which OpenLoop places after the merge: met as far as the loop can go")
 				baseOK = true
 			}
