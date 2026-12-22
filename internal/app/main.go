@@ -299,6 +299,7 @@ func Main() {
 		if attempts[key]+continues[key] > 0 || missedBefore(repo, line) {
 			sessionNote += sweepRule + causeRule
 		}
+		sessionNote += stateNote(repo, line)
 		if len(goalDirs(repo)) > 0 {
 			sessionNote += goalsNote
 		}
@@ -557,6 +558,7 @@ func Main() {
 		switch o {
 		case failItem:
 			slowCheck(repo, line, &greens, log)
+			countFailure(repo, line)
 			stall := lineageTick(repo, line) // >0: this root has had stallEvery more sessions without progress
 			attempts[key]++
 			log.Log("attempt %d failed: %s", attempts[key], firstLines(reason, 4))

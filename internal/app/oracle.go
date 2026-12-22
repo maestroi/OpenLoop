@@ -606,8 +606,8 @@ func gitOut(repo string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// passesAt checks the command out in a throwaway worktree at commit.
-func passesAt(repo, commit, cmd string) bool {
+// passesAt checks the command out in a throwaway worktree at commit, after prep changed it.
+func passesAt(repo, commit, cmd string, prep ...func(wt string)) bool {
 	wt, err := os.MkdirTemp("", "openloop-bisect-")
 	if err != nil {
 		return true
@@ -617,6 +617,9 @@ func passesAt(repo, commit, cmd string) bool {
 		return true
 	}
 	defer exec.Command("git", "-C", repo, "worktree", "remove", "--force", wt).Run()
+	for _, p := range prep {
+		p(wt)
+	}
 	return runCheck(wt, cmd)
 }
 
@@ -741,6 +744,11 @@ func maybeRegress(repo, planPath string, greens *int, log *logx.Logger) bool {
 		}
 		commits := strings.Fields(gitOut(repo, "rev-list", "--reverse", good+".."+head))
 		if len(commits) == 0 {
+			continue
+		}
+		if checkGotStricter(repo, good, c.Cmd) {
+			log.Log("check %q fails, but as it is written today it fails on %s too, where it last passed: it got stricter, nothing broke (triage handles it)", c.Name, good[:min(7, len(good))])
+			delete(state, c.Name)
 			continue
 		}
 		culprit := firstBad(commits, func(sha string) bool { return passesAt(repo, sha, c.Cmd) })
