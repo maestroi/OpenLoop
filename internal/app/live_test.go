@@ -206,7 +206,7 @@ func TestInboxValidationAndApply(t *testing.T) {
 		t.Fatal("note/urgency not applied")
 	}
 	tk, _ = os.ReadFile(repo + "/TICKETS.md")
-	if !strings.Contains(string(tk), "\n  also on FX65") || !strings.Contains(string(tk), "T2 · feature · urgent ·") {
+	if !strings.Contains(string(tk), "\n  follow-up by the reporter: also on FX65") || !strings.Contains(string(tk), "T2 · feature · urgent ·") {
 		t.Fatalf("note/urgency wrong:\n%s", tk)
 	}
 	if openTickets(repo) != 2 {

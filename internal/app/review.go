@@ -781,13 +781,11 @@ func maybeTriage(repo string, greens *int, log *logx.Logger) {
 		return
 	}
 	leadSkipped = false
-	changed := changedFiles(repo, h)
-	if !onlyTouches(changed, allowed...) {
-		gitReset(repo, h)
-		log.Log("lead changed files other than its allowed set (%s); discarded", strings.Join(allowed, ", "))
-		return
+	// one stray file must not cost the plan: OpenEmergence lost two whole lead runs to one, unnamed in the log (2026-12-22)
+	if d := keepOnlyAllowed(repo, h, func(f string) bool { return contains(allowed, f) }, "openloop: lead"); len(d) > 0 {
+		log.Log("lead: dropped its edits to %s (not the lead's to change)", strings.Join(d, ", "))
 	}
-	leadIdle = onlyTouches(changed, "DIRECTION.md")
+	leadIdle = onlyTouches(changedFiles(repo, h), "DIRECTION.md")
 	if n := dedupePlan(repo + "/PLAN.md"); n > 0 {
 		log.Log("lead: dropped %d near-duplicate plan items", n)
 	}

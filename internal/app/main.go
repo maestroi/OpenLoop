@@ -230,6 +230,9 @@ func Main() {
 		if _, replan := applyInbox(repo, log); replan {
 			greens = triageEvery // a new ticket: the lead files it into the plan before the next increment
 		}
+		if c := closeTickets(repo); len(c) > 0 {
+			log.Log("ticket(s) %s closed: every plan item filed for them is done", strings.Join(c, ", "))
+		}
 		fileUpstream(repo, log)
 		ciDue := checkGreens >= triageEvery // once per closed milestone, with CHECKS.md
 		if maybeRegress(repo, planPath, &checkGreens, log) {

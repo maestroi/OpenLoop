@@ -134,6 +134,59 @@ func openTickets(repo string) int {
 	return n
 }
 
+// closeTickets ticks each filed `- [~] T<n>` whose plan items, all tagged (T<n>), are done: each closed on its own check
+// and QA, so no model has to. Left to the lead, OpenEmergence's T2 stayed open 45 min after its last item, because the
+// sessions that ticked it were discarded for another edit (2026-12-22). Still the lead's: a ticket with a word from the
+// reporter since it was filed, one whose line names more items than are done, and a bug without its [ux] re-check.
+func closeTickets(repo string) (closed []string) {
+	b, ok := readRegular(repo + "/TICKETS.md")
+	if !ok {
+		return nil
+	}
+	plan, _ := os.ReadFile(repo + "/PLAN.md")
+	arch, _ := os.ReadFile(repo + "/PLAN-archive.md")
+	items := strings.Split(string(plan)+"\n"+string(arch), "\n")
+	lines := strings.Split(string(b), "\n")
+	for i, l := range lines {
+		m := ticketRe.FindStringSubmatch(l)
+		if m == nil || m[1] != "~" {
+			continue
+		}
+		tag := "(" + m[2] + ")"
+		_, filed, _ := strings.Cut(l, "->")
+		want, done, open, played := strings.Count(filed, tag), 0, 0, !strings.Contains(l, "· bug ·")
+		for _, it := range items {
+			p := planLineRe.FindStringSubmatch(it)
+			if p == nil || !strings.Contains(p[3], tag) {
+				continue
+			}
+			if p[2] != "x" && p[2] != "X" {
+				open++
+				continue
+			}
+			done++
+			played = played || strings.Contains(p[3], "[ux]")
+		}
+		for _, t := range lines[i+1:] {
+			if ticketRe.MatchString(t) {
+				break
+			}
+			if strings.Contains(t, " by the reporter: ") {
+				open++
+			}
+		}
+		if want > 0 && done >= want && open == 0 && played {
+			lines[i] = strings.Replace(l, "- [~]", "- [x]", 1)
+			closed = append(closed, m[2])
+		}
+	}
+	if len(closed) == 0 || os.WriteFile(repo+"/TICKETS.md", []byte(strings.Join(lines, "\n")), 0644) != nil {
+		return nil
+	}
+	gitCommit(repo, "openloop: "+strings.Join(closed, ", ")+" done")
+	return closed
+}
+
 // editTicket applies a human follow-up on an existing TICKETS.md row (note / urgency / wontfix).
 // Missing tickets are skipped (logged); a note reopens a closed ticket; urgency/wontfix on a closed one are skipped.
 func editTicket(repo, kind, id, text string, log *logx.Logger) bool {
@@ -167,6 +220,8 @@ func editTicket(repo, kind, id, text string, log *logx.Logger) bool {
 		lines[head] = strings.Replace(lines[head], "- ["+state+"]", "- [ ]", 1)
 		text = "reopened by the reporter: " + text
 		log.Log("inbox: note %s reopens the closed ticket", id)
+	} else if kind == "note" {
+		text = "follow-up by the reporter: " + text // closeTickets leaves such a ticket to the lead
 	}
 	switch kind {
 	case "note":
