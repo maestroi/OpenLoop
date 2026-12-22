@@ -499,7 +499,7 @@ func Main() {
 				why = "session modified verify.sh, which is not allowed"
 			} else if p := changedProtected(repo, headBefore); len(p) > 0 {
 				// bench 2026-12-16 run C: release prep rewrote GOAL.md's "redrawn in place" to match a flicker, and QA passed it
-				why = "session modified " + strings.Join(p, ", ") + ", which builders may not change (GOAL.md is the person's, ACCEPTANCE.md the lead's): make the product and docs meet them instead"
+				why = "session modified " + strings.Join(p, ", ") + ", which builders may not change (GOAL.md is the person's, ACCEPTANCE.md and DIRECTION.md the lead's): make the product and docs meet them instead"
 			} else if w := roleGuard(role, changedFiles(repo, headBefore)); w != "" {
 				why = w
 			} else if w := review(repo, headBefore, line, log); w != "" {
@@ -2019,17 +2019,17 @@ func fastPlan(missing []string) string {
 
 // changedProtected lists the changed files no builder may change: the repo's goal file (any spelling or case) and
 // verify.sh, which only a person changes, and ACCEPTANCE.md, the contract the lead keeps (the solo path once committed
-// builder edits to it unchecked: engineering review OL-09).
+// builder edits to it unchecked: engineering review OL-09), and DIRECTION.md, whose rulings can excuse a changed check.
 func changedProtected(repo, base string) []string {
 	var out []string
 	for _, c := range changedFiles(repo, base) {
-		if strings.EqualFold(c, goalFile) || strings.EqualFold(c, "GOAL.md") || c == "verify.sh" || strings.EqualFold(c, "ACCEPTANCE.md") {
+		if strings.EqualFold(c, goalFile) || strings.EqualFold(c, "GOAL.md") || c == "verify.sh" || strings.EqualFold(c, "ACCEPTANCE.md") || strings.EqualFold(c, "DIRECTION.md") {
 			out = append(out, c)
 		}
 	}
 	// and the bytes themselves: git diff misses an edit hidden by an index flag (assume-unchanged, skip-worktree) and says
 	// nothing when it fails, so an exact-name file that differs from base, or that git cannot show, counts as changed
-	for _, f := range []string{goalFile, "GOAL.md", "verify.sh", "ACCEPTANCE.md"} {
+	for _, f := range []string{goalFile, "GOAL.md", "verify.sh", "ACCEPTANCE.md", "DIRECTION.md"} {
 		disk, onDisk := readRegular(filepath.Join(repo, f))
 		_, statErr := os.Lstat(filepath.Join(repo, f))
 		was, err := exec.Command("git", "-C", repo, "show", base+":"+f).Output()

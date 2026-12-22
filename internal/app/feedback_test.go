@@ -70,3 +70,22 @@ func TestReviewerIsShownChangedProofs(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A ruling can excuse a changed check, so the session under review must not be able to write one.
+func TestBuilderCannotWriteARuling(t *testing.T) {
+	d := t.TempDir()
+	writeFile(t, d+"/DIRECTION.md", "**Rulings:**\n")
+	for _, a := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-qm", "base"}} {
+		if out, err := execGit(d, a...); err != nil {
+			t.Fatal(out)
+		}
+	}
+	base := gitHead(d)
+	if p := changedProtected(d, base); len(p) != 0 {
+		t.Fatalf("nothing changed: %v", p)
+	}
+	writeFile(t, d+"/DIRECTION.md", "**Rulings:** the old check was wrong\n")
+	if p := changedProtected(d, base); !contains(p, "DIRECTION.md") {
+		t.Fatalf("a builder's ruling got through: %v", p)
+	}
+}
