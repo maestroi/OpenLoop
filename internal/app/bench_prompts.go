@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -124,21 +125,25 @@ func benchCheckout(src, dir, commit string, t promptTask) error {
 // benchGrade scores dir. The product is judged as the session left it, committed or not; verify.sh and the overlay files
 // are put back first.
 func benchGrade(src, dir string, t promptTask, check string) (checkOK, verifyOK bool, out string) {
-	put := func(commit, p string) {
+	put := func(commit, p string) error {
 		b, err := exec.Command("git", "-C", src, "show", commit+":"+p).Output()
 		if err != nil {
-			return
+			return fmt.Errorf("%s at %.7s: %w", p, commit, err)
 		}
 		to := filepath.Join(dir, p)
 		os.MkdirAll(filepath.Dir(to), 0755)
-		os.Remove(to) // never through a link
-		os.WriteFile(to, b, 0755)
+		os.RemoveAll(to) // never through a link
+		return os.WriteFile(to, b, 0755)
 	}
-	put(t.Base, "verify.sh")
+	if err := put(t.Base, "verify.sh"); err != nil { // the session's own copy must never do the judging
+		return false, false, err.Error()
+	}
 	vout, err := verify(dir)
 	verifyOK = err == nil
 	for _, p := range t.Overlay {
-		put(t.Final, p)
+		if err := put(t.Final, p); err != nil {
+			return false, verifyOK, err.Error()
+		}
 	}
 	if t.Grade != "" {
 		check = t.Grade
@@ -312,10 +317,15 @@ func (b promptBench) attempt(t promptTask, a promptAttempt, model string) error 
 	}
 	if a.Session != "" {
 		// --standalone: a bare `opencode session` call starts the shared background service, which re-runs old sessions
-		tr, err := run(dir, nil, time.Minute, "opencode", "session", "export", "--standalone", a.Session)
-		os.WriteFile(filepath.Join(b.out, fmt.Sprintf("%s-%s-%d.json", a.Task, a.Version, a.Rep)), []byte(tr), 0600)
-		a.Peeked = strings.Count(tr, src+"/") + strings.Count(tr, "openloop/backup")
-		if err != nil || !strings.Contains(tr, a.Session) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		export := exec.CommandContext(ctx, "opencode", "session", "export", "--standalone", a.Session)
+		export.Dir, export.Env = dir, childEnv(os.Environ()) // the session could have left an opencode config here
+		killGroup(export)
+		tr, err := export.CombinedOutput()
+		cancel()
+		os.WriteFile(filepath.Join(b.out, fmt.Sprintf("%s-%s-%d.json", a.Task, a.Version, a.Rep)), tr, 0600)
+		a.Peeked = strings.Count(string(tr), src+"/") + strings.Count(string(tr), "openloop/backup")
+		if err != nil || !strings.Contains(string(tr), a.Session) {
 			a.Peeked = -1
 			b.log.Log("WARN bench: no transcript of %s (%v), so whether it looked at the finished project is unknown", a.Session, err)
 		}
