@@ -1344,3 +1344,37 @@ func TestSourceKeyCoversToolchain(t *testing.T) {
 		t.Fatalf("gate key ignores the toolchain: %q %q %q", k1, k2, k3)
 	}
 }
+
+// OpenGB 2026-12-23: 27 failed checks were one item telling its session to run them all first, 50 of its 60 minutes.
+func TestGateFailuresAreFiledWithTheirOutputInParts(t *testing.T) {
+	dir := t.TempDir()
+	exec.Command("git", "-C", dir, "init", "-q").Run()
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [x] M1 a\n- [ ] M2 b\n"), 0644)
+	failed := []check{{Name: "slow", Cmd: "./slow.sh"}, {Name: "it's quick", Cmd: "./quick.sh"}, {Name: "mid", Cmd: "./mid.sh"}}
+	appendCheckRun(dir, checkRun{Check: "slow", Pass: true, Secs: 700}) // fails fast now, but takes this long when it passes
+	appendCheckRun(dir, checkRun{Check: "slow", Secs: 1, Tail: "slow broke"})
+	appendCheckRun(dir, checkRun{Check: "it's quick", Secs: 5, Tail: "no such package gb-cli"})
+	appendCheckRun(dir, checkRun{Check: "mid", Secs: 400, Tail: "mid broke"})
+	queueGateFailures(dir, failed)
+	plan, _ := os.ReadFile(filepath.Join(dir, "PLAN.md"))
+	lines := strings.Split(string(plan), "\n")
+	if len(lines) != 5 || !strings.Contains(lines[1], "2 check(s) fail") || !strings.Contains(lines[2], "1 check(s) fail") || lines[3] != "- [ ] M2 b" {
+		t.Fatalf("want two parts above the open item:\n%s", plan)
+	}
+	if c := milestoneCheck(lines[1]); !strings.HasSuffix(c, ` gate 'it'\''s quick' 'mid'`) || !gateCmdRe.MatchString("/x/openloop gate 'a'") {
+		t.Fatalf("part 1 check: %q", c)
+	}
+	one, _ := os.ReadFile(filepath.Join(dir, gateFailuresFile(0)))
+	two, _ := os.ReadFile(filepath.Join(dir, gateFailuresFile(1)))
+	if !strings.Contains(string(one), "no such package gb-cli") || strings.Contains(string(one), "slow broke") || !strings.Contains(string(two), "slow broke") {
+		t.Fatalf("outputs:\n%s\n---\n%s", one, two)
+	}
+	queueGateFailures(dir, failed[:1])
+	if again, _ := os.ReadFile(filepath.Join(dir, gateFailuresFile(0))); string(again) != string(one) {
+		t.Fatal("an open item lost the output it points to")
+	}
+	many := make([]check, 27)
+	if p := gateParts(many, nil); len(p) != 3 || len(p[2]) != 7 {
+		t.Fatalf("27 instant checks: %d parts", len(p))
+	}
+}

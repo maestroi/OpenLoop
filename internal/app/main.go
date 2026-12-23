@@ -742,23 +742,9 @@ func goalMet(repo string, log *logx.Logger) bool {
 		return false
 	}
 	if failed := failingChecks(repo); len(failed) > 0 {
-		// one item for every failing check, closed only when all pass together: one at a time, qwen8080 ping-ponged
-		// between "exactly 13 checks/m*.sh" and a 14th script M8's check needs, each fix breaking the other
-		var list, names []string
-		for i, c := range failed {
-			if i < 8 {
-				list = append(list, fmt.Sprintf("`%s`", c.Cmd))
-			} else if i == 8 {
-				list = append(list, fmt.Sprintf("and %d more", len(failed)-8))
-			}
-			names = append(names, "'"+strings.ReplaceAll(c.Name, "'", `'\''`)+"'")
-		}
-		// only the failing checks: qwen8080's full gate took 1h, so a `gate` check plus a session told to run it spent the
-		// whole session cap waiting; the next DONE claim re-runs every check anyway
-		gate := selfExe() + " gate " + strings.Join(names, " ")
 		log.Log("DONE claimed but %d check(s) fail, first %q; removing DONE", len(failed), tail(failed[0].Name, 80))
 		os.Remove(repo + "/DONE")
-		queueRegression(repo+"/PLAN.md", "done-gate", fmt.Sprintf("- [ ] regression [done-gate]: %d check(s) fail at the DONE claim: %s. Run `%s` to see them fail (never the bare gate: it runs every check and can outlast your session; the next DONE claim does that). First compare each with GOAL.md and the goal changes in TICKETS.md: they win over a check from an earlier goal. One that demands what they have since changed (an old default, count or limit) is outdated: never change the product back for it, retire it (below). Make the others pass together without weakening any; if two contradict (fixing one breaks another), change the outdated one's files or layout so both hold, and say which in NOTES.md. Retire an outdated one, when GOAL.md or a goal change settles it, by adding `- **<old>** retired (superseded by <new>): <why, quoting GOAL.md>` to CHECKS.md, with <old> as named in the command above and <new> an active CHECKS.md check of what is asked now (it holds only while <new> passes). (check: `%s`)", len(failed), strings.Join(list, "; "), gate, gate))
+		queueGateFailures(repo, failed)
 		gitCommit(repo, "openloop: goal not met (checks fail)")
 		return false
 	}
@@ -784,6 +770,74 @@ func goalMet(repo string, log *logx.Logger) bool {
 	log.Log("goal met (DONE + verify.sh and every acceptance check green); stopping")
 	logMetric(repo, metricEvent{Kind: "goal-verified"}, log)
 	return true
+}
+
+// Limits of one done-gate item: its session, the loop and QA each run its checks at least once.
+const (
+	gatePartSecs = 15 * 60
+	gatePartMax  = 10
+)
+
+// gateParts splits the failed checks over items one session can finish, quickest first. A check counts for its longest
+// recorded run: one that fails at its first step takes longer once it passes. Few failures stay one item, closed only when
+// all pass together: one at a time, qwen8080 ping-ponged between "exactly 13 checks/m*.sh" and a 14th script M8's check
+// needs, each fix breaking the other.
+func gateParts(failed []check, secs map[string]int64) [][]check {
+	sorted := slices.Clone(failed)
+	slices.SortStableFunc(sorted, func(a, b check) int { return int(secs[a.Name] - secs[b.Name]) })
+	var parts [][]check
+	var sum int64
+	for _, c := range sorted {
+		if n := len(parts); n == 0 || len(parts[n-1]) == gatePartMax || sum+secs[c.Name] > gatePartSecs {
+			parts, sum = append(parts, nil), 0
+		}
+		parts[len(parts)-1] = append(parts[len(parts)-1], c)
+		sum += secs[c.Name]
+	}
+	return parts
+}
+
+// queueGateFailures files the DONE gate's failed checks as items, each with the output the gate already recorded: OpenGB's
+// 27 were one item that told its session to run them all to see them fail, 50 of its 60 minutes (2026-12-23).
+func queueGateFailures(repo string, failed []check) {
+	runs := readCheckRuns(repo, 5000)
+	latest, secs := latestRuns(runs), map[string]int64{}
+	for _, r := range runs {
+		secs[r.Check] = max(secs[r.Check], r.Secs)
+	}
+	parts := gateParts(failed, secs)
+	var items, outputs []string
+	for i, part := range parts {
+		var list, names []string
+		var out strings.Builder
+		for _, c := range part {
+			list = append(list, "`"+c.Cmd+"`")
+			name := "'" + strings.ReplaceAll(c.Name, "'", `'\''`) + "'"
+			names = append(names, name)
+			fmt.Fprintf(&out, "## %s\n\ncommand: %s\nfailed at commit %.7s after %ds; the end of its output:\n\n%s\n\n", name, c.Cmd, latest[c.Name].Commit, latest[c.Name].Secs, strings.TrimSpace(latest[c.Name].Tail))
+		}
+		outputs = append(outputs, out.String())
+		which := ""
+		if len(parts) > 1 {
+			which = fmt.Sprintf(" (part %d of %d, the other parts are their own items; one cause can be behind several)", i+1, len(parts))
+		}
+		// only the failing checks: qwen8080's full gate took 1h, so a `gate` check plus a session told to run it spent the
+		// whole session cap waiting; the next DONE claim re-runs every check anyway
+		gate := selfExe() + " gate " + strings.Join(names, " ")
+		items = append(items, fmt.Sprintf("- [ ] regression [done-gate]: %d check(s) fail at the DONE claim: %s%s. Start with `%s`: it holds the output each one failed with, so do not run them all to see them fail. Work on a few at a time, quickest first, commit after each group, and re-run only those you worked on, as `%s gate '<name>'` with the name from that file (never the bare gate: it runs every check and can outlast your session; the loop runs this item's checks together when you finish). First compare each with GOAL.md and the goal changes in TICKETS.md: they win over a check from an earlier goal. One that demands what they have since changed (an old default, count or limit) is outdated: never change the product back for it, retire it (below). Make the others pass together without weakening any; if two contradict (fixing one breaks another), change the outdated one's files or layout so both hold, and say which in NOTES.md. Retire an outdated one, when GOAL.md or a goal change settles it, by adding `- **<old>** retired (superseded by <new>): <why, quoting GOAL.md>` to CHECKS.md, with <old> as named in that file and <new> an active CHECKS.md check of what is asked now (it holds only while <new> passes). (check: `%s`)", len(part), strings.Join(list, "; "), which, gateFailuresFile(i), selfExe(), gate))
+	}
+	if !queueRegression(repo+"/PLAN.md", "done-gate", strings.Join(items, "\n")) {
+		return // the open item keeps the output it was filed with
+	}
+	for i, out := range outputs {
+		p := filepath.Join(repo, gateFailuresFile(i))
+		os.Remove(p) // never write through a link a session left there
+		os.WriteFile(p, []byte(out), 0644)
+	}
+}
+
+func gateFailuresFile(part int) string {
+	return fmt.Sprintf(".git/openloop-gate-failures-%d.md", part+1)
 }
 
 // acceptedPath holds the one commit the DONE gate accepted (engineering review OL-01). DONE is committed and pushed before
