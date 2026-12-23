@@ -358,13 +358,13 @@ func Main() {
 				// fast path: the solo kept the docs current, release prep proved them in a fresh clone and the reviewer read
 				// the diff (qwenban run F: QA re-checked the docs for 3 min and found nothing)
 				log.Log("release prep: its check, fresh-clone proof and review judge it; no QA (fast path)")
-			} else if why := guardRegressions(repo, headBefore, log); why != "" {
+			} else if why := closeGuard(repo, headBefore, milestoneBase(repo, line, headBefore), log); why != "" {
 				continues[key]++ // counts toward the cap like a QA reopen
 				rejects[key]++
 				saveCounts(repo, counts)
 				reopened[key] = true
 				appendNote(repo, fmt.Sprintf("- [guard] kept open %q: %s", firstLines(line, 1), firstLines(why, 3)))
-				fb.set(line, "\n\n"+tail(why, 2500))
+				fb.set(line, "\n\n"+tail(why, 9000))
 				return true
 			} else if why := qa(repo, milestoneBase(repo, line, headBefore), line, log); why != "" {
 				continues[key]++ // a reopen counts toward the cap too
@@ -1926,12 +1926,20 @@ func toolchainKey(h io.Writer, repo string) bool {
 // at 60 characters it could end in a space, and OpenEmergence then had a check no retirement could match (2026-12-22).
 func gateName(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "*", "")) }
 
-func acceptanceChecks(repo string) []check {
-	cs, seen := readChecks(repo), map[string]bool{}
+func acceptanceChecks(repo string) []check { return checksWithout(repo, retired(repo)) }
+
+// checksWithout is acceptanceChecks with gone as the retired ones; nil gives every check there is.
+func checksWithout(repo string, gone map[string]string) []check {
+	var cs []check
+	for _, c := range allChecks(repo) {
+		if _, ok := gone[c.Name]; !ok {
+			cs = append(cs, c)
+		}
+	}
+	seen := map[string]bool{}
 	for _, c := range cs {
 		seen[c.Cmd] = true
 	}
-	gone := retired(repo)
 	for _, c := range allChecks(repo) { // a finished item whose check is a retired one's command is retired with it
 		if _, ok := gone[c.Name]; ok {
 			seen[c.Cmd] = true

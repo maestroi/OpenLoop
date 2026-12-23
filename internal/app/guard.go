@@ -80,6 +80,66 @@ func guardChecks(repo, base string) []check {
 	return out
 }
 
+// closeGuard returns why the item may not close: a retirement written since itemBase that retires nothing, or something
+// that passed before the session and fails now.
+func closeGuard(repo, headBefore, itemBase string, log *logx.Logger) string {
+	if why := badRetirements(repo, itemBase, log); why != "" {
+		return why
+	}
+	return guardRegressions(repo, headBefore, log)
+}
+
+// badRetirements: a retirement counts only under the check's exact name, and a wrong one was ignored without a word.
+// OpenGB's four repair items closed on 24 notes with names of their own ("M3a `cargo run ...`" for "plan M3a Wire the
+// ..."), and the next DONE gate failed on the same checks, an hour in (2026-12-23).
+func badRetirements(repo, base string, log *logx.Logger) string {
+	baseText, text := gitOut(repo, "show", base+":CHECKS.md"), readFirst(repo, "CHECKS.md")
+	before := retireClaims(baseText)
+	known, active := map[string]bool{}, map[string]bool{}
+	all := checksWithout(repo, nil)
+	for _, c := range all {
+		known[c.Name] = true
+	}
+	claims := retireClaims(text)
+	for _, c := range allChecks(repo) {
+		if _, gone := claims[c.Name]; !gone {
+			active[c.Name] = true
+		}
+	}
+	var bad []string
+	for _, raw := range strings.Split(text, "\n") { // one retireRe cannot read, such as "(superseded by `a` and the b leg)"
+		l := bulletRe.ReplaceAllString(strings.TrimSpace(raw), "")
+		if strings.HasPrefix(l, "**") && strings.Contains(l, " retired (superseded by") && !retireRe.MatchString(l) && !strings.Contains(baseText, strings.TrimSpace(raw)) {
+			r := []rune(l)
+			bad = append(bad, string(r[:min(160, len(r))])+"...: not in the form below")
+		}
+	}
+	for old, c := range claims {
+		if was, ok := before[old]; ok && was[0] == c[0] {
+			continue
+		}
+		if !known[old] {
+			bad = append(bad, fmt.Sprintf("`**%s**`: no check has this name", old))
+		} else if !active[c[0]] {
+			bad = append(bad, fmt.Sprintf("`**%s**`: superseded by %q, which is not the name of one active CHECKS.md check", old, c[0]))
+		}
+	}
+	if len(bad) == 0 {
+		return ""
+	}
+	sort.Strings(bad)
+	log.Log("guard: %d retirement(s) in CHECKS.md name no check and retire nothing; the item stays open", len(bad))
+	latest := latestRuns(readCheckRuns(repo, 5000))
+	var names []string
+	for _, c := range all {
+		if r, ran := latest[c.Name]; ran && !r.Pass && claims[c.Name][0] == "" {
+			names = append(names, fmt.Sprintf("- `%s` runs `%s`", c.Name, firstLines(c.Cmd, 1)[:min(160, len(firstLines(c.Cmd, 1)))]))
+		}
+	}
+	return "These retirements in CHECKS.md retire nothing, so the DONE gate still runs the old checks:\n- " + strings.Join(bad, "\n- ") +
+		"\nWrite each as one line `- **<old>** retired (superseded by <new>): <why>`, with <old> the check's exact name, cut-off end and `plan ` in front included, and <new> the exact name of one active check, nothing else between the brackets. Correct or remove each line above. The checks that failed when last run, by exact name:\n" + strings.Join(names, "\n")
+}
+
 // guardRegressions returns why the item may not close ("" when nothing that passed before fails now). It runs only when
 // the work touches code: the reference suite (every file that passed in the loop's last run must still pass) and
 // guardChecks (a failing one gets a second run, so a flaky check does not hold an item).

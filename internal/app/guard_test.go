@@ -62,3 +62,38 @@ func TestGuardChecksPicksFastPassingUnchanged(t *testing.T) {
 		t.Fatalf("got %v, want [fast]", names)
 	}
 }
+
+// OpenGB 2026-12-23: 24 retirements under made-up names closed four items and retired nothing.
+func TestARetirementUnderAnUnknownNameKeepsTheItemOpen(t *testing.T) {
+	repo := t.TempDir()
+	exec.Command("git", "-C", repo, "init", "-q", "-b", "main").Run()
+	log := logx.NewLogger(filepath.Join(t.TempDir(), "l"))
+	checks := "- **stack**: `true`\n- **older** retired (superseded by gone): from before this item\n"
+	os.WriteFile(repo+"/CHECKS.md", []byte(checks), 0644)
+	os.WriteFile(repo+"/PLAN.md", []byte("- [x] M3a Wire the whole stack end to end (check: `gb-cli --frames 3`)\n"), 0644)
+	gitCommit(repo, "base")
+	base := gitHead(repo)
+	if why := closeGuard(repo, base, base, log); why != "" {
+		t.Fatalf("an old note is not this item's: %s", why)
+	}
+	appendCheckRun(repo, checkRun{Check: "plan M3a Wire the whole stack end to end (check: `gb-cli --frames"})
+	name := acceptanceChecks(repo)[1].Name
+	appendCheckRun(repo, checkRun{Check: name})
+	write := func(old, by string) string {
+		os.WriteFile(repo+"/CHECKS.md", []byte(checks+"- **"+old+"** retired (superseded by "+by+"): renamed\n"), 0644)
+		gitCommit(repo, "retire")
+		return closeGuard(repo, base, base, log)
+	}
+	if why := write("M3a `gb-cli --frames 3`", "`stack`"); !strings.Contains(why, "no check has this name") || !strings.Contains(why, "- `"+name+"` runs `gb-cli --frames 3`") {
+		t.Fatalf("a made-up name must be refused with the exact one: %s", why)
+	}
+	if why := write(name, "`stack` and the 60-frame leg"); !strings.Contains(why, "not in the form below") {
+		t.Fatalf("two successors must be refused: %s", why)
+	}
+	if why := write(name, "`stack-frames`"); !strings.Contains(why, "not the name of one active") {
+		t.Fatalf("a made-up successor must be refused: %s", why)
+	}
+	if why := write(name, "`stack`"); why != "" {
+		t.Fatalf("the exact names must pass: %s", why)
+	}
+}

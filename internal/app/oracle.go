@@ -468,12 +468,7 @@ func retired(repo string) map[string]string {
 	for _, c := range parseChecks(text, true) {
 		names[c.Name] = true
 	}
-	claims := map[string][2]string{}
-	for _, raw := range strings.Split(text, "\n") {
-		if m := retireRe.FindStringSubmatch(bulletRe.ReplaceAllString(strings.TrimSpace(raw), "")); m != nil {
-			claims[strings.TrimSpace(m[1])] = [2]string{strings.TrimSpace(m[2]), strings.TrimSpace(m[3])}
-		}
-	}
+	claims := retireClaims(text)
 	if len(claims) == 0 {
 		return nil
 	}
@@ -487,6 +482,17 @@ func retired(repo string) map[string]string {
 		out[old] = "superseded by " + by + ": " + c[1]
 	}
 	return out
+}
+
+// retireClaims maps each check a CHECKS.md text says is retired to what supersedes it and why, whether or not it holds.
+func retireClaims(text string) map[string][2]string {
+	claims := map[string][2]string{}
+	for _, raw := range strings.Split(text, "\n") {
+		if m := retireRe.FindStringSubmatch(bulletRe.ReplaceAllString(strings.TrimSpace(raw), "")); m != nil {
+			claims[strings.TrimSpace(m[1])] = [2]string{strings.TrimSpace(m[2]), strings.TrimSpace(m[3])}
+		}
+	}
+	return claims
 }
 
 // parseChecks parses CHECKS.md text (md) or the older CHECKS.txt.
