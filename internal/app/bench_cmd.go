@@ -343,7 +343,7 @@ func runBench(args []string) {
 	c := benchController()
 	cfg := c.CfgDir
 	usage := func() {
-		fmt.Fprintln(os.Stderr, "usage: openloop bench reset <project> | run <project> [runs] | rescore <project> <run.json> | compare")
+		fmt.Fprintln(os.Stderr, "usage: openloop bench reset <project> | run <project> [runs] | rescore <project> <run.json> | compare | prompts ...")
 		os.Exit(2)
 	}
 	if len(args) == 0 {
@@ -351,6 +351,8 @@ func runBench(args []string) {
 	}
 	var err error
 	switch {
+	case args[0] == "prompts":
+		err = runPromptBench(c.Root, cfg, args[1:])
 	case args[0] == "compare":
 		fmt.Print(benchCompare(filepath.Join(cfg, "bench", "runs")))
 	case args[0] == "reset" && len(args) == 2:
