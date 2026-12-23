@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // `openloop play` drives a terminal program the way a person does and judges the screen a terminal renders.
@@ -169,10 +170,44 @@ func parsePlay(in io.Reader) ([]playStep, error) {
 		if rest == "" && verb != "screen" && verb != "ended" && verb != "watch" {
 			return nil, fmt.Errorf("line %d: %s needs an argument", n, verb)
 		}
+		if verb == "key" {
+			ks := strings.Fields(rest)
+			for i, k := range ks {
+				if ks[i] = playKey(k); ks[i] == "" {
+					return nil, fmt.Errorf("line %d: unknown key %q; use one character or Enter Escape Space BSpace Tab BTab Up Down Left Right Home End PageUp PageDown Insert Delete F1-F12, with C- M- S- in front; `type` sends text", n, k)
+				}
+			}
+			rest = strings.Join(ks, " ")
+		}
 		st.text = rest
 		steps = append(steps, st)
 	}
 	return steps, sc.Err()
+}
+
+var playKeys = map[string]string{"enter": "Enter", "return": "Enter", "escape": "Escape", "esc": "Escape", "space": "Space",
+	"bspace": "BSpace", "backspace": "BSpace", "tab": "Tab", "btab": "BTab", "up": "Up", "down": "Down", "left": "Left", "right": "Right",
+	"home": "Home", "end": "End", "pageup": "PageUp", "pgup": "PageUp", "ppage": "PageUp", "pagedown": "PageDown", "pgdn": "PageDown",
+	"npage": "PageDown", "insert": "IC", "ic": "IC", "delete": "DC", "del": "DC", "dc": "DC"}
+
+var fKeyRe = regexp.MustCompile(`^[Ff]([1-9]|1[0-2])$`)
+
+// playKey is tmux's name for a key, "" when there is no such key: tmux types an unknown name as letters, and "key Return"
+// made Renegade Rush look deaf to every button (OpenGB 2026-12-23).
+func playKey(k string) string {
+	if utf8.RuneCountInString(k) == 1 {
+		return k
+	}
+	if len(k) > 2 && (k[:2] == "C-" || k[:2] == "M-" || k[:2] == "S-") {
+		if rest := playKey(k[2:]); rest != "" {
+			return k[:2] + rest
+		}
+		return ""
+	}
+	if fKeyRe.MatchString(k) {
+		return strings.ToUpper(k)
+	}
+	return playKeys[strings.ReplaceAll(strings.ToLower(k), "_", "")]
 }
 
 func (s playSession) do(st playStep, out io.Writer) error {

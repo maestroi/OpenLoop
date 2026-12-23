@@ -299,6 +299,22 @@ var qaFeatureRule = " (5) List every user-facing feature GOAL.md and ACCEPTANCE.
 // fix/re-verify/ux item.
 var planMilestoneRe = regexp.MustCompile(`^\[?M\d`)
 
+// editedFinishedItem: PLAN.md at head has a finished item whose line the session changed or dropped.
+func editedFinishedItem(repo, head string) bool {
+	old, err := exec.Command("git", "-C", repo, "show", head+":PLAN.md").Output()
+	if err != nil {
+		return false
+	}
+	now, _ := os.ReadFile(repo + "/PLAN.md")
+	lines := strings.Split(string(now), "\n")
+	for _, l := range strings.Split(string(old), "\n") {
+		if strings.HasPrefix(l, "- [x] ") && !contains(lines, l) {
+			return true
+		}
+	}
+	return false
+}
+
 // restorePlan puts PLAN.md back to its state at head (a session may not edit its own item) and commits it.
 func restorePlan(repo, head string) {
 	exec.Command("git", "-C", repo, "checkout", head, "--", "PLAN.md").Run()

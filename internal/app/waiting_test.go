@@ -129,6 +129,40 @@ esac
 	}
 }
 
+func TestUndonePlanEditGoesToTheLead(t *testing.T) {
+	if os.Getenv("OPENLOOP_TEST_WORKER") == "1" {
+		os.Args = []string{"openloop", os.Getenv("OPENLOOP_TEST_REPO")}
+		Main()
+		return
+	}
+	dir, commit := gitRepo(t)
+	bin := t.TempDir()
+	for name, text := range map[string]string{"GOAL.md": "x\n", "TOOLS.md": "x\n", "ACCEPTANCE.md": "x\n", "ARCHITECTURE.md": "x\n", "TRY-IT.md": "x\n", "LESSONS.md": "x\n",
+		"PLAN.md": "- [x] M1 old (check: `test -f red`)\n- [ ] correct the check of M1 (check: test -f x.go)\n"} {
+		os.WriteFile(dir+"/"+name, []byte(text), 0644)
+	}
+	commit(true)
+	os.WriteFile(bin+"/opencode", []byte(`#!/bin/sh
+case "$*" in *--help*) exit 0;; esac
+prompt=$(cat)
+case "$prompt" in
+  *"No unchecked items remain"*) echo checked > DONE ;;
+  *"PROJECT LEAD"*) if grep -q "disputed.*only the lead may" NOTES.md; then echo ruled >> .git/calls; echo "# Plan" > PLAN.md; fi ;;
+  *"Do the first unchecked increment"*) echo build >> .git/calls; echo "package x" > x.go; printf -- '- [x] M1 old (check: true)\n- [ ] correct it, reworded\n' > PLAN.md; git add -A; git -c user.name=t -c user.email=t@t commit -qm x ;;
+esac
+`), 0755)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestUndonePlanEditGoesToTheLead$")
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "OPENLOOP_TEST_WORKER=1", "OPENLOOP_TEST_REPO="+dir,
+		"OPENLOOP_MODEL_URL=", "OPENLOOP_REMOTE=none", "OPENLOOP_PR=none", "OPENLOOP_NOTIFY_URL=", "OPENLOOP_REEXEC=",
+		"OPENLOOP_REVIEW=off", "OPENLOOP_TDD=off", "OPENLOOP_QA=off", "OPENLOOP_CURATE=off", "OPENLOOP_TRIAGE=on")
+	out, _ := cmd.CombinedOutput()
+	if calls, _ := os.ReadFile(dir + "/.git/calls"); string(calls) != "build\nruled\n" {
+		t.Fatalf("calls %q\n%s", calls, out)
+	}
+}
+
 func TestLeadStaysDueAcrossADeploy(t *testing.T) {
 	for v, want := range map[string]int{"": triageEvery, "0": 0, strconv.Itoa(triageEvery): triageEvery} {
 		t.Setenv("OPENLOOP_REEXEC", v)
@@ -183,5 +217,50 @@ func TestHungCountsFromTheEndOfACommand(t *testing.T) {
 	}
 	if busy = (time.Time{}); !hung(gone, last, &busy, now) {
 		t.Fatal("silent past the limit without any command is hung")
+	}
+}
+
+// A session that gave its final answer is finished although opencode stays open; one that stops mid-work is not.
+func TestAnsweredSessionIsFinished(t *testing.T) {
+	oldW, oldG := watchEvery, closeGrace
+	defer func() { watchEvery, closeGrace = oldW, oldG }()
+	watchEvery, closeGrace = 50*time.Millisecond, 1100*time.Millisecond
+	t.Setenv("OPENLOOP_MODEL_URL", "")
+	t.Setenv("OPENCODE_CONFIG", filepath.Join(t.TempDir(), "none.json"))
+	repo, _ := gitRepo(t)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	run := func(after string) (bool, time.Duration) {
+		os.WriteFile(bin+"/opencode", []byte(`#!/bin/sh
+case "$*" in *--help*) exit 0;; esac
+cat >/dev/null
+echo '{"type":"text","part":{"text":"all done"}}'
+echo '{"type":"step_finish","part":{"reason":"stop"}}'
+`+after+"\n"), 0755)
+		start := time.Now()
+		return runSession(repo, "qa", "p/m", "x", logx.NewLogger(filepath.Join(t.TempDir(), "l"))), time.Since(start)
+	}
+	if ok, took := run("exec sleep 30"); !ok || took > 15*time.Second || lastSessionText != "all done" || lastSessionErr != "" {
+		t.Fatalf("ok %v after %s, text %q, err %q", ok, took, lastSessionText, lastSessionErr)
+	}
+	if ok, _ := run(`echo '{"type":"step_start"}'; sleep 3; exit 1`); ok {
+		t.Fatal("a session that went on working and then failed counts as finished")
+	}
+}
+
+// A builder's correction of a finished item is undone, so the lead hears of it before QA judges the item.
+func TestLeadHearsOfAnUndonePlanEdit(t *testing.T) {
+	repo, commit := gitRepo(t)
+	plan := filepath.Join(repo, "PLAN.md")
+	os.WriteFile(plan, []byte("- [x] a (check: `! true`)\n- [ ] b (check: true)\n"), 0644)
+	commit(true)
+	head := gitHead(repo)
+	os.WriteFile(plan, []byte("- [x] a (check: `! true`)\n- [x] b (check: true)\n"), 0644)
+	if editedFinishedItem(repo, head) {
+		t.Fatal("ticking its own item is not a correction of a finished one")
+	}
+	os.WriteFile(plan, []byte("- [x] a (check: `true`)\n- [ ] b (check: true)\n"), 0644)
+	if !editedFinishedItem(repo, head) {
+		t.Fatal("a changed check of a finished item went unnoticed")
 	}
 }

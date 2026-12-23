@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -38,6 +39,7 @@ type stats struct {
 	commands                            []string // every shell command, for the lead's tool digest
 	firstSource, firstTest              *editMetric
 	onTool                              func(*stats)
+	answered                            *atomic.Bool // the last event was the model's final answer: no more work follows
 	onEvent                             func(*stats) // called after each tool call and step (live view)
 }
 
@@ -139,6 +141,14 @@ func readEvents(r io.Reader, log *logx.Logger, stop func(), opts ...func(*stats)
 		}
 		if e.SessionID != "" {
 			st.sessionID = e.SessionID
+		}
+		if st.answered != nil {
+			switch e.Type {
+			case "step_finish":
+				st.answered.Store(e.Part.Reason == "stop")
+			case "step_start", "text", "reasoning", "tool_use", "retry", "error":
+				st.answered.Store(false)
+			}
 		}
 		switch e.Type {
 		case "text":

@@ -474,9 +474,11 @@ func Main() {
 			loopCheck = itemCheckRun{cmd: check, took: time.Since(t0), pass: ok} // QA gets the loop's own result and time for it
 			return ok, out
 		})
+		planUndone := false // its correction of a finished item's line went with the restore: the lead's to make
 		if kept != headBefore {
 			why := ""
 			if itemIndex(planPath, line) < 0 { // its check is part of the line: put it back rather than lose the session's green work
+				planUndone = editedFinishedItem(repo, headBefore)
 				restorePlan(repo, headBefore)
 				kept = gitHead(repo)
 			}
@@ -551,6 +553,17 @@ func Main() {
 			gitReset(repo, kept)
 			log.Log("the session reports the item's premise is false; the lead rules on it before another attempt: %s", firstLines(line, 1))
 			appendNote(repo, fmt.Sprintf("- [disputed] %q: the session found its premise false; the lead keeps, rewrites or drops it: %s", firstLines(line, 1), firstLines(tail(strings.TrimSpace(builderSaid), 800), 8)))
+			gitCommit(repo, "openloop: item disputed")
+			fb, greens = feedback{}, triageEvery
+			continue
+		}
+		if planUndone && kept != headBefore && !disputed[key] {
+			// OpenEmergence 2026-12-23: an item asked for a finished item's check to be corrected; the loop undid that edit
+			// and QA then missed it, twice, 40 minutes in all
+			disputed[key] = true
+			gitReset(repo, kept)
+			log.Log("the session corrected a finished item in PLAN.md, which only the lead may; the lead rules on it: %s", firstLines(line, 1))
+			appendNote(repo, fmt.Sprintf("- [disputed] %q: the session also changed a finished item's line in PLAN.md and the loop undid that, since only the lead may. Lead: if the change is right, make it yourself, then keep, rewrite or drop this item. Its changes: %s", firstLines(line, 1), attemptPatch))
 			gitCommit(repo, "openloop: item disputed")
 			fb, greens = feedback{}, triageEvery
 			continue
@@ -1175,6 +1188,13 @@ func timeoutFor(name string) time.Duration {
 	return sessionTimeout
 }
 
+var (
+	watchEvery = 15 * time.Second
+	// closeGrace: how long opencode may stay open, idle, after the model's final answer. Not shorter: a command it runs in
+	// the background can end and wake the model again, which may then queue for a busy server.
+	closeGrace = 2 * time.Minute
+)
+
 // stallErr: a stall while opencode is still retrying a model call is the server not answering (busy slot, hung box),
 // not the increment: it gets the provider. prefix, so the loop waits instead of counting an attempt and splitting.
 func stallErr(pendingRetry string) string {
@@ -1234,6 +1254,11 @@ func toolRunning(root int, since int64) bool {
 // model gets the whole limit again once a long command ends. Counted from the last event, it had none left after a
 // command longer than the limit, and OpenGB's QA was killed each time its 8-minute verify.sh finished (2026-12-23).
 func hung(root int, last int64, busy *time.Time, now time.Time) bool {
+	return quietFor(root, last, busy, now) > stallLimit
+}
+
+// quietFor: how long the session has been silent with no tool call running.
+func quietFor(root int, last int64, busy *time.Time, now time.Time) time.Duration {
 	if toolRunning(root, last) {
 		*busy = now
 	}
@@ -1241,7 +1266,7 @@ func hung(root int, last int64, busy *time.Time, now time.Time) bool {
 	if busy.After(quiet) {
 		quiet = *busy
 	}
-	return now.Sub(quiet) > stallLimit
+	return now.Sub(quiet)
 }
 
 // selfAbort: the loop itself killed the session (thrashing, compactions); that is the increment's fault, however fast it happened.
@@ -1389,7 +1414,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	}
 	began := time.Now().Unix()
 	var lastEvt atomic.Int64
-	var stalled atomic.Bool
+	var stalled, answered, closed atomic.Bool
 	var pulse atomic.Value // the session's latest state as text, for the heartbeat line
 	lastEvt.Store(time.Now().Unix())
 	head0 := gitHead(repo)
@@ -1400,7 +1425,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(15 * time.Second):
+			case <-time.After(watchEvery):
 				// the log gets a line only when a session ends, and an increment runs up to an hour: say it is alive
 				// (qwen8080 2026-12-20: an hour of real fixes looked like a stuck loop)
 				if time.Now().After(nextBeat) {
@@ -1411,7 +1436,13 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 				}
 				// a tool call still running (a long gate, a build) is not a hung server: its own timeout and the session's bound it
 				// (qwen8080 2026-12-14: eleven increments killed mid `openloop gate`)
-				if hung(cmd.Process.Pid, lastEvt.Load(), &busy, time.Now()) {
+				quiet := quietFor(cmd.Process.Pid, lastEvt.Load(), &busy, time.Now())
+				if answered.Load() && quiet > closeGrace { // done, but opencode did not exit (OpenGB 2026-12-23)
+					closed.Store(true)
+					cancel()
+					return
+				}
+				if quiet > stallLimit {
 					stalled.Store(true)
 					cancel()
 					return
@@ -1420,6 +1451,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 		}
 	}()
 	opts = append(opts, func(s *stats) {
+		s.answered = &answered
 		s.onEvent = func(s *stats) {
 			lastEvt.Store(time.Now().Unix())
 			pulse.Store(s.pulse())
@@ -1438,6 +1470,10 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 		log.Log("ABORT: %s", lastSessionErr)
 	}
 	err = cmd.Wait()
+	if closed.Load() {
+		log.Log("%s had finished but opencode stayed open; closed it", name)
+		err = nil
+	}
 	endScope(scope)
 	lastSessionTimedOut = ctx.Err() == context.DeadlineExceeded
 	releaseSession(model, st.sessionID)

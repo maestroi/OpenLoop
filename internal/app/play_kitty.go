@@ -155,9 +155,19 @@ func xdoKey(name string) string {
 		return "space"
 	case "BSpace":
 		return "BackSpace"
+	case "PageUp":
+		return "Prior"
+	case "PageDown":
+		return "Next"
+	case "IC":
+		return "Insert"
+	case "DC":
+		return "Delete"
+	case "BTab":
+		return "shift+Tab"
 	}
-	if len(name) > 2 && (strings.HasPrefix(name, "C-") || strings.HasPrefix(name, "M-")) {
-		mod := map[string]string{"C-": "ctrl+", "M-": "alt+"}[name[:2]]
+	if len(name) > 2 && (strings.HasPrefix(name, "C-") || strings.HasPrefix(name, "M-") || strings.HasPrefix(name, "S-")) {
+		mod := map[string]string{"C-": "ctrl+", "M-": "alt+", "S-": "shift+"}[name[:2]]
 		return mod + xdoKey(name[2:])
 	}
 	return name

@@ -96,3 +96,17 @@ func TestFlashesFindsBlankSamples(t *testing.T) {
 		}
 	}
 }
+
+func TestPlayKeyNames(t *testing.T) {
+	for in, want := range map[string]string{"Return": "Enter", "Enter": "Enter", "Page_Up": "PageUp", "x": "x", "é": "é", "C-c": "C-c", "S-Return": "S-Enter", "f5": "F5", "Bogus": "", "F13": "", "C-Bogus": ""} {
+		if got := playKey(in); got != want {
+			t.Errorf("%s: got %q, want %q", in, got, want)
+		}
+	}
+	if code, out := playRun(t, "wait >\nkey Return\nwait got[]\nended\n", "sh", "-c", `printf '>'; read x; echo "got[$x]"`); code != 0 {
+		t.Fatalf("Return must arrive as Enter, got %d:\n%s", code, out)
+	}
+	if code, out := playRun(t, "key Bogus\n", "true"); code != 2 || !strings.Contains(out, `unknown key "Bogus"`) {
+		t.Fatalf("an unknown key is bad usage, got %d:\n%s", code, out)
+	}
+}
