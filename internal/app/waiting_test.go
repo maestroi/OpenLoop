@@ -157,3 +157,31 @@ func TestNumberedPlan(t *testing.T) {
 		t.Fatal("touched a plan the loop can already read")
 	}
 }
+
+// The model gets the whole limit after a long command, and no more than that.
+func TestHungCountsFromTheEndOfACommand(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "sleep 30; :")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	now := time.Now()
+	last := now.Add(-stallLimit - time.Minute).Unix() // the last event is older than the limit
+	var busy time.Time
+	if !toolRunning(os.Getpid(), last) {
+		t.Skip("no /proc")
+	}
+	if hung(os.Getpid(), last, &busy, now) {
+		t.Fatal("hung while a command runs")
+	}
+	const gone = 1 << 30 // no such process: the command has ended
+	if hung(gone, last, &busy, now.Add(15*time.Second)) {
+		t.Fatal("hung right after the command ended: the model had no time to answer")
+	}
+	if !hung(gone, last, &busy, now.Add(stallLimit+time.Second)) {
+		t.Fatal("a model silent for the whole limit after the command is hung")
+	}
+	if busy = (time.Time{}); !hung(gone, last, &busy, now) {
+		t.Fatal("silent past the limit without any command is hung")
+	}
+}

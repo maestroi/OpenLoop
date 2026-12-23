@@ -1230,6 +1230,20 @@ func toolRunning(root int, since int64) bool {
 	return false
 }
 
+// hung: no event since last (unix time) and no tool call running for stallLimit. busy remembers when one last ran: the
+// model gets the whole limit again once a long command ends. Counted from the last event, it had none left after a
+// command longer than the limit, and OpenGB's QA was killed each time its 8-minute verify.sh finished (2026-12-23).
+func hung(root int, last int64, busy *time.Time, now time.Time) bool {
+	if toolRunning(root, last) {
+		*busy = now
+	}
+	quiet := time.Unix(last, 0)
+	if busy.After(quiet) {
+		quiet = *busy
+	}
+	return now.Sub(quiet) > stallLimit
+}
+
 // selfAbort: the loop itself killed the session (thrashing, compactions); that is the increment's fault, however fast it happened.
 func selfAbort(err string) bool {
 	return strings.HasPrefix(err, "thrashing") || strings.HasPrefix(err, "aborted after")
@@ -1379,6 +1393,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	head0 := gitHead(repo)
 	go func() { // a session that produces no step for stallLimit is hung (server busy or stuck), not thinking
 		nextBeat := time.Now().Add(heartbeatEvery)
+		var busy time.Time
 		for {
 			select {
 			case <-ctx.Done():
@@ -1394,7 +1409,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 				}
 				// a tool call still running (a long gate, a build) is not a hung server: its own timeout and the session's bound it
 				// (qwen8080 2026-12-14: eleven increments killed mid `openloop gate`)
-				if last := lastEvt.Load(); time.Since(time.Unix(last, 0)) > stallLimit && !toolRunning(cmd.Process.Pid, last) {
+				if hung(cmd.Process.Pid, lastEvt.Load(), &busy, time.Now()) {
 					stalled.Store(true)
 					cancel()
 					return
