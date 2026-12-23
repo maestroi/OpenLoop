@@ -80,6 +80,8 @@ func Main() {
 			fmt.Printf("FAIL %s: %s\n", c.Name, c.Cmd)
 		}
 		if len(failed) > 0 {
+			// OpenGB's session took ten failures for "retirement, not a fix": its notes named no check (2026-12-23)
+			fmt.Println(badRetirements(".", ""))
 			os.Exit(1)
 		}
 		fmt.Println("gate: every acceptance check passes")
@@ -1820,6 +1822,7 @@ func failingChecks(repo string, only ...string) []check {
 			taggedFirst[r.CommandKey] = r.LocalTag != ""
 		}
 	}
+	proveSuccessors(repo, head)
 	var failed, todo []check
 	checks, matched := acceptanceChecks(repo), map[string]bool{}
 	for _, c := range checks {
@@ -1849,10 +1852,24 @@ func failingChecks(repo string, only ...string) []check {
 		}
 		todo = append(todo, c)
 	}
-	passedTogether := parallelPasses(repo, head, todo, taggedFirst)
-	for _, c := range todo {
+	// verify.sh once for all the checks that end in it: OpenGB's takes 8 of a check's 10 minutes, so four never passed
+	run := slices.Clone(todo)
+	if slices.ContainsFunc(run, func(c check) bool { return thenVerifyRe.MatchString(c.Cmd) }) {
+		ok := key != "" && key == verifiedKey
+		if !ok {
+			_, err := verify(repo)
+			ok = err == nil
+		}
+		for i := range run {
+			if ok {
+				run[i].Cmd = thenVerifyRe.ReplaceAllString(run[i].Cmd, "")
+			}
+		}
+	}
+	passedTogether := parallelPasses(repo, head, run, taggedFirst)
+	for i, c := range todo {
 		line := key + " " + c.Cmd + "\n"
-		if !passedTogether[c.Name+"\x00"+c.Cmd] && !gateCheck(repo, head, c, taggedFirst) {
+		if !passedTogether[run[i].Name+"\x00"+run[i].Cmd] && !gateCheck(repo, head, run[i], taggedFirst) {
 			failed = append(failed, c)
 		} else if key != "" {
 			if len(seen) > 1<<20 { // ponytail: keep it small; only the current tree's passes matter
@@ -1869,9 +1886,27 @@ func failingChecks(repo string, only ...string) []check {
 	return failed
 }
 
+// proveSuccessors runs a check that is to retire another but has no recorded run: without one the retirement does not
+// hold, and a repair item runs only the checks it names.
+func proveSuccessors(repo, head string) {
+	latest, claims := latestRuns(readCheckRuns(repo, 5000)), retireClaims(readFirst(repo, "CHECKS.md"))
+	for _, c := range allChecks(repo) {
+		if _, ran := latest[c.Name]; ran {
+			continue
+		}
+		for _, by := range claims {
+			if by[0] == c.Name {
+				recordCheck(repo, c.Name, c.Cmd, head)
+				break
+			}
+		}
+	}
+}
+
 // verifiedKey is the sourceKey verify.sh last passed on in the DONE gate; verifyOnlyRe is a check that only reruns it.
 var (
 	verifiedKey  string
+	thenVerifyRe = regexp.MustCompile(`\s*&&\s*(sh\s+)?\./verify\.sh\s*$`)
 	verifyOnlyRe = regexp.MustCompile(`^\s*(sh\s+)?\./verify\.sh\s*(&&\s*echo\s+\$\?\s*)?$`)
 )
 

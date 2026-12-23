@@ -83,7 +83,8 @@ func guardChecks(repo, base string) []check {
 // closeGuard returns why the item may not close: a retirement written since itemBase that retires nothing, or something
 // that passed before the session and fails now.
 func closeGuard(repo, headBefore, itemBase string, log *logx.Logger) string {
-	if why := badRetirements(repo, itemBase, log); why != "" {
+	if why := badRetirements(repo, gitOut(repo, "show", itemBase+":CHECKS.md")); why != "" {
+		log.Log("guard: a retirement in CHECKS.md names no check and retires nothing; the item stays open")
 		return why
 	}
 	return guardRegressions(repo, headBefore, log)
@@ -92,17 +93,20 @@ func closeGuard(repo, headBefore, itemBase string, log *logx.Logger) string {
 // badRetirements: a retirement counts only under the check's exact name, and a wrong one was ignored without a word.
 // OpenGB's four repair items closed on 24 notes with names of their own ("M3a `cargo run ...`" for "plan M3a Wire the
 // ..."), and the next DONE gate failed on the same checks, an hour in (2026-12-23).
-func badRetirements(repo, base string, log *logx.Logger) string {
-	baseText, text := gitOut(repo, "show", base+":CHECKS.md"), readFirst(repo, "CHECKS.md")
+// Those already in baseText are left out.
+func badRetirements(repo, baseText string) string {
+	text := readFirst(repo, "CHECKS.md")
 	before := retireClaims(baseText)
-	known, active := map[string]bool{}, map[string]bool{}
+	active, claimed := map[string]bool{}, map[string]bool{}
 	all := checksWithout(repo, nil)
-	for _, c := range all {
-		known[c.Name] = true
-	}
 	claims := retireClaims(text)
+	for old := range claims {
+		for _, n := range retiredNames(old, all) {
+			claimed[n] = true
+		}
+	}
 	for _, c := range allChecks(repo) {
-		if _, gone := claims[c.Name]; !gone {
+		if !claimed[c.Name] {
 			active[c.Name] = true
 		}
 	}
@@ -118,8 +122,8 @@ func badRetirements(repo, base string, log *logx.Logger) string {
 		if was, ok := before[old]; ok && was[0] == c[0] {
 			continue
 		}
-		if !known[old] {
-			bad = append(bad, fmt.Sprintf("`**%s**`: no check has this name", old))
+		if len(retiredNames(old, all)) == 0 {
+			bad = append(bad, fmt.Sprintf("`**%s**`: no check has this name or this whole command", old))
 		} else if !active[c[0]] {
 			bad = append(bad, fmt.Sprintf("`**%s**`: superseded by %q, which is not the name of one active CHECKS.md check", old, c[0]))
 		}
@@ -128,16 +132,16 @@ func badRetirements(repo, base string, log *logx.Logger) string {
 		return ""
 	}
 	sort.Strings(bad)
-	log.Log("guard: %d retirement(s) in CHECKS.md name no check and retire nothing; the item stays open", len(bad))
 	latest := latestRuns(readCheckRuns(repo, 5000))
 	var names []string
 	for _, c := range all {
-		if r, ran := latest[c.Name]; ran && !r.Pass && claims[c.Name][0] == "" {
+		if r, ran := latest[c.Name]; ran && !r.Pass && !claimed[c.Name] {
 			names = append(names, fmt.Sprintf("- `%s` runs `%s`", c.Name, firstLines(c.Cmd, 1)[:min(160, len(firstLines(c.Cmd, 1)))]))
 		}
 	}
 	return "These retirements in CHECKS.md retire nothing, so the DONE gate still runs the old checks:\n- " + strings.Join(bad, "\n- ") +
-		"\nWrite each as one line `- **<old>** retired (superseded by <new>): <why>`, with <old> the check's exact name, cut-off end and `plan ` in front included, and <new> the exact name of one active check, nothing else between the brackets. Correct or remove each line above. The checks that failed when last run, by exact name:\n" + strings.Join(names, "\n")
+		"\nThe checks that failed when last run and are not retired, by exact name:\n" + strings.Join(names, "\n") +
+		"\nCorrect or remove each retirement listed first. The form is one line, `- **<old>** retired (superseded by <new>): <why>`: <old> is the check's exact name (cut-off end and `plan ` in front included), <new> the exact name of ONE active check, and nothing else stands between the brackets."
 }
 
 // guardRegressions returns why the item may not close ("" when nothing that passed before fails now). It runs only when

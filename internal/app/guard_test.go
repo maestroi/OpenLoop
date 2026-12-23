@@ -84,8 +84,15 @@ func TestARetirementUnderAnUnknownNameKeepsTheItemOpen(t *testing.T) {
 		gitCommit(repo, "retire")
 		return closeGuard(repo, base, base, log)
 	}
-	if why := write("M3a `gb-cli --frames 3`", "`stack`"); !strings.Contains(why, "no check has this name") || !strings.Contains(why, "- `"+name+"` runs `gb-cli --frames 3`") {
+	if why := write("M3a `gb-cli --frames 3 …`", "`stack`"); !strings.Contains(why, "no check has this name") || !strings.Contains(why, "- `"+name+"` runs `gb-cli --frames 3`") {
 		t.Fatalf("a made-up name must be refused with the exact one: %s", why)
+	}
+	if why := write("M3a `gb-cli --frames 3`", "`stack`"); why != "" {
+		t.Fatalf("the check's whole command names it too: %s", why)
+	}
+	appendCheckRun(repo, checkRun{Check: "stack", Pass: true})
+	if r := retired(repo); r[name] == "" || len(r) != 1 {
+		t.Fatalf("a note that quotes the command retires the check: %v", r)
 	}
 	if why := write(name, "`stack` and the 60-frame leg"); !strings.Contains(why, "not in the form below") {
 		t.Fatalf("two successors must be refused: %s", why)
@@ -95,5 +102,43 @@ func TestARetirementUnderAnUnknownNameKeepsTheItemOpen(t *testing.T) {
 	}
 	if why := write(name, "`stack`"); why != "" {
 		t.Fatalf("the exact names must pass: %s", why)
+	}
+}
+
+// OpenGB 2026-12-23: eight checks ended in `&& ./verify.sh`, 8 minutes each; four were killed at the 10-minute limit.
+func TestTheGateRunsVerifyOnceForTheChecksThatEndInIt(t *testing.T) {
+	repo := t.TempDir()
+	exec.Command("git", "-C", repo, "init", "-q", "-b", "main").Run()
+	ran := filepath.Join(t.TempDir(), "ran")
+	setup := func(exit string) {
+		os.Remove(ran)
+		os.WriteFile(repo+"/verify.sh", []byte("#!/bin/sh\necho x >> "+ran+"\nexit "+exit+"\n"), 0755)
+		os.WriteFile(repo+"/CHECKS.md", []byte("- **a**: `true && ./verify.sh`\n- **b**: `test -d . && ./verify.sh`\n- **c**: `false && ./verify.sh`\n"), 0644)
+		gitCommit(repo, "v"+exit)
+	}
+	setup("0")
+	if f := failingChecks(repo); len(f) != 1 || f[0].Name != "c" || f[0].Cmd != "false && ./verify.sh" {
+		t.Fatalf("only c's own part fails: %v", f)
+	}
+	if b, _ := os.ReadFile(ran); string(b) != "x\n" {
+		t.Fatalf("verify.sh must run once, ran %q", b)
+	}
+	setup("1")
+	if f := failingChecks(repo); len(f) != 3 {
+		t.Fatalf("a failing verify.sh still fails every check that ends in it: %v", f)
+	}
+}
+
+// OpenGB 2026-12-23: its first checks wrap in CHECKS.md, so they never ran and nothing they superseded was retired.
+func TestAWrappedSuccessorIsReadAndRunBeforeItRetires(t *testing.T) {
+	repo := t.TempDir()
+	exec.Command("git", "-C", repo, "init", "-q", "-b", "main").Run()
+	os.WriteFile(repo+"/CHECKS.md", []byte("- **new** (M1): `test -d . &&\n  true` (shows it\n  works)\n- **old**: `false`\n- **old** retired (superseded by new): GOAL.md\n"), 0644)
+	gitCommit(repo, "x")
+	if cs := allChecks(repo); len(cs) != 2 || cs[0].Cmd != "test -d . && true" {
+		t.Fatalf("a wrapped command is one check: %v", cs)
+	}
+	if f := failingChecks(repo, "old"); len(f) != 0 {
+		t.Fatalf("the never-run successor passes, so old is retired: %v", f)
 	}
 }

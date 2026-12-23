@@ -456,7 +456,7 @@ func allChecks(repo string) []check {
 }
 
 // retireRe: `- **m1** retired (superseded by m11): Esc now returns to the list, as GOAL.md says`.
-var retireRe = regexp.MustCompile("^\\*\\*([^*]+)\\*\\*\\s+retired\\s*\\(superseded by\\s+[*`]*([^)*`]+?)[*`]*\\)\\s*:?\\s*(.*)$")
+var retireRe = regexp.MustCompile("^\\*\\*(.+?)\\*\\*\\s+retired\\s*\\(superseded by\\s+[*`]*([^)*`]+?)[*`]*\\)\\s*:?\\s*(.*)$")
 
 // retired maps each retired check to "superseded by <new>: <why>". A retirement holds only while the superseding
 // check is itself an active check whose last run passed, so retiring cannot hide a failure: when <new> fails or
@@ -472,16 +472,32 @@ func retired(repo string) map[string]string {
 	if len(claims) == 0 {
 		return nil
 	}
-	latest := latestRuns(readCheckRuns(repo, 2000))
+	latest := latestRuns(readCheckRuns(repo, 5000)) // the gate's own window: at 2000 a successor's pass could already be out of it
+	all := checksWithout(repo, nil)
 	out := map[string]string{}
 	for old, c := range claims {
 		by := c[0]
-		if _, byRetired := claims[by]; by == old || byRetired || !names[by] || !(names[old] || strings.HasPrefix(old, "plan ")) || !latest[by].Pass {
+		if _, byRetired := claims[by]; by == old || byRetired || !names[by] || !latest[by].Pass {
 			continue
 		}
-		out[old] = "superseded by " + by + ": " + c[1]
+		for _, n := range retiredNames(old, all) {
+			if n != by {
+				out[n] = "superseded by " + by + ": " + c[1]
+			}
+		}
 	}
 	return out
+}
+
+// retiredNames: the checks a retirement's <old> means, by exact name or by quoting a check's whole command in backticks.
+// OpenGB's sessions wrote "**M8 `./checks/m8.sh`** retired ..." time and again; the command says which check that is.
+func retiredNames(old string, all []check) (names []string) {
+	for _, c := range all {
+		if c.Name == old || strings.Contains(old, "`"+c.Cmd+"`") {
+			names = append(names, c.Name)
+		}
+	}
+	return names
 }
 
 // retireClaims maps each check a CHECKS.md text says is retired to what supersedes it and why, whether or not it holds.
@@ -498,7 +514,11 @@ func retireClaims(text string) map[string][2]string {
 // parseChecks parses CHECKS.md text (md) or the older CHECKS.txt.
 func parseChecks(text string, md bool) []check {
 	var out []check
-	for _, raw := range strings.Split(text, "\n") {
+	lines := strings.Split(text, "\n")
+	if md {
+		lines = joinWrapped(lines)
+	}
+	for _, raw := range lines {
 		l := bulletRe.ReplaceAllString(strings.TrimSpace(raw), "")
 		if l == "" || strings.HasPrefix(l, "#") {
 			continue
@@ -509,6 +529,20 @@ func parseChecks(text string, md bool) []check {
 			strings.TrimSpace(name) != "" && strings.TrimSpace(cmd) != "" {
 			out = append(out, check{strings.Trim(strings.TrimSpace(name), "*`"), strings.Trim(strings.TrimSpace(cmd), "`"), ""})
 		}
+	}
+	return out
+}
+
+// joinWrapped puts a check whose command wraps over indented lines back on one line. Such a check was not seen at all:
+// OpenGB's first checks never ran, and the retirements that named one as successor never held (2026-12-23).
+func joinWrapped(lines []string) (out []string) {
+	for _, l := range lines {
+		if n := len(out); n > 0 && strings.HasPrefix(out[n-1], "- **") && strings.Count(out[n-1], "`")%2 == 1 &&
+			strings.HasPrefix(l, "  ") && !bulletRe.MatchString(strings.TrimSpace(l)) {
+			out[n-1] += " " + strings.TrimSpace(l)
+			continue
+		}
+		out = append(out, l)
 	}
 	return out
 }
