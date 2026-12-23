@@ -1886,12 +1886,12 @@ func failingChecks(repo string, only ...string) []check {
 	return failed
 }
 
-// proveSuccessors runs a check that is to retire another but has no recorded run: without one the retirement does not
-// hold, and a repair item runs only the checks it names.
+// proveSuccessors runs a check that is to retire another but did not pass when last run, or never ran: until it passes the
+// retirement does not hold, and what is retired is settled before the gate's own runs, so a repaired one cost a round.
 func proveSuccessors(repo, head string) {
 	latest, claims := latestRuns(readCheckRuns(repo, 5000)), retireClaims(readFirst(repo, "CHECKS.md"))
 	for _, c := range allChecks(repo) {
-		if _, ran := latest[c.Name]; ran || gateCmdRe.MatchString(c.Cmd) { // never the gate from within the gate
+		if latest[c.Name].Pass || gateCmdRe.MatchString(c.Cmd) { // never the gate from within the gate
 			continue
 		}
 		for _, by := range claims {

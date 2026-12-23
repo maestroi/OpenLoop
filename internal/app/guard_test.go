@@ -138,6 +138,7 @@ func TestAWrappedSuccessorIsReadAndRunBeforeItRetires(t *testing.T) {
 	if cs := allChecks(repo); len(cs) != 2 || cs[0].Cmd != "test -d . && true" {
 		t.Fatalf("a wrapped command is one check: %v", cs)
 	}
+	appendCheckRun(repo, checkRun{Check: "new"}) // it failed once, and is repaired since
 	if f := failingChecks(repo, "old"); len(f) != 0 {
 		t.Fatalf("the never-run successor passes, so old is retired: %v", f)
 	}
