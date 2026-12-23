@@ -142,3 +142,24 @@ func TestAWrappedSuccessorIsReadAndRunBeforeItRetires(t *testing.T) {
 		t.Fatalf("the never-run successor passes, so old is retired: %v", f)
 	}
 }
+
+func TestTheGateShortcutsDoNotFailOpen(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"cargo build && ./checks/m7.sh > /tmp/m7.log 2>&1 && grep -q '^m7: ok$' /tmp/m7.log && ./verify.sh": true,
+		"cargo test --test x && sh ./verify.sh": true, "cd sub && ./verify.sh": false, "(cd sub; true) && ./verify.sh": false,
+		"export FULL=1 && ./verify.sh": false, "FULL=1; true && ./verify.sh": false, "./verify.sh && true": false,
+		"test -d . && ./verify.sh": true, "true && . ./env && ./verify.sh": false,
+	} {
+		if thenVerify(cmd) != want {
+			t.Errorf("thenVerify(%q) = %v", cmd, !want)
+		}
+	}
+	repo := t.TempDir()
+	os.WriteFile(repo+"/CHECKS.md", []byte("- **a**: `test 1`\n- **b**: `test 2`\n- **x `test 1`** retired (superseded by b): w\n- **y `test 2`** retired (superseded by a): w\n"), 0644)
+	exec.Command("git", "-C", repo, "init", "-q").Run()
+	appendCheckRun(repo, checkRun{Check: "a", Pass: true})
+	appendCheckRun(repo, checkRun{Check: "b", Pass: true})
+	if r := retired(repo); len(r) != 0 {
+		t.Fatalf("two notes must not retire each other's successor: %v", r)
+	}
+}

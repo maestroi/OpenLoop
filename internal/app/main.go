@@ -1854,14 +1854,14 @@ func failingChecks(repo string, only ...string) []check {
 	}
 	// verify.sh once for all the checks that end in it: OpenGB's takes 8 of a check's 10 minutes, so four never passed
 	run := slices.Clone(todo)
-	if slices.ContainsFunc(run, func(c check) bool { return thenVerifyRe.MatchString(c.Cmd) }) {
+	if slices.ContainsFunc(run, func(c check) bool { return thenVerify(c.Cmd) }) {
 		ok := key != "" && key == verifiedKey
 		if !ok {
 			_, err := verify(repo)
 			ok = err == nil
 		}
 		for i := range run {
-			if ok {
+			if ok && thenVerify(run[i].Cmd) {
 				run[i].Cmd = thenVerifyRe.ReplaceAllString(run[i].Cmd, "")
 			}
 		}
@@ -1891,7 +1891,7 @@ func failingChecks(repo string, only ...string) []check {
 func proveSuccessors(repo, head string) {
 	latest, claims := latestRuns(readCheckRuns(repo, 5000)), retireClaims(readFirst(repo, "CHECKS.md"))
 	for _, c := range allChecks(repo) {
-		if _, ran := latest[c.Name]; ran {
+		if _, ran := latest[c.Name]; ran || gateCmdRe.MatchString(c.Cmd) { // never the gate from within the gate
 			continue
 		}
 		for _, by := range claims {
@@ -1903,11 +1903,18 @@ func proveSuccessors(repo, head string) {
 	}
 }
 
+// thenVerify: cmd ends in the project's own verify.sh, run in the repo's root with the usual environment. One that
+// changes folder or variables first may run another script or another mode, so it keeps its own run.
+func thenVerify(cmd string) bool {
+	return thenVerifyRe.MatchString(cmd) && !changesShellRe.MatchString(thenVerifyRe.ReplaceAllString(cmd, ""))
+}
+
 // verifiedKey is the sourceKey verify.sh last passed on in the DONE gate; verifyOnlyRe is a check that only reruns it.
 var (
-	verifiedKey  string
-	thenVerifyRe = regexp.MustCompile(`\s*&&\s*(sh\s+)?\./verify\.sh\s*$`)
-	verifyOnlyRe = regexp.MustCompile(`^\s*(sh\s+)?\./verify\.sh\s*(&&\s*echo\s+\$\?\s*)?$`)
+	verifiedKey    string
+	changesShellRe = regexp.MustCompile(`(^|[\s;&|({])(cd|pushd|popd|export|unset|set|source|alias|exec|eval|exit|return|trap|\w+=\S*)(\s|;|$)|(^|[;&|({])\s*\.\s|\(\)|<<|#`)
+	thenVerifyRe   = regexp.MustCompile(`\s*&&\s*(sh\s+)?\./verify\.sh\s*$`)
+	verifyOnlyRe   = regexp.MustCompile(`^\s*(sh\s+)?\./verify\.sh\s*(&&\s*echo\s+\$\?\s*)?$`)
 )
 
 // sourceKey names the committed tree without the loop's journals and markers, which no check may depend on; "" when the

@@ -474,16 +474,20 @@ func retired(repo string) map[string]string {
 	}
 	latest := latestRuns(readCheckRuns(repo, 5000)) // the gate's own window: at 2000 a successor's pass could already be out of it
 	all := checksWithout(repo, nil)
+	claimed := map[string]bool{} // by the check each note means: two notes that quote commands must not retire each other
+	for old := range claims {
+		for _, n := range retiredNames(old, all) {
+			claimed[n] = true
+		}
+	}
 	out := map[string]string{}
 	for old, c := range claims {
 		by := c[0]
-		if _, byRetired := claims[by]; by == old || byRetired || !names[by] || !latest[by].Pass {
+		if claimed[by] || !names[by] || !latest[by].Pass {
 			continue
 		}
 		for _, n := range retiredNames(old, all) {
-			if n != by {
-				out[n] = "superseded by " + by + ": " + c[1]
-			}
+			out[n] = "superseded by " + by + ": " + c[1]
 		}
 	}
 	return out
