@@ -135,3 +135,70 @@ func releaseSession(model, id string) {
 		resp.Body.Close()
 	}
 }
+
+// modelDown: when a model server was last seen down, by base URL; kept since the last re-exec.
+var modelDown = map[string]time.Time{}
+
+// backAfter: how long a server stays out of use after it was seen down, when another model can do the work. A box that
+// crashes under load is back in minutes and drops the next session too (the XTX, six times in the night of 2026-12-22).
+const backAfter = 15 * time.Minute
+
+func restingModel(url string) bool {
+	t, ok := modelDown[url]
+	return ok && time.Since(t) < backAfter
+}
+
+// standIn is the model a session runs on: model itself, or, while its server is down, another one this project already
+// names (its ladder, OPENLOOP_MODEL_REVIEW, _PLAN, _UX) on a server that answers. So one box going down slows a project
+// instead of stopping it, and no model is used that the project was not given. Without such a model it is model: the
+// caller waits for it. A [ux] play that needs eyes never moves to a model that reads no images.
+func standIn(name, model string, log *logx.Logger) string {
+	u := modelURL(model)
+	if u == "" {
+		return model
+	}
+	eyes := name == "increment" && roleOf(curIncrement) == "ux" && !visionless(model)
+	var others []string
+	for _, m := range append(append([]string{}, ladder...), os.Getenv("OPENLOOP_MODEL_REVIEW"), os.Getenv("OPENLOOP_MODEL_PLAN"), os.Getenv("OPENLOOP_MODEL_UX")) {
+		if m == "" || eyes && visionless(m) || checkLadder(m) != nil {
+			continue
+		}
+		if mu := modelURL(m); mu != "" && mu != u {
+			others = append(others, m)
+		}
+	}
+	if len(others) == 0 {
+		return model
+	}
+	if !restingModel(u) {
+		up := modelUp(u)
+		if !up { // a restarting server is back in seconds
+			time.Sleep(modelPoll)
+			up = modelUp(u)
+		}
+		if up {
+			if _, was := modelDown[u]; was {
+				delete(modelDown, u)
+				log.Log("model %s is back in use", model)
+			}
+			return model
+		}
+		modelDown[u] = time.Now()
+	}
+	for _, m := range others {
+		if mu := modelURL(m); !restingModel(mu) && modelUp(mu) {
+			log.Log("WARN model %s is down or was just now; %s runs on %s", model, name, m)
+			return m
+		}
+	}
+	return model
+}
+
+// noteOutage remembers a server that went away during the session that just ended.
+func noteOutage(model string) {
+	for _, p := range []string{"provider.transport", "provider.stalled", "provider.unreachable"} {
+		if strings.HasPrefix(lastSessionErr, p) {
+			modelDown[modelURL(model)] = time.Now()
+		}
+	}
+}

@@ -1327,6 +1327,8 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	// this session's result only: a session that never started kept the previous one's reason, reply and timeout, so a
 	// caller blamed this attempt on them (engineering review OL-26). ponytail: globals, since one session runs at a time.
 	lastSessionErr, lastSessionID, lastSessionText, lastSessionCtx, lastSessionTimedOut = "", "", "", 0, false
+	model = standIn(name, model, log)
+	defer func() { noteOutage(model) }()
 	if !waitForModel(model, log) {
 		lastSessionErr = "provider.unreachable: model endpoint down"
 		log.Log("%s skipped: model endpoint still down", name)
