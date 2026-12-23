@@ -1825,6 +1825,8 @@ var journalCheckRe = regexp.MustCompile(`\b(NOTES|PLAN|LESSONS|DIRECTION)(-archi
 // A check that passed on the same source tree is not run again: the gate ran twice on one tree, as an item's check and
 // then at DONE after refine and the lead had only edited journals, ~13 minutes each (qwen8080 2026-12-14).
 func failingChecks(repo string, only ...string) []check {
+	gateRun, gateVerified = true, false
+	defer func() { gateRun = false }()
 	key, passed := sourceKey(repo), gitSub(repo, "openloop-gate-passed")
 	seen, _ := os.ReadFile(passed)
 	head := gitHead(repo)
@@ -1851,6 +1853,19 @@ func failingChecks(repo string, only ...string) []check {
 			only[i] = gateName(n)
 		}
 	}
+	// A finished item whose command another check has too runs under that check's name: OpenGB's repair gave `plan T5 ...`
+	// a named check with the same command, and the old name then could never pass (2026-12-23).
+	for _, p := range planChecks(repo) {
+		if _, ok := gone[p.Name]; ok || !slices.Contains(only, p.Name) { // two items can share a name: each adds its own check
+			continue
+		}
+		for _, c := range everyCheck(repo, nil) {
+			if c.Cmd == p.Cmd {
+				matched[p.Name] = true
+				only = append(only, c.Name)
+			}
+		}
+	}
 	for _, n := range only { // a renamed or removed check must not pass by running nothing; a retired one stays closable
 		if _, ok := gone[n]; !matched[n] && !ok {
 			failed = append(failed, check{Name: n, Cmd: "(no such check in CHECKS.md or PLAN.md)"})
@@ -1869,24 +1884,16 @@ func failingChecks(repo string, only ...string) []check {
 		}
 		todo = append(todo, c)
 	}
-	// verify.sh once for all the checks that end in it: OpenGB's takes 8 of a check's 10 minutes, so four never passed
-	run := slices.Clone(todo)
-	if slices.ContainsFunc(run, func(c check) bool { return thenVerify(c.Cmd) }) {
-		ok := key != "" && key == verifiedKey
-		if !ok {
-			_, err := verify(repo)
-			ok = err == nil
-		}
-		for i := range run {
-			if ok && thenVerify(run[i].Cmd) {
-				run[i].Cmd = thenVerifyRe.ReplaceAllString(run[i].Cmd, "")
-			}
+	// verify.sh first and alone, not beside the parallel checks: those that end in it then use its result (runCheckOut)
+	if slices.ContainsFunc(todo, func(c check) bool { return thenVerify(c.Cmd) }) {
+		if ok, _ := sharedVerify(repo); !ok {
+			gateRun = false // red: each check then runs its own, so one that repairs the tree does not pass the others
 		}
 	}
-	passedTogether := parallelPasses(repo, head, run, taggedFirst)
-	for i, c := range todo {
+	passedTogether := parallelPasses(repo, head, todo, taggedFirst)
+	for _, c := range todo {
 		line := key + " " + c.Cmd + "\n"
-		if !passedTogether[run[i].Name+"\x00"+run[i].Cmd] && !gateCheck(repo, head, run[i], taggedFirst) {
+		if !passedTogether[c.Name+"\x00"+c.Cmd] && !gateCheck(repo, head, c, taggedFirst) {
 			failed = append(failed, c)
 		} else if key != "" {
 			if len(seen) > 1<<20 { // ponytail: keep it small; only the current tree's passes matter
@@ -1926,9 +1933,29 @@ func thenVerify(cmd string) bool {
 	return thenVerifyRe.MatchString(cmd) && !changesShellRe.MatchString(thenVerifyRe.ReplaceAllString(cmd, ""))
 }
 
-// verifiedKey is the sourceKey verify.sh last passed on in the DONE gate; verifyOnlyRe is a check that only reruns it.
+// sharedVerify runs verify.sh for a check that ends in it, once per gate run. Outside the gate it always runs: the tree's
+// key misses ignored files, tags and services, so `rm -rf cache && ./verify.sh` would pass on an earlier pass.
+func sharedVerify(repo string) (bool, string) {
+	verifyMu.Lock() // the gate's checks run in parallel
+	defer verifyMu.Unlock()
+	if gateRun && !gateVerified && verifiedKey != "" {
+		gateVerified = sourceKey(repo) == verifiedKey
+	}
+	if gateRun && gateVerified {
+		return true, "[openloop] verify.sh already passed in this gate run\n"
+	}
+	ok, out := runCheckOut(repo, "sh ./verify.sh")
+	gateVerified = ok
+	return ok, out
+}
+
+// verifiedKey is the sourceKey verify.sh last passed on in the DONE gate; gateRun: a gate run is in progress, and
+// gateVerified: verify.sh passed in it; verifyOnlyRe is a check that only reruns verify.sh.
 var (
+	verifyMu       sync.Mutex
 	verifiedKey    string
+	gateRun        bool
+	gateVerified   bool
 	changesShellRe = regexp.MustCompile(`(^|[\s;&|({])(cd|pushd|popd|export|unset|set|source|alias|exec|eval|exit|return|trap|\w+=\S*)(\s|;|$)|(^|[;&|({])\s*\.\s|\(\)|<<|#`)
 	thenVerifyRe   = regexp.MustCompile(`\s*&&\s*(sh\s+)?\./verify\.sh\s*$`)
 	verifyOnlyRe   = regexp.MustCompile(`^\s*(sh\s+)?\./verify\.sh\s*(&&\s*echo\s+\$\?\s*)?$`)
@@ -2010,6 +2037,19 @@ func everyCheck(repo string, gone map[string]string) []check {
 			seen[c.Cmd] = true
 		}
 	}
+	for _, c := range planChecks(repo) {
+		if !seen[c.Cmd] {
+			seen[c.Cmd] = true
+			if gone[c.Name] == "" {
+				cs = append(cs, c)
+			}
+		}
+	}
+	return cs
+}
+
+// planChecks is the check of every finished plan item, also those whose command another check has too.
+func planChecks(repo string) (cs []check) {
 	var files []string
 	for _, d := range goalDirs(repo) {
 		files = append(files, d+"/PLAN.md")
@@ -2022,12 +2062,9 @@ func everyCheck(repo string, gone map[string]string) []check {
 			if t := strings.TrimSpace(l); !strings.HasPrefix(t, "- [x]") && !strings.HasPrefix(t, "- [X]") {
 				continue
 			}
-			if cmd := milestoneCheck(blockAt(lines, i)); cmd != "" && !seen[cmd] && !journalCheckRe.MatchString(cmd) {
-				seen[cmd] = true
+			if cmd := milestoneCheck(blockAt(lines, i)); cmd != "" && !journalCheckRe.MatchString(cmd) {
 				r := []rune(strings.TrimSpace(strings.TrimSpace(l)[5:]))
-				if name := gateName("plan " + string(r[:min(60, len(r))])); gone[name] == "" {
-					cs = append(cs, check{Name: name, Cmd: cmd})
-				}
+				cs = append(cs, check{Name: gateName("plan " + string(r[:min(60, len(r))])), Cmd: cmd})
 			}
 		}
 	}

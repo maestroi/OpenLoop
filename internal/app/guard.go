@@ -90,6 +90,21 @@ func closeGuard(repo, headBefore, itemBase string, log *logx.Logger) string {
 	return guardRegressions(repo, headBefore, log)
 }
 
+// twinOf is the check that runs the command of the finished item old names.
+func twinOf(old string, twins, known []check) check {
+	for _, p := range twins {
+		if len(retiredNames(old, []check{p})) == 0 {
+			continue
+		}
+		for _, c := range known {
+			if c.Cmd == p.Cmd {
+				return c
+			}
+		}
+	}
+	return check{}
+}
+
 // badRetirements: a retirement counts only under the check's exact name, and a wrong one was ignored without a word.
 // OpenGB's four repair items closed on 24 notes with names of their own ("M3a `cargo run ...`" for "plan M3a Wire the
 // ..."), and the next DONE gate failed on the same checks, an hour in (2026-12-23).
@@ -99,10 +114,13 @@ func badRetirements(repo, baseText string) string {
 	before := retireClaims(baseText)
 	active, claimed := map[string]bool{}, map[string]bool{}
 	all := checksWithout(repo, nil)
+	known, twins := everyCheck(repo, nil), planChecks(repo) // twins: also the items whose command another check has
 	claims := retireClaims(text)
-	for old := range claims {
+	for old, c := range claims {
 		for _, n := range retiredNames(old, all) {
-			claimed[n] = true
+			if n != c[0] {
+				claimed[n] = true
+			}
 		}
 	}
 	for _, c := range allChecks(repo) {
@@ -122,7 +140,13 @@ func badRetirements(repo, baseText string) string {
 		if was, ok := before[old]; ok && was[0] == c[0] {
 			continue
 		}
-		if len(retiredNames(old, all)) == 0 {
+		if len(retiredNames(old, known)) == 0 {
+			if len(retiredNames(old, twins)) > 0 {
+				if by := twinOf(old, twins, known); by.Name != c[0] && !claimed[by.Name] && !ownStep(by.Cmd) {
+					bad = append(bad, fmt.Sprintf("`**%s**`: the check %q has its command now; retire that one", old, by.Name))
+				}
+				continue
+			}
 			bad = append(bad, fmt.Sprintf("`**%s**`: no check has this name or this whole command", old))
 		} else if !active[c[0]] {
 			bad = append(bad, fmt.Sprintf("`**%s**`: superseded by %q, which is not the name of one active CHECKS.md check", old, c[0]))

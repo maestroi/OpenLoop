@@ -21,8 +21,11 @@ import (
 
 var (
 	// DevOps's "no source" rule uses srcRe too: a Vue or TSX change slipped past it (engineering review OL-09)
-	srcRe  = regexp.MustCompile(`\.(rs|go|py|js|jsx|mjs|cjs|ts|tsx|vue|svelte|c|h|cc|cpp|hpp)$`)
-	testRe = regexp.MustCompile(`(^|/)(tests?/|test_[^/]*\.py$)|_test\.(go|py)$|\.(test|spec)\.(js|jsx|mjs|ts|tsx)$`)
+	srcRe = regexp.MustCompile(`\.(rs|go|py|js|jsx|mjs|cjs|ts|tsx|vue|svelte|c|h|cc|cpp|hpp)$`)
+	// checks/ too, but for its tests: OpenGB's restored check script was rejected as untested source and the finished
+	// repair thrown away (2026-12-23)
+	toolingRe = regexp.MustCompile(`^(scripts|tools)/`)
+	testRe    = regexp.MustCompile(`(^|/)(tests?/|test_[^/]*\.py$)|_test\.(go|py)$|\.(test|spec)\.(js|jsx|mjs|ts|tsx)$`)
 )
 
 // tddCmd reads the project kind from base, the commit before the session: the session must not pick its own judge
@@ -48,7 +51,7 @@ func tddCmd(repo, base string) string {
 func tddSplit(files []string) (src, tests []string) {
 	for _, f := range files {
 		switch {
-		case f == "" || !srcRe.MatchString(f) && !testRe.MatchString(f) || strings.HasPrefix(f, "scripts/") || strings.HasPrefix(f, "tools/"): // helper scripts, probes and check harnesses are tooling, not the product (builders are told to keep them in tools/)
+		case f == "" || !srcRe.MatchString(f) && !testRe.MatchString(f) || toolingRe.MatchString(f) || strings.HasPrefix(f, "checks/") && !testRe.MatchString(f): // helper scripts, probes and check harnesses are tooling, not the product (builders are told to keep them in tools/)
 		case testRe.MatchString(f):
 			tests = append(tests, f)
 		default:

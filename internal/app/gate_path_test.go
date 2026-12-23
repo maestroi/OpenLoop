@@ -103,3 +103,45 @@ func TestAnUnreadableCheckGoesToTheLead(t *testing.T) {
 		t.Error("a play has no check to run")
 	}
 }
+
+// OpenGB 2026-12-23: the repair was right and was thrown away. It gave the old item's command a named check, after which
+// the old name was "no such check", and its two retirements were taken for naming nothing.
+func TestAnItemWhoseCommandGetsANamedCheckCanStillClose(t *testing.T) {
+	repo := t.TempDir()
+	exec.Command("git", "-C", repo, "init", "-q", "-b", "main").Run()
+	os.WriteFile(repo+"/PLAN.md", []byte("- [x] (T5) re-check (check: `test -f t5`)\n- [x] regression [ci]: red (check: `openloop ci`)\n"), 0644)
+	old := "- **t5-ux**: `test -f t5`\n- **ci-local**: `true`\n"
+	os.WriteFile(repo+"/CHECKS.md", []byte(old+"- **plan (T5) re-check (check: `test -f t5`)** retired (superseded by t5-ux): w\n- **plan regression [ci]: red (check: `openloop ci`)** retired (superseded by ci-local): w\n"), 0644)
+	gitCommit(repo, "x")
+	name := "plan T5 re-check check: test -f t5"
+	if f := failingChecks(repo, name); len(f) != 1 || f[0].Name != "t5-ux" {
+		t.Fatalf("the old name runs the check that has its command, and that fails: %v", f)
+	}
+	os.WriteFile(repo+"/t5", nil, 0644)
+	if f := failingChecks(repo, name); len(f) != 0 {
+		t.Fatalf("it passes now: %v", f)
+	}
+	if bad := badRetirements(repo, old); bad != "" {
+		t.Fatalf("both retirements name a check the gate knows: %s", bad)
+	}
+	if f := failingChecks(repo, "plan never was"); len(f) != 1 {
+		t.Fatalf("an unknown name still fails: %v", f)
+	}
+	// two items with one name (cut at 60 characters): both commands count
+	long := strings.Repeat("same words ", 7)
+	os.WriteFile(repo+"/PLAN.md", []byte("- [x] "+long+"one (check: `true`)\n- [x] "+long+"two (check: `false`)\n"), 0644)
+	os.WriteFile(repo+"/CHECKS.md", []byte("- **a**: `true`\n- **b**: `false`\n- **z**: `test 1`\n"), 0644)
+	name = planChecks(repo)[0].Name
+	if f := failingChecks(repo, name); len(f) != 1 || f[0].Name != "b" {
+		t.Fatalf("the second item's command must run too: %v", f)
+	}
+	os.WriteFile(repo+"/PLAN.md", []byte("- [x] old thing (check: `false`)\n"), 0644)
+	os.WriteFile(repo+"/CHECKS.md", []byte("- **b**: `false`\n- **z**: `test 1`\n- **plan old thing (check: `x`)** retired (superseded by z): w\n- **plan old thing check: false** retired (superseded by z): w\n"), 0644)
+	if bad := badRetirements(repo, ""); !strings.Contains(bad, `the check "b" has its command now`) {
+		t.Fatalf("a retirement the gate ignores is reported: %s", bad)
+	}
+	os.WriteFile(repo+"/CHECKS.md", []byte("- **b**: `false`\n- **z**: `test 1`\n- **b** retired (superseded by z): w\n- **plan old thing check: false** retired (superseded by z): w\n"), 0644)
+	if bad := badRetirements(repo, ""); bad != "" {
+		t.Fatalf("both are retired, as the message asked: %s", bad)
+	}
+}

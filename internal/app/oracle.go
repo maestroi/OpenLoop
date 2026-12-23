@@ -475,9 +475,11 @@ func retired(repo string) map[string]string {
 	latest := latestRuns(readCheckRuns(repo, 5000)) // the gate's own window: at 2000 a successor's pass could already be out of it
 	all := checksWithout(repo, nil)
 	claimed := map[string]bool{} // by the check each note means: two notes that quote commands must not retire each other
-	for old := range claims {
+	for old, c := range claims {
 		for _, n := range retiredNames(old, all) {
-			claimed[n] = true
+			if n != c[0] { // a note quoting the command its successor has too does not retire the successor
+				claimed[n] = true
+			}
 		}
 	}
 	out := map[string]string{}
@@ -487,7 +489,9 @@ func retired(repo string) map[string]string {
 			continue
 		}
 		for _, n := range retiredNames(old, all) {
-			out[n] = "superseded by " + by + ": " + c[1]
+			if n != by {
+				out[n] = "superseded by " + by + ": " + c[1]
+			}
 		}
 	}
 	return out
@@ -601,8 +605,21 @@ func gateCheck(repo, head string, c check, taggedFirst map[string]bool) bool {
 }
 
 // runCheckOut is runCheck that also returns the last 2 KB of the combined output. The command gets no secrets (childEnv).
+// The verify.sh a check ends in runs apart, under verify.sh's own limit, and once per tree: OpenGB's takes almost all of a
+// check's 10 minutes, so its ci-local failed on the clock wherever it ran outside the gate's own round (2026-12-23).
 func runCheckOut(dir, cmd string) (bool, string) {
+	if thenVerify(cmd) {
+		ok, out := runCheckOut(dir, thenVerifyRe.ReplaceAllString(cmd, ""))
+		if !ok {
+			return false, out
+		}
+		ok, vout := sharedVerify(dir)
+		return ok, out + vout
+	}
 	limit := checkTimeout
+	if verifyOnlyRe.MatchString(cmd) {
+		limit = max(limit, verifyTimeout)
+	}
 	if ownStep(cmd) {
 		// the gate runs every acceptance check, each under its own checkTimeout: all of them take far longer than one
 		// (qwen8080 2026-12-14: the done-gate item's check was killed at 10m every time and could never pass)

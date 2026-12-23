@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"openloop/internal/logx"
 )
@@ -162,5 +163,60 @@ func TestTheGateShortcutsDoNotFailOpen(t *testing.T) {
 	appendCheckRun(repo, checkRun{Check: "b", Pass: true})
 	if r := retired(repo); len(r) != 0 {
 		t.Fatalf("two notes must not retire each other's successor: %v", r)
+	}
+}
+
+// OpenGB 2026-12-23: ci-local (a check ending in verify.sh) was run as a successor with verify.sh inside the check's own
+// 10 minutes, so it failed on the clock.
+func TestVerifyAtTheEndOfACheckHasItsOwnLimitEverywhere(t *testing.T) {
+	old := checkTimeout
+	defer func() { checkTimeout, verifiedKey = old, "" }()
+	checkTimeout = time.Second
+	repo, ran := t.TempDir(), t.TempDir()+"/ran"
+	runs := func() int { b, _ := os.ReadFile(ran); return strings.Count(string(b), "x") }
+	exec.Command("git", "-C", repo, "init", "-q", "-b", "main").Run()
+	os.WriteFile(repo+"/verify.sh", []byte("#!/bin/sh\nsleep 1.5\necho x >> "+ran+"\n"), 0755)
+	os.WriteFile(repo+"/CHECKS.md", []byte("- **ci-local**: `true && ./verify.sh`\n- **old**: `false`\n- **old** retired (superseded by ci-local): GOAL.md\n"), 0644)
+	gitCommit(repo, "x")
+	if f := failingChecks(repo); len(f) != 0 || runs() != 1 {
+		t.Fatalf("the successor passes and verify.sh runs once: %v, %d runs", f, runs())
+	}
+	if ok, out := recordCheck(repo, "ci-local", "true && ./verify.sh", ""); !ok || runs() != 2 {
+		t.Fatalf("outside the gate verify.sh really runs, under its own limit: %s, %d runs", out, runs())
+	}
+	if ok, _ := runCheckOut(repo, "sleep 3 && ./verify.sh"); ok {
+		t.Fatal("the check's own part keeps the check limit")
+	}
+	os.WriteFile(repo+"/new.txt", nil, 0644) // uncommitted: shared within one gate run only
+	for want := 3; want <= 4; want++ {
+		if f := failingChecks(repo); len(f) != 0 || runs() != want {
+			t.Fatalf("dirty tree: %v, %d runs, want %d", f, runs(), want)
+		}
+	}
+	// checks that leave and remove files must not cost more runs of it
+	os.WriteFile(repo+"/CHECKS.md", []byte("- **a**: `touch junk && ./verify.sh`\n- **b**: `rm -f junk && ./verify.sh`\n- **c**: `touch junk; true && ./verify.sh`\n"), 0644)
+	gitCommit(repo, "y")
+	if f := failingChecks(repo); len(f) != 0 || runs() != 5 {
+		t.Fatalf("once per gate run: %v, %d runs", f, runs())
+	}
+	// what the tree's key cannot see: an ignored file verify.sh needs, right after a pass on the same commit
+	os.WriteFile(repo+"/verify.sh", []byte("test -f cache/rom\n"), 0755)
+	os.WriteFile(repo+"/.gitignore", []byte("cache\njunk\n"), 0644)
+	os.MkdirAll(repo+"/cache", 0755)
+	os.WriteFile(repo+"/cache/rom", nil, 0644)
+	gitCommit(repo, "needs cache")
+	if _, err := verify(repo); err != nil {
+		t.Fatal(err)
+	}
+	verifiedKey = sourceKey(repo)
+	if ok, _ := runCheckOut(repo, "rm -rf cache && ./verify.sh"); ok {
+		t.Fatal("an item's check must not pass on an earlier verify.sh")
+	}
+	// the gate starts with verify.sh red: a's own part repairs the tree, which is no pass for b
+	os.WriteFile(repo+"/CHECKS.md", []byte("- **a**: `mkdir -p cache; touch cache/rom && ./verify.sh`\n- **b**: `rm -rf cache && ./verify.sh`\n"), 0644)
+	gitCommit(repo, "z")
+	verifiedKey = ""
+	if f := failingChecks(repo); len(f) != 1 || f[0].Name != "b" {
+		t.Fatalf("b fails on its own: %v", f)
 	}
 }
