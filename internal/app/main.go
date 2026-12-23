@@ -319,6 +319,15 @@ func Main() {
 		if milestoneBase(repo, line, "") == "" {
 			setMilestoneBase(repo, line, headBefore) // under .git: survives restarts, so QA sees the whole milestone
 		}
+		if why := unreadableCheck(role, planItem, check); why != "" && !disputed[key] {
+			// a session cannot fix its own item's line: the lead does, before one is spent on it
+			disputed[key] = true
+			log.Log("the item's check cannot run (%s); the lead corrects it first: %s", firstLines(why, 1), firstLines(line, 1))
+			appendNote(repo, fmt.Sprintf("- [disputed] %q: its check cannot run: %s. Lead: rewrite the item's `(check: `<command>`)` so that sh accepts it, with its quotes paired; keep what it proves.", firstLines(line, 1), firstLines(why, 3)))
+			gitCommit(repo, "openloop: item disputed")
+			fb, greens = feedback{}, triageEvery
+			continue
+		}
 		baseOK := false            // the check passes before the session starts: the item is already met, no session needed
 		loopCheck = itemCheckRun{} // not the previous item's
 		if check != "" {
@@ -645,6 +654,9 @@ func Main() {
 				said = tail(strings.TrimSpace(builderSaid), 600)
 			}
 			log.Log("progress: %s", line)
+			if checkErr != nil {
+				log.Log("its check still fails: %s", firstLines(tail(redact.RedactBare(checkOut), 400), 6))
+			}
 			appendNote(repo, fmt.Sprintf("- [continue] %q: %s", firstLines(line, 1), firstLines(said, 6)))
 			fb.set(line, progressNote(said, check, checkOut, claimed))
 		case closeItem:
@@ -1828,6 +1840,11 @@ func failingChecks(repo string, only ...string) []check {
 	for _, c := range checks {
 		matched[c.Name] = true
 	}
+	for _, c := range everyCheck(repo, nil) {
+		if ownStep(c.Cmd) {
+			matched[c.Name] = true // named by an item filed earlier: nothing to run here
+		}
+	}
 	gone := retired(repo)
 	for i, n := range only { // items filed before gateName carry the raw name
 		if strings.HasPrefix(n, "plan ") {
@@ -1891,7 +1908,7 @@ func failingChecks(repo string, only ...string) []check {
 func proveSuccessors(repo, head string) {
 	latest, claims := latestRuns(readCheckRuns(repo, 5000)), retireClaims(readFirst(repo, "CHECKS.md"))
 	for _, c := range allChecks(repo) {
-		if latest[c.Name].Pass || gateCmdRe.MatchString(c.Cmd) { // never the gate from within the gate
+		if latest[c.Name].Pass || ownStep(c.Cmd) { // never the gate from within the gate
 			continue
 		}
 		for _, by := range claims {
@@ -1966,12 +1983,18 @@ func toolchainKey(h io.Writer, repo string) bool {
 
 // gateName is a plan item's check name as a `- **<name>** retired` bullet can hold it: no `*`, no space at the ends. Cut
 // at 60 characters it could end in a space, and OpenEmergence then had a check no retirement could match (2026-12-22).
-func gateName(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "*", "")) }
+// Quotes, backticks and parentheses go too: the name is written into a shell command inside `(check: ...)` and copied by
+// sessions, and each of those characters has broken one of the two (OpenGB 2026-12-23).
+func gateName(s string) string {
+	return strings.Join(strings.Fields(gateNameDrop.Replace(s)), " ")
+}
+
+var gateNameDrop = strings.NewReplacer("*", "", "`", "", "'", "", `"`, "", "(", "", ")", "", `\`, "", "$", "")
 
 func acceptanceChecks(repo string) []check { return checksWithout(repo, retired(repo)) }
 
-// checksWithout is acceptanceChecks with gone as the retired ones; nil gives every check there is.
-func checksWithout(repo string, gone map[string]string) []check {
+// everyCheck is checksWithout with the loop's own commands still in it.
+func everyCheck(repo string, gone map[string]string) []check {
 	var cs []check
 	for _, c := range allChecks(repo) {
 		if _, ok := gone[c.Name]; !ok {
@@ -2008,16 +2031,28 @@ func checksWithout(repo string, gone map[string]string) []check {
 			}
 		}
 	}
+	return cs
+}
+
+// checksWithout is acceptanceChecks with gone as the retired ones; nil gives every check there is.
+func checksWithout(repo string, gone map[string]string) []check {
+	cs := everyCheck(repo, gone)
 	// the gate runs these: a check that is the gate itself (a done-gate item closed by it) would start it again, and again
 	// (qwen8080 2026-12-14: three gates deep, each rerunning every check)
 	out := cs[:0]
 	for _, c := range cs {
-		if !gateCmdRe.MatchString(c.Cmd) {
+		if !ownStep(c.Cmd) {
 			out = append(out, c)
 		}
 	}
 	return out
 }
+
+// ownStep: the gate itself, or `openloop ci`, which the DONE gate runs as its own last step on the pushed commit. A
+// finished CI item's `openloop ci` among the checks fails on the last push's result before the repair is even pushed.
+func ownStep(cmd string) bool { return gateCmdRe.MatchString(cmd) || ciCmdRe.MatchString(cmd) }
+
+var ciCmdRe = regexp.MustCompile(`^\s*(\S*/)?openloop ci\s*$`)
 
 var gateCmdRe = regexp.MustCompile(`(^|[/\s])openloop gate\b`)
 

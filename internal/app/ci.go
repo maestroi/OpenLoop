@@ -248,8 +248,18 @@ func ciWait(repo string) string {
 // by default it does not, so offline and private projects stay usable.
 func ciRequired() bool { return os.Getenv("OPENLOOP_CI") == "required" }
 
-// ciWaitMax leaves a check two minutes of its limit (OPENLOOP_CHECK_TIMEOUT) after the wait, never under 8 minutes.
-func ciWaitMax() time.Duration { return max(8*time.Minute, checkTimeout-2*time.Minute) }
+// ciWaitMax: how long the loop waits for CI on the pushed commit. It was 8 minutes; OpenGB's green runs take 11 to 13, so
+// its DONE gate could not have passed (2026-12-23). A session that runs `openloop ci` by hand keeps the short wait, which
+// leaves it two minutes of the check limit.
+func ciWaitMax() time.Duration {
+	def := 45 * time.Minute
+	if ciByHand {
+		def = max(8*time.Minute, checkTimeout-2*time.Minute)
+	}
+	return envDuration("OPENLOOP_CI_WAIT", def)
+}
+
+var ciByHand bool
 
 // runCI is `openloop ci [repo]`: the check of a queued CI item. Exit 0 when CI on the pushed HEAD is green (or there is
 // none to judge).
@@ -258,6 +268,7 @@ func runCI(args []string) {
 	if len(args) > 0 {
 		repo = args[0]
 	}
+	ciByHand = true
 	v := ciWait(repo)
 	msg, pass := ciExit(v)
 	fmt.Println(msg)

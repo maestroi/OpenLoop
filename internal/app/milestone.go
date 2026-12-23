@@ -19,28 +19,99 @@ const keepPatches = 3
 // A plan item is a milestone a user can see, worked on across sessions until its check passes
 // (docs/superpowers/specs/2026-12-11-milestone-sessions-design.md).
 
-// milestoneCheck is the command in the item's last `(check: ...)` (parentheses inside may nest), or "" for a fix item or a
-// legacy plan line.
+// milestoneCheck is the command in the item's last `(check: ...)`, or "" for a fix item or a legacy plan line. The scan
+// knows shell quotes: OpenGB's repair item named the check "plan M5b ... `Passed` (check: ./che" in its command, the last
+// "(check:" of the line; the loop ran the rest of the line from there and could never close the item (2026-12-23).
 func milestoneCheck(line string) string {
-	i := strings.LastIndex(line, "(check:")
-	if i < 0 {
-		return ""
+	const open = "(check:"
+	cmd := ""
+	for at := 0; ; {
+		i := strings.Index(line[at:], open)
+		if i < 0 {
+			return cmd
+		}
+		at += i + len(open)
+		body, n := checkBody(line[at:], true)
+		if n < 0 { // quotes that do not pair up, such as an apostrophe in prose
+			body, n = checkBody(line[at:], false)
+		}
+		if n >= 0 {
+			cmd = body
+			at += n
+		}
 	}
-	rest, depth := line[i+len("(check:"):], 1
-	for j, r := range rest {
-		switch r {
-		case '(':
-			depth++
-		case ')':
-			if depth--; depth == 0 {
-				body := strings.TrimSpace(rest[:j])
-				// a backquoted command followed by prose ("`cmd` prints OK") is the command alone
-				if cmd, after, ok := strings.Cut(strings.TrimPrefix(body, "`"), "`"); strings.HasPrefix(body, "`") && ok && strings.TrimSpace(after) != "" {
-					return cmd
+}
+
+// checkBody reads s, the text after "(check:", to the parenthesis that closes it and returns the command and where that
+// is; -1 when nothing closes it. A command in backticks ends at the backtick outside its quotes, and what follows it
+// ("`cmd` prints OK") is prose.
+func checkBody(s string, quotes bool) (string, int) {
+	start := len(s) - len(strings.TrimLeft(s, " \t"))
+	ticked := strings.HasPrefix(s[start:], "`")
+	if ticked {
+		start++
+	}
+	cmd, depth, quote := "", 1, byte(0)
+	inCmd := true
+	for j := start; j < len(s); j++ {
+		c := s[j]
+		if inCmd && quotes {
+			if quote != 0 {
+				if c == '\\' && quote == '"' {
+					j++
+				} else if c == quote {
+					quote = 0
 				}
-				return strings.Trim(body, "`")
+				continue
+			}
+			if c == '\\' {
+				j++
+				continue
+			}
+			if c == '\'' || c == '"' {
+				quote = c
+				continue
 			}
 		}
+		switch {
+		case c == '`' && ticked && inCmd:
+			cmd, inCmd, depth = s[start:j], false, 1
+		case c == '(':
+			depth++
+		case c == ')':
+			if depth--; depth == 0 {
+				if ticked && inCmd {
+					depth = 1 // a shell `case x)` inside the backticks closes nothing
+					continue
+				}
+				if !ticked {
+					cmd = strings.Trim(strings.TrimSpace(s[start:j]), "`")
+				}
+				return strings.TrimSpace(cmd), j + 1
+			}
+		}
+	}
+	return "", -1
+}
+
+// checkSyntax is what sh says about a command it cannot even parse, "" when it can.
+func checkSyntax(cmd string) string {
+	if out, err := exec.Command("sh", "-n", "-c", cmd).CombinedOutput(); err != nil {
+		return strings.TrimSpace(string(out))
+	}
+	return ""
+}
+
+// unreadableCheck says why the loop cannot run an item's check at all, "" when it can or the item has none.
+func unreadableCheck(role, item, check string) string {
+	if role == "ux" || !strings.Contains(item, "(check:") {
+		return ""
+	}
+	if check == "" {
+		return "no command can be read from its (check: ...)"
+	}
+	if e := checkSyntax(check); e != "" {
+		return "the loop reads `" + tail(check, 300) + "`, and sh says: " + e
 	}
 	return ""
 }

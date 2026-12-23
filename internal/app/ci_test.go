@@ -70,7 +70,11 @@ func TestGhLogLine(t *testing.T) {
 
 func TestCIWaitMaxFollowsCheckLimit(t *testing.T) {
 	old := checkTimeout
-	defer func() { checkTimeout = old }()
+	defer func() { checkTimeout, ciByHand = old, false }()
+	if ciWaitMax() != 45*time.Minute {
+		t.Errorf("the loop itself waits longer than a CI run takes: %s", ciWaitMax())
+	}
+	ciByHand = true
 	for lim, want := range map[time.Duration]time.Duration{10 * time.Minute: 8 * time.Minute, 30 * time.Minute: 28 * time.Minute, 5 * time.Minute: 8 * time.Minute} {
 		if checkTimeout = lim; ciWaitMax() != want {
 			t.Errorf("limit %s: wait %s, want %s", lim, ciWaitMax(), want)

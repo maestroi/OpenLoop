@@ -497,7 +497,7 @@ func retired(repo string) map[string]string {
 // OpenGB's sessions wrote "**M8 `./checks/m8.sh`** retired ..." time and again; the command says which check that is.
 func retiredNames(old string, all []check) (names []string) {
 	for _, c := range all {
-		if c.Name == old || strings.Contains(old, "`"+c.Cmd+"`") {
+		if c.Name == old || strings.HasPrefix(c.Name, "plan ") && c.Name == gateName(old) || strings.Contains(old, "`"+c.Cmd+"`") {
 			names = append(names, c.Name)
 		}
 	}
@@ -603,7 +603,7 @@ func gateCheck(repo, head string, c check, taggedFirst map[string]bool) bool {
 // runCheckOut is runCheck that also returns the last 2 KB of the combined output. The command gets no secrets (childEnv).
 func runCheckOut(dir, cmd string) (bool, string) {
 	limit := checkTimeout
-	if gateCmdRe.MatchString(cmd) {
+	if ownStep(cmd) {
 		// the gate runs every acceptance check, each under its own checkTimeout: all of them take far longer than one
 		// (qwen8080 2026-12-14: the done-gate item's check was killed at 10m every time and could never pass)
 		limit = 6 * time.Hour
@@ -612,6 +612,9 @@ func runCheckOut(dir, cmd string) (bool, string) {
 	defer cancel()
 	c := exec.CommandContext(ctx, "sh", "-c", cmd)
 	c.Dir, c.Env = dir, childEnv(os.Environ())
+	if ciCmdRe.MatchString(cmd) {
+		c.Env = append(c.Env, "OPENLOOP_CI_WAIT="+ciWaitMax().String())
+	}
 	killGroup(c) // with WaitDelay: a background child holding the pipe cannot hang the loop
 	buf := tailBuf{max: 2048}
 	c.Stdout, c.Stderr = &buf, &buf
