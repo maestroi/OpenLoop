@@ -934,10 +934,10 @@ func TestToolRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Process.Kill()
-	if !toolRunning(os.Getpid(), since) {
+	if !toolRunning(os.Getpid(), since, false) {
 		t.Fatal("a child started after the last event is a running tool")
 	}
-	if toolRunning(os.Getpid(), since+60) {
+	if toolRunning(os.Getpid(), since+60, false) {
 		t.Fatal("a child started before the last event is a long-lived helper, not a tool")
 	}
 }

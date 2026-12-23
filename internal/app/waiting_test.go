@@ -202,7 +202,7 @@ func TestHungCountsFromTheEndOfACommand(t *testing.T) {
 	now := time.Now()
 	last := now.Add(-stallLimit - time.Minute).Unix() // the last event is older than the limit
 	var busy time.Time
-	if !toolRunning(os.Getpid(), last) {
+	if !toolRunning(os.Getpid(), last, false) {
 		t.Skip("no /proc")
 	}
 	if hung(os.Getpid(), last, &busy, now) {
@@ -245,6 +245,40 @@ echo '{"type":"step_finish","part":{"reason":"stop"}}'
 	}
 	if ok, _ := run(`echo '{"type":"step_start"}'; sleep 3; exit 1`); ok {
 		t.Fatal("a session that went on working and then failed counts as finished")
+	}
+}
+
+// opencode tells the model to end its turn while a background command runs, and wakes it with the result: that session is
+// not finished, however long ago the command started. A long-lived helper does not keep it open.
+func TestSessionWaitsForItsBackgroundCommand(t *testing.T) {
+	if _, err := os.Stat("/proc/stat"); err != nil {
+		t.Skip("no /proc")
+	}
+	oldW, oldG := watchEvery, closeGrace
+	defer func() { watchEvery, closeGrace = oldW, oldG }()
+	watchEvery, closeGrace = 50*time.Millisecond, 1100*time.Millisecond
+	t.Setenv("OPENLOOP_MODEL_URL", "")
+	t.Setenv("OPENCODE_CONFIG", filepath.Join(t.TempDir(), "none.json"))
+	repo, _ := gitRepo(t)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	for daemon, want := range map[string]string{"opencode-pty": "verdict", "helper": "waiting"} {
+		os.WriteFile(bin+"/"+daemon, []byte("#!/bin/sh\nsleep 7 &\nwait\n"), 0755)
+		os.WriteFile(bin+"/opencode", []byte(`#!/bin/sh
+case "$*" in *--help*) exit 0;; esac
+cat >/dev/null
+`+daemon+` >/dev/null 2>&1 &
+sleep 3
+echo '{"type":"text","part":{"text":"waiting"}}'
+echo '{"type":"step_finish","part":{"reason":"stop"}}'
+wait
+echo '{"type":"text","part":{"text":"verdict"}}'
+echo '{"type":"step_finish","part":{"reason":"stop"}}'
+`), 0755)
+		ok := runSession(repo, "qa", "p/m", "x", logx.NewLogger(filepath.Join(t.TempDir(), "l")))
+		if !ok || !strings.HasSuffix(lastSessionText, want) {
+			t.Errorf("%s: ok %v, last words %q, want %q", daemon, ok, lastSessionText, want)
+		}
 	}
 }
 

@@ -1206,8 +1206,12 @@ func stallErr(pendingRetry string) string {
 
 // toolRunning reports whether a process under root started at or after the unix time since: a tool call the session
 // is still waiting on. Long-lived helpers (opencode's pty daemon, a language server) started before the last event.
+// answered: the model ended its turn. opencode tells it to do that while a background command runs, and wakes it with the
+// result, so then a command (a child of the pty daemon) counts whenever it started: OpenEmergence's lead was closed 2
+// minutes into its verify.sh (2026-12-23). Mid-turn it does not: a hung server must show although a command runs on.
+// ponytail: a server left running in the background holds the session until its role's time limit; cap it if that shows up.
 // ponytail: Linux /proc and CLK_TCK=100; elsewhere it reports false and the watchdog behaves as before.
-func toolRunning(root int, since int64) bool {
+func toolRunning(root int, since int64, answered bool) bool {
 	stat, err := os.ReadFile("/proc/stat")
 	if err != nil {
 		return false
@@ -1219,7 +1223,7 @@ func toolRunning(root int, since int64) bool {
 		}
 	}
 	ents, _ := os.ReadDir("/proc")
-	parent, started := map[int]int{}, map[int]int64{}
+	parent, started, daemon := map[int]int{}, map[int]int64{}, map[int]bool{}
 	for _, e := range ents {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil {
@@ -1236,9 +1240,11 @@ func toolRunning(root int, since int64) bool {
 		parent[pid], _ = strconv.Atoi(f[1])
 		ticks, _ := strconv.ParseInt(f[19], 10, 64)
 		started[pid] = boot + ticks/100
+		daemon[pid] = bytes.Contains(b, []byte("(opencode-pty)"))
 	}
 	for pid, t := range started {
-		if t+1 < since || pid == root { // btime is whole seconds: a start can read up to 1s early
+		old := t+1 < since // btime is whole seconds: a start can read up to 1s early
+		if pid == root || old && !(answered && daemon[parent[pid]]) {
 			continue
 		}
 		for p, n := parent[pid], 0; p > 1 && n < 64; p, n = parent[p], n+1 {
@@ -1254,12 +1260,12 @@ func toolRunning(root int, since int64) bool {
 // model gets the whole limit again once a long command ends. Counted from the last event, it had none left after a
 // command longer than the limit, and OpenGB's QA was killed each time its 8-minute verify.sh finished (2026-12-23).
 func hung(root int, last int64, busy *time.Time, now time.Time) bool {
-	return quietFor(root, last, busy, now) > stallLimit
+	return quietFor(root, last, false, busy, now) > stallLimit
 }
 
 // quietFor: how long the session has been silent with no tool call running.
-func quietFor(root int, last int64, busy *time.Time, now time.Time) time.Duration {
-	if toolRunning(root, last) {
+func quietFor(root int, last int64, answered bool, busy *time.Time, now time.Time) time.Duration {
+	if toolRunning(root, last, answered) {
 		*busy = now
 	}
 	quiet := time.Unix(last, 0)
@@ -1436,7 +1442,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 				}
 				// a tool call still running (a long gate, a build) is not a hung server: its own timeout and the session's bound it
 				// (qwen8080 2026-12-14: eleven increments killed mid `openloop gate`)
-				quiet := quietFor(cmd.Process.Pid, lastEvt.Load(), &busy, time.Now())
+				quiet := quietFor(cmd.Process.Pid, lastEvt.Load(), answered.Load(), &busy, time.Now())
 				if answered.Load() && quiet > closeGrace { // done, but opencode did not exit (OpenGB 2026-12-23)
 					closed.Store(true)
 					cancel()
