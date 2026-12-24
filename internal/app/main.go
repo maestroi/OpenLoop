@@ -1003,6 +1003,7 @@ func verify(repo string) (string, error) {
 	killGroup(cmd)
 	t0 := time.Now()
 	err := cmd.Run()
+	endGroup(cmd)
 	lastVerifyTook = time.Since(t0) // QA runs verify.sh itself: its limit grows with this project's verify time
 	if ctx.Err() != nil {
 		err = fmt.Errorf("verify.sh timed out after %s", verifyTimeout)
@@ -1016,6 +1017,14 @@ func killGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 10 * time.Second // a child that left the group (setsid) must not keep Wait blocked on its pipe
+}
+
+// endGroup kills what a finished check left running in its group: OpenEmergence's ux-phone-savenote.sh killed the
+// subshell around its server, not the server, and five of them ran on for hours (2026-12-24).
+func endGroup(cmd *exec.Cmd) {
+	if cmd.Process != nil {
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 }
 
 func tail(s string, n int) string {
@@ -1153,7 +1162,15 @@ func preflight(repo string, log *logx.Logger) bool {
 			continue
 		}
 		log.Log("%s missing, bootstrapping", s.file)
-		if !runSession(repo, "bootstrap "+s.file, modelFor("bootstrap", 0), fmt.Sprintf(s.prompt, repo), log) {
+		session := func() bool {
+			return runSession(repo, "bootstrap "+s.file, modelFor("bootstrap", 0), fmt.Sprintf(s.prompt, repo), log)
+		}
+		ok := session()
+		if !ok && !lastSessionTimedOut { // cut off: OpenGB's model was stopped mid-way and the goal went on without ACCEPTANCE.md (2026-12-24)
+			log.Log("bootstrap of %s was cut off; trying once more", s.file)
+			ok = session()
+		}
+		if !ok {
 			log.Log("bootstrap of %s failed", s.file)
 			if s.file == "ACCEPTANCE.md" || s.file == "ARCHITECTURE.md" { // research is a bonus: the loop works without it
 				continue
@@ -1509,14 +1526,15 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	var pulse atomic.Value // the session's latest state as text, for the heartbeat line
 	lastEvt.Store(time.Now().Unix())
 	head0 := gitHead(repo)
-	go func() { // a session that produces no step for stallLimit is hung (server busy or stuck), not thinking
+	every, grace := watchEvery, closeGrace // read here: a test that sets them puts them back while the watcher still runs
+	go func() {                            // a session that produces no step for stallLimit is hung (server busy or stuck), not thinking
 		nextBeat := time.Now().Add(heartbeatEvery)
 		var busy time.Time
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(watchEvery):
+			case <-time.After(every):
 				// the log gets a line only when a session ends, and an increment runs up to an hour: say it is alive
 				// (qwen8080 2026-12-20: an hour of real fixes looked like a stuck loop)
 				if time.Now().After(nextBeat) {
@@ -1528,7 +1546,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 				// a tool call still running (a long gate, a build) is not a hung server: its own timeout and the session's bound it
 				// (qwen8080 2026-12-14: eleven increments killed mid `openloop gate`)
 				quiet := quietFor(cmd.Process.Pid, lastEvt.Load(), answered.Load(), &busy, time.Now())
-				if answered.Load() && quiet > closeGrace { // done, but opencode did not exit (OpenGB 2026-12-23)
+				if answered.Load() && quiet > grace { // done, but opencode did not exit (OpenGB 2026-12-23)
 					closed.Store(true)
 					cancel()
 					return

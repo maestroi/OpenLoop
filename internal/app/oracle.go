@@ -637,6 +637,7 @@ func runCheckOut(dir, cmd string) (bool, string) {
 	c.Stdout, c.Stderr = &buf, &buf
 	putBack := guardProtected(dir)
 	err := c.Run()
+	endGroup(c)
 	out := buf.String()
 	if ctx.Err() == context.DeadlineExceeded {
 		// say so: the killed check's own output reads like any failure, and the session that ran it to the end saw it pass

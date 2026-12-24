@@ -104,6 +104,7 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 		}
 		killGroup(c)
 		out, err := c.CombinedOutput()
+		endGroup(c)
 		return string(out), err == nil, ctx.Err() != nil
 	}
 	// green first: the same command on the new code must pass, or a failure on the old code tells nothing (a missing
