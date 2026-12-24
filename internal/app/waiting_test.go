@@ -163,6 +163,42 @@ esac
 	}
 }
 
+func TestAReopenedItemWithNothingLeftToBuildIsJudgedAgain(t *testing.T) {
+	if os.Getenv("OPENLOOP_TEST_WORKER") == "1" {
+		os.Args = []string{"openloop", os.Getenv("OPENLOOP_TEST_REPO")}
+		Main()
+		return
+	}
+	dir, commit := gitRepo(t)
+	bin := t.TempDir()
+	for name, text := range map[string]string{"GOAL.md": "x\n", "TOOLS.md": "x\n", "ACCEPTANCE.md": "x\n", "ARCHITECTURE.md": "x\n", "TRY-IT.md": "x\n", "LESSONS.md": "x\n",
+		"PLAN.md": "- [ ] M1 x (check: test -f x.go)\n"} {
+		os.WriteFile(dir+"/"+name, []byte(text), 0644)
+	}
+	commit(true)
+	os.WriteFile(bin+"/opencode", []byte(`#!/bin/sh
+case "$*" in *--help*) exit 0;; esac
+prompt=$(cat)
+commit() { git add -A; git -c user.name=t -c user.email=t@t commit -qm x; }
+case "$prompt" in
+  *"No unchecked items remain"*) echo checked > DONE ;;
+  *"PROJECT LEAD"*) : ;;
+  *"Do the first unchecked increment"*) echo build >> .git/calls; if [ -f x.go ]; then echo "- all of it is there" >> NOTES.md; else echo "package x" > x.go; fi; commit ;;
+  *"You are QA"*) echo qa >> .git/calls; if [ -f .git/once ]; then echo ok > QA-PASS; else touch .git/once; echo "look again" > QA-FAIL; fi ;;
+esac
+`), 0755)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestAReopenedItemWithNothingLeftToBuildIsJudgedAgain$")
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "OPENLOOP_TEST_WORKER=1", "OPENLOOP_TEST_REPO="+dir,
+		"OPENLOOP_MODEL_URL=", "OPENLOOP_REMOTE=none", "OPENLOOP_PR=none", "OPENLOOP_NOTIFY_URL=", "OPENLOOP_REEXEC=",
+		"OPENLOOP_REVIEW=off", "OPENLOOP_TDD=off", "OPENLOOP_QA=on", "OPENLOOP_CURATE=off", "OPENLOOP_TRIAGE=on")
+	out, _ := cmd.CombinedOutput()
+	if calls, _ := os.ReadFile(dir + "/.git/calls"); string(calls) != "build\nqa\nbuild\nqa\n" {
+		t.Fatalf("calls %q\n%s", calls, out)
+	}
+}
+
 func TestLeadStaysDueAcrossADeploy(t *testing.T) {
 	for v, want := range map[string]int{"": triageEvery, "0": 0, strconv.Itoa(triageEvery): triageEvery} {
 		t.Setenv("OPENLOOP_REEXEC", v)
@@ -296,5 +332,32 @@ func TestLeadHearsOfAnUndonePlanEdit(t *testing.T) {
 	os.WriteFile(plan, []byte("- [x] a (check: `true`)\n- [ ] b (check: true)\n"), 0644)
 	if !editedFinishedItem(repo, head) {
 		t.Fatal("a changed check of a finished item went unnoticed")
+	}
+}
+
+// OpenGB 2026-12-23: the lead was killed at its limit, its ruling was lost and nobody asked again.
+func TestALeadThatRunsOutOfTimeGetsOneMoreTry(t *testing.T) {
+	repo, commit := gitRepo(t)
+	os.WriteFile(repo+"/PLAN.md", []byte("- [ ] M1 x (check: `false`)\n"), 0644)
+	commit(true)
+	bin := t.TempDir()
+	os.WriteFile(bin+"/opencode", []byte(`#!/bin/sh
+case "$*" in *--help*) exit 0;; esac
+prompt=$(cat)
+echo lead >> .git/calls
+echo "**Focus:** lost" > DIRECTION.md
+case "$prompt" in *"ran out of time"*) echo "**Focus:** ruled" > DIRECTION.md ;; *) exec sleep 60 ;; esac
+`), 0755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("OPENLOOP_MODEL_URL", "")
+	t.Setenv("OPENLOOP_TRIAGE", "on")
+	old := leadTimeout
+	leadTimeout = 2 * time.Second
+	defer func() { leadTimeout = old }()
+	greens := triageEvery
+	maybeTriage(repo, &greens, logx.NewLogger(filepath.Join(t.TempDir(), "l")))
+	calls, _ := os.ReadFile(repo + "/.git/calls")
+	if d := readFirst(repo, "DIRECTION.md"); string(calls) != "lead\nlead\n" || !strings.Contains(d, "ruled") {
+		t.Fatalf("calls %q, direction %q", calls, d)
 	}
 }

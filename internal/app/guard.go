@@ -84,7 +84,7 @@ func guardChecks(repo, base string) []check {
 // that passed before the session and fails now.
 func closeGuard(repo, headBefore, itemBase string, log *logx.Logger) string {
 	if why := badRetirements(repo, gitOut(repo, "show", itemBase+":CHECKS.md")); why != "" {
-		log.Log("guard: a retirement in CHECKS.md names no check and retires nothing; the item stays open")
+		log.Log("guard: a retirement in CHECKS.md retires nothing; the item stays open: %s", strings.Split(why, "\n")[1])
 		return why
 	}
 	return guardRegressions(repo, headBefore, log)
@@ -108,13 +108,15 @@ func twinOf(old string, twins, known []check) check {
 // badRetirements: a retirement counts only under the check's exact name, and a wrong one was ignored without a word.
 // OpenGB's four repair items closed on 24 notes with names of their own ("M3a `cargo run ...`" for "plan M3a Wire the
 // ..."), and the next DONE gate failed on the same checks, an hour in (2026-12-23).
-// Those already in baseText are left out.
+// Those already in baseText are left out. A note for an item still open or blocked is right: it holds once that closes.
+// OpenGB tidied the note of a blocked item and could not close two others for it, hours each (2026-12-24).
 func badRetirements(repo, baseText string) string {
 	text := readFirst(repo, "CHECKS.md")
 	before := retireClaims(baseText)
 	active, claimed := map[string]bool{}, map[string]bool{}
 	all := checksWithout(repo, nil)
 	known, twins := everyCheck(repo, nil), planChecks(repo) // twins: also the items whose command another check has
+	known = append(known, itemChecks(repo, "- [ ]", "- [!]")...)
 	claims := retireClaims(text)
 	for old, c := range claims {
 		for _, n := range retiredNames(old, all) {
@@ -147,7 +149,13 @@ func badRetirements(repo, baseText string) string {
 				}
 				continue
 			}
-			bad = append(bad, fmt.Sprintf("`**%s**`: no check has this name or this whole command", old))
+			near := ""
+			for _, c := range known { // cut too short or too long
+				if o := []rune(gateName(old)); len(o) >= 25 && strings.HasPrefix(c.Name, string(o[:25])) {
+					near = fmt.Sprintf("; the exact name is `%s`", c.Name)
+				}
+			}
+			bad = append(bad, fmt.Sprintf("`**%s**`: no check has this name or this whole command%s", old, near))
 		} else if !active[c[0]] {
 			bad = append(bad, fmt.Sprintf("`**%s**`: superseded by %q, which is not the name of one active CHECKS.md check", old, c[0]))
 		}

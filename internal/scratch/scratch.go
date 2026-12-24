@@ -34,7 +34,7 @@ func Prune(maxAge time.Duration, dirs ...string) {
 		for _, e := range entries {
 			p := filepath.Join(dir, e.Name())
 			info, err := os.Lstat(p)
-			if err != nil || slices.Contains(dirs, p) || touchedWithin(p, maxAge) {
+			if err != nil || slices.Contains(dirs, p) || maxAge >= MaxAge && installed(p) || touchedWithin(p, maxAge) {
 				continue
 			}
 			if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid == uid {
@@ -42,6 +42,14 @@ func Prune(maxAge time.Duration, dirs ...string) {
 			}
 		}
 	}
+}
+
+// installed: tools a session put here for checks to use (npm packages, a Python venv) are read daily and never written, so
+// their age says nothing: OpenEmergence's browser checks lost playwright to the cut (2026-12-24). A project's own copy, with
+// its node_modules, is no such thing. On a nearly full disk they go too.
+func installed(p string) bool {
+	has := func(n string) bool { _, err := os.Lstat(filepath.Join(p, n)); return err == nil }
+	return !has(".git") && (filepath.Base(p) == "node_modules" || has("node_modules") || has("pyvenv.cfg"))
 }
 
 // touchedWithin reports whether p or anything under it (symlinks not followed) was modified within d. It stops at the

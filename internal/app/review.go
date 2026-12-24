@@ -681,6 +681,8 @@ var leadIdle, leadSkipped bool
 // leadPlanEmpty: this lead run also checks the goal (no unchecked items left), so it gets refine's longer timeout.
 var leadPlanEmpty bool
 
+const leadAgainNote = "\n\nThe lead session before you ran out of time and its edits are gone. Rule and edit first: settle the `[disputed]` and contradiction notes in PLAN.md and write DIRECTION.md, before any check that takes over a minute, and never wait for one."
+
 // planEmptyNote: with no unchecked items left the lead also does what the refine session used to.
 const planEmptyNote = "\n\nNo unchecked items remain in PLAN.md. Reconsider each blocked `- [!]` item using NOTES.md: if it is still needed, add a different approach as a new `- [ ]` item (leave the `- [!]` line). Every unmet GOAL.md success criterion or ACCEPTANCE.md milestone becomes one `- [ ]` item. A check whose only failing part is the release tag or release that exists only after a person merges (OpenLoop tags after the merge) counts as passing: the DONE gate re-runs it with that tag set. Only if every check you ran passes and every GOAL.md criterion is met, create a file named DONE with the evidence (each command and its key real output)."
 
@@ -779,7 +781,13 @@ func maybeTriage(repo string, greens *int, log *logx.Logger) {
 	}
 	prompt += leadStateNote(repo)
 	prompt += waitNote()
-	if !runSession(repo, "lead", modelFor("lead", 0), prompt, log) {
+	ok := runSession(repo, "lead", modelFor("lead", 0), prompt, log)
+	if !ok && lastSessionTimedOut { // its ruling is asked for once: OpenGB's was lost, and the item ran on as it was (2026-12-23)
+		gitReset(repo, h)
+		log.Log("the lead ran out of time; it gets one more try")
+		ok = runSession(repo, "lead", modelFor("lead", 0), prompt+leadAgainNote, log)
+	}
+	if !ok {
 		gitReset(repo, h)
 		log.Log("lead session failed")
 		return

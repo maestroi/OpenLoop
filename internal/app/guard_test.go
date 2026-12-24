@@ -220,3 +220,30 @@ func TestVerifyAtTheEndOfACheckHasItsOwnLimitEverywhere(t *testing.T) {
 		t.Fatalf("b fails on its own: %v", f)
 	}
 }
+
+// OpenGB 2026-12-24: a session tidied the note of a blocked item, and two repairs could not close for it.
+func TestARetirementOfABlockedItemHoldsNoOtherItemOpen(t *testing.T) {
+	repo := t.TempDir()
+	exec.Command("git", "-C", repo, "init", "-q", "-b", "main").Run()
+	os.WriteFile(repo+"/PLAN.md", []byte("- [!] M7b-2 Rework serial transfer handling as a whole in `gb-core/src/mmu.rs` (check: `false`)\n"), 0644)
+	name := itemChecks(repo, "- [!]")[0].Name
+	note := func(old, by string) string {
+		os.WriteFile(repo+"/CHECKS.md", []byte("- **serial**: `true`\n- **"+old+"** retired (superseded by "+by+"): w\n"), 0644)
+		return badRetirements(repo, "")
+	}
+	if bad := note(name, "serial"); bad != "" {
+		t.Fatalf("the exact name of a blocked item is right: %s", bad)
+	}
+	if bad := note(name, "nothing"); !strings.Contains(bad, "not the name of one active") {
+		t.Fatalf("its successor must still exist: %s", bad)
+	}
+	if bad := note(name[:len(name)-6], "serial"); !strings.Contains(bad, "the exact name is `"+name+"`") {
+		t.Fatalf("a name cut too short is refused with the right one: %s", bad)
+	}
+	if head := headLines(note("plan made up", "serial"), 3); !strings.Contains(head, "plan made up") {
+		t.Fatalf("the note in NOTES.md must say which retirement: %s", head)
+	}
+	if len(planChecks(repo)) != 0 {
+		t.Fatal("a blocked item's check is not run by the gate")
+	}
+}

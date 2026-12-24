@@ -36,3 +36,23 @@ func TestScratchAge(t *testing.T) {
 		t.Fatal("an unreadable dir must keep the long age")
 	}
 }
+
+// Checks read these daily and nothing writes them (OpenEmergence lost playwright, 2026-12-24).
+func TestPruneKeepsInstalledTools(t *testing.T) {
+	dir := t.TempDir()
+	day := time.Now().Add(-25 * time.Hour)
+	for _, p := range []string{"uitest/node_modules/pw", "node_modules/pw", "clone/node_modules/pw", "clone/.git"} {
+		os.MkdirAll(filepath.Join(dir, p), 0o755)
+	}
+	filepath.WalkDir(dir, func(p string, _ os.DirEntry, _ error) error { return os.Chtimes(p, day, day) })
+	Prune(MaxAge, dir)
+	for p, want := range map[string]bool{"uitest": true, "node_modules": true, "clone": false} {
+		if _, err := os.Stat(filepath.Join(dir, p)); (err == nil) != want {
+			t.Errorf("%s exists=%v, want %v", p, err == nil, want)
+		}
+	}
+	Prune(3*time.Hour, dir)
+	if _, err := os.Stat(filepath.Join(dir, "uitest")); err == nil {
+		t.Error("a nearly full disk takes them too")
+	}
+}

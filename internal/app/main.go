@@ -374,7 +374,7 @@ func Main() {
 				rejects[key]++
 				saveCounts(repo, counts)
 				reopened[key] = true
-				appendNote(repo, fmt.Sprintf("- [guard] kept open %q: %s", firstLines(line, 1), firstLines(why, 3)))
+				appendNote(repo, fmt.Sprintf("- [guard] kept open %q: %s", firstLines(line, 1), headLines(why, 3)))
 				fb.set(line, "\n\n"+tail(why, 9000))
 				return true
 			} else if why := qa(repo, milestoneBase(repo, line, headBefore), line, log); why != "" {
@@ -500,6 +500,15 @@ func Main() {
 				ok, _ := postCheck()
 				return ok
 			}
+			// a reopened item whose work an earlier session committed: when nothing is left to build, notes are all there is
+			// to add. The close is judged again (OpenGB's was failed for it, 2026-12-24); capReject bounds how often.
+			reopenedAndMet := func() bool {
+				if check == "" || rejects[key] == 0 || !hasCodeChange(changedFiles(repo, milestoneBase(repo, line, headBefore))) {
+					return false
+				}
+				ok, _ := postCheck()
+				return ok
+			}
 			if role == "ux" {
 				if d := keepOnlyAllowed(repo, headBefore, uxMayWrite, "openloop: tester notes (writes outside NOTES.md/PLAN.md dropped)"); len(d) > 0 {
 					log.Log("ux: dropped the tester's writes outside NOTES.md/PLAN.md: %s", strings.Join(d, ", "))
@@ -521,7 +530,7 @@ func Main() {
 				why = "reviewer rejected the change: " + w
 			} else if w := tddUnlessProven(provenByCheck, repo, headBefore, line, log); w != "" {
 				why = w
-			} else if role == "" && !hasCodeChange(changedFiles(repo, headBefore)) && !provenByCheck() {
+			} else if role == "" && !hasCodeChange(changedFiles(repo, headBefore)) && !provenByCheck() && !reopenedAndMet() {
 				why = "the session kept only notes or plan edits, no code or test change" // progress must be real, or a milestone continues forever
 			}
 			if why != "" {
@@ -952,6 +961,12 @@ func appendNote(repo, note string) {
 	gitCommit(repo, "openloop: note")
 }
 
+// headLines: the first n lines, for the loop's own messages, which name the fault at the start.
+func headLines(s string, n int) string {
+	l := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.Join(l[:min(n, len(l))], " | ")
+}
+
 func firstLines(s string, n int) string {
 	l := strings.Split(strings.TrimSpace(s), "\n")
 	if len(l) > n {
@@ -1227,6 +1242,8 @@ func capped(name string) bool {
 	return name == "qa" || name == "review" || name == "split" || name == "handoff" || name == "lead" || strings.HasPrefix(name, "bootstrap ACCEPTANCE") || strings.HasPrefix(name, "bootstrap ARCHITECTURE")
 }
 
+var leadTimeout = 25 * time.Minute // a var so tests can shorten it
+
 func timeoutFor(name string) time.Duration {
 	switch name {
 	case "bootstrap ACCEPTANCE.md", "bootstrap ARCHITECTURE.md":
@@ -1237,7 +1254,7 @@ func timeoutFor(name string) time.Duration {
 		if leadPlanEmpty || waitBlocker != "" {
 			return sessionTimeout // it runs every acceptance check, as refine did (qwenchip-8 2026-12-15: killed at 12 min)
 		}
-		return 12 * time.Minute // editing PLAN.md, not debugging: a longer one is a spiral
+		return leadTimeout // editing PLAN.md, not debugging. At 12 minutes OpenGB's lead was killed twice in a night while the checks it judges ran (2026-12-24)
 	case "increment":
 		return incrementTimeout
 	case "solo":
@@ -2049,7 +2066,10 @@ func everyCheck(repo string, gone map[string]string) []check {
 }
 
 // planChecks is the check of every finished plan item, also those whose command another check has too.
-func planChecks(repo string) (cs []check) {
+func planChecks(repo string) []check { return itemChecks(repo, "- [x]", "- [X]") }
+
+// itemChecks is the check of every plan item, in every goal, whose line starts with one of marks.
+func itemChecks(repo string, marks ...string) (cs []check) {
 	var files []string
 	for _, d := range goalDirs(repo) {
 		files = append(files, d+"/PLAN.md")
@@ -2059,7 +2079,7 @@ func planChecks(repo string) (cs []check) {
 		data, _ := os.ReadFile(f)
 		lines := strings.Split(string(data), "\n")
 		for i, l := range lines {
-			if t := strings.TrimSpace(l); !strings.HasPrefix(t, "- [x]") && !strings.HasPrefix(t, "- [X]") {
+			if t := strings.TrimSpace(l); len(t) < 5 || !slices.Contains(marks, t[:5]) {
 				continue
 			}
 			if cmd := milestoneCheck(blockAt(lines, i)); cmd != "" && !journalCheckRe.MatchString(cmd) {
