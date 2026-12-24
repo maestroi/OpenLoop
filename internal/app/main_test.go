@@ -390,7 +390,8 @@ func TestRetriesAbortAsInfra(t *testing.T) {
 }
 
 func TestNoVisionIsNotAnOutage(t *testing.T) {
-	defer func() { noVision = false }()
+	defer func(m string) { noVision, sessionModel = false, m }(sessionModel)
+	sessionModel = "" // an earlier test's session leaves its model here
 	ev := `{"type":"retry","error":{"type":"provider.internal","message":"image input is not supported - hint: provide the mmproj"}}` + "\n"
 	stopped := 0
 	st := readEvents(strings.NewReader(ev), logx.NewLogger(filepath.Join(t.TempDir(), "l")), func() { stopped++ })
