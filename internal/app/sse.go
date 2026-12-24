@@ -79,7 +79,6 @@ func serveEvents(w http.ResponseWriter, r *http.Request, repo string) {
 		b, _ := json.Marshal(v)
 		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
 	}
-	fl.Flush()
 
 	logPath := repo + "/openloop.log"
 	var off int64
@@ -104,6 +103,7 @@ func serveEvents(w http.ResponseWriter, r *http.Request, repo string) {
 	lastPlan = mtimeOf(repo+"/PLAN.md") + mtimeOf(repo+"/TICKETS.md")
 	lastProof = proofStamp(repo)
 	lastPlanJSON = jsonOf(planOf(repo))
+	fl.Flush() // after the baseline: what is written once the client is connected must reach it
 
 	tick, hb := time.NewTicker(ssePoll), time.NewTicker(sseHeartbeat)
 	defer tick.Stop()

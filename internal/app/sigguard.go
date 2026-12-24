@@ -95,11 +95,13 @@ var scopeProps = sync.OnceValue(func() []string {
 // sessionCommand returns how to start name with args: inside a memory-capped scope when the loop runs as a systemd
 // user service and such a scope starts here, else as is. systemd-run --scope execs the command, so its PID and
 // process group stay the session's own.
+// No D-Bus: with it Chrome asks systemd for a scope of its own and endScope misses it. Four browsers of ended sessions,
+// up to two days old, held 6.4 of the VM's 8 cores and slowed every check of both loops (2026-12-24).
 func sessionCommand(props []string, name string, args ...string) (string, []string) {
 	if len(props) == 0 {
 		return name, args
 	}
-	return "systemd-run", append(append(append([]string{"--user", "--scope", "--quiet", "--collect"}, props...), "--", name), args...)
+	return "systemd-run", append(append(append([]string{"--user", "--scope", "--quiet", "--collect"}, props...), "--", "env", "DBUS_SESSION_BUS_ADDRESS=disabled:", name), args...)
 }
 
 // stopStaleSessions stops session scopes left bound to this loop's unit. BindsTo stops them when the unit stops, but

@@ -567,7 +567,7 @@ func recoverLeftover(repo string, log *logx.Logger) {
 	if !strings.HasPrefix(strings.TrimSpace(string(branch)), "openloop/") {
 		return
 	}
-	files, _ := exec.Command("git", "-C", repo, "status", "--short").Output()
+	files, _ := exec.Command("git", "--no-optional-locks", "-C", repo, "status", "--short").Output()
 	log.Log("previous run died mid-attempt; discarding its leftovers: %s", firstLines(string(files), 8))
 	gitReset(repo, "HEAD")
 }

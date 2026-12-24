@@ -1103,7 +1103,7 @@ func excludeLog(repo string) {
 
 // gitDirty is true when status fails too: an unreadable tree is never "clean" (no cache, no start, no new goal).
 func gitDirty(repo string) bool {
-	out, err := exec.Command("git", "-C", repo, "status", "--porcelain").Output()
+	out, err := exec.Command("git", "--no-optional-locks", "-C", repo, "status", "--porcelain").Output()
 	return err != nil || len(strings.TrimSpace(string(out))) > 0
 }
 

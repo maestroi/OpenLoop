@@ -196,7 +196,7 @@ func ensureInterventions(repo string) {
 }
 
 func repoClean(repo string) bool {
-	out, err := exec.Command("git", "-C", repo, "status", "--porcelain").Output()
+	out, err := exec.Command("git", "--no-optional-locks", "-C", repo, "status", "--porcelain").Output()
 	return err == nil && strings.TrimSpace(string(out)) == ""
 }
 

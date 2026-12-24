@@ -25,6 +25,7 @@ func TestSSEStreamsLogAndNow(t *testing.T) {
 	}
 	base := runtime.NumGoroutine()
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel() // before srv.Close, which waits for the stream: a failure hung GitHub's run for its whole 10 minutes
 	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/projects/x/events", nil)
 	req.Header.Set("Authorization", "Bearer tok")
 	resp, err := http.DefaultClient.Do(req)
@@ -46,13 +47,12 @@ func TestSSEStreamsLogAndNow(t *testing.T) {
 		}
 		close(got)
 	}()
-	time.Sleep(100 * time.Millisecond) // let the stream take its baseline
 	f, _ := os.OpenFile(d+"/openloop.log", os.O_APPEND|os.O_WRONLY, 0644)
 	f.WriteString("[2026-12-10T11:00:00] green: 9.9 shiny new thing\n")
 	f.Close()
 	writeLive(d, liveState{Role: "increment", Increment: "9.9 shiny", Started: time.Now().Unix(), Updated: time.Now().Unix(), Steps: 7})
 	var sawLog, sawNow, sawTimeline bool
-	deadline := time.After(2 * time.Second)
+	deadline := time.After(20 * time.Second)
 	for !(sawLog && sawNow && sawTimeline) {
 		select {
 		case m := <-got:

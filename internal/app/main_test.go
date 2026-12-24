@@ -1156,7 +1156,7 @@ func TestSessionCommandScope(t *testing.T) {
 		t.Fatalf("no scope: got %s %v", n, a)
 	}
 	n, a := sessionCommand([]string{"-p", "MemoryMax=75%"}, "opencode", "run", "-x")
-	if n != "systemd-run" || strings.Join(a, " ") != "--user --scope --quiet --collect -p MemoryMax=75% -- opencode run -x" {
+	if n != "systemd-run" || strings.Join(a, " ") != "--user --scope --quiet --collect -p MemoryMax=75% -- env DBUS_SESSION_BUS_ADDRESS=disabled: opencode run -x" {
 		t.Fatalf("scope: got %s %v", n, a)
 	}
 }
