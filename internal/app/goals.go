@@ -267,7 +267,9 @@ func startArchivedGoal(repo, goalDir, oldBranch, folderName string, merged bool)
 		}
 	}
 
-	for _, f := range []string{"GOAL.md", "REFERENCES.md", "LICENSES.md"} {
+	// ACCEPTANCE.md, PLAN.md and DIRECTION.md are optional: a stronger model or a person may write the plan of a goal;
+	// preflight writes only what is missing
+	for _, f := range []string{"GOAL.md", "REFERENCES.md", "LICENSES.md", "ACCEPTANCE.md", "PLAN.md", "DIRECTION.md"} {
 		src := filepath.Join(goalDir, f)
 		if _, err := os.Stat(src); err != nil {
 			continue

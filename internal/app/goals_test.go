@@ -421,3 +421,21 @@ func TestTagMergedGoalAfterMovingOn(t *testing.T) {
 		t.Fatalf("tag at %s want %s", at, mergeSHA)
 	}
 }
+
+func TestNextGoalBringsItsOwnPlan(t *testing.T) {
+	repo, goalDir, _ := nextGoalFixture(t, "MERGED https://example.invalid/pr/1", true)
+	for _, f := range []string{"ACCEPTANCE.md", "PLAN.md", "DIRECTION.md"} {
+		os.WriteFile(filepath.Join(goalDir, f), []byte("written beforehand\n"), 0644)
+	}
+	if _, err := startNextGoal(repo, goalDir); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"ACCEPTANCE.md", "PLAN.md", "DIRECTION.md"} {
+		if b, _ := os.ReadFile(filepath.Join(repo, f)); string(b) != "written beforehand\n" {
+			t.Errorf("%s is %q", f, b)
+		}
+	}
+	if gitDirty(repo) {
+		t.Error("not committed")
+	}
+}

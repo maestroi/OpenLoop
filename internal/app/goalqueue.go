@@ -10,7 +10,7 @@ import (
 )
 
 // Goal queue: <projects dir>/<name>.goals/<NN-slug>/ folders, each with a GOAL.md (and optional REFERENCES.md,
-// LICENSES.md), in name order. They live beside the project's .env, outside the repo, so no session can edit them.
+// LICENSES.md, ACCEPTANCE.md, PLAN.md, DIRECTION.md), in name order. They live beside the project's .env, outside the repo, so no session can edit them.
 // When a project's goal is met and its pull request is merged, the web server starts the first queued goal.
 
 const queueEvery = time.Minute // cheap: GitHub is asked only once a stopped project has DONE on its goal branch
