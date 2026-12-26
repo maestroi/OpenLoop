@@ -94,7 +94,8 @@ func architectPlan(repo string, log *logx.Logger) bool {
 		return false
 	}
 	gitCommit(repo, "openloop: architect plan")
-	os.WriteFile(architectMark(repo), nil, 0600)
+	os.Remove(architectMark(repo)) // never write through a link a session planted there
+	appendRegular(architectMark(repo), nil)
 	return true
 }
 
@@ -136,8 +137,9 @@ func architectJudge(repo, base string, log *logx.Logger) {
 	}
 	gitReset(repo, base)
 	leadIdle = false
-	d, _ := readRegular(repo + "/DIRECTION.md")
-	os.WriteFile(repo+"/DIRECTION.md", []byte(strings.TrimRight(string(d), "\n")+"\n- [architect] The lead's first change to the plan was put back"+head300(why)+"\n"), 0644)
+	if !appendRegular(repo+"/DIRECTION.md", []byte("\n- [architect] The lead's first change to the plan was put back"+head300(why)+"\n")) {
+		log.Log("architect: could not add its reason to DIRECTION.md")
+	}
 	gitCommit(repo, "openloop: architect put the plan back")
 }
 
@@ -197,8 +199,9 @@ func runClaude(repo, model, prompt string, files []string, log *logx.Logger) (st
 	defer liveWork(repo, "architect", "the plan of this goal")()
 	ctx, cancel := context.WithTimeout(context.Background(), architectTimeout)
 	defer cancel()
-	// --safe-mode: no hooks, plugins or MCP servers of this user or of the repo, which a session could have written
-	args := []string{"-p", "--output-format", "json", "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
+	// no hooks, plugins, MCP servers or settings of this user or of the repo: a session could have written a
+	// .claude/settings.json that allows more than the --allowedTools below
+	args := []string{"-p", "--output-format", "json", "--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
 		"--permission-mode", "dontAsk", "--permission-prompts", "none"}
 	if model != "" {
 		args = append(args, "--model", model)

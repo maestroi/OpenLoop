@@ -56,7 +56,7 @@ func TestArchitectWritesThePlan(t *testing.T) {
 	}
 	cfg := os.Getenv("HOME")
 	args, _ := os.ReadFile(cfg + "/args")
-	for _, want := range []string{"--model opus", "--safe-mode", "--tools Read,Glob,Grep,Write,Edit --allowedTools Read(./**) Edit(./ACCEPTANCE.md) Edit(./PLAN.md) Edit(./DIRECTION.md)"} {
+	for _, want := range []string{"--model opus", "--safe-mode --setting-sources  --strict-mcp-config", "--tools Read,Glob,Grep,Write,Edit --allowedTools Read(./**) Edit(./ACCEPTANCE.md) Edit(./PLAN.md) Edit(./DIRECTION.md)"} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("args lack %q: %s", want, args)
 		}
@@ -152,5 +152,30 @@ func TestArchitectJudgesTheLeadsFirstChangeOnce(t *testing.T) {
 				t.Fatal("judged a second time")
 			}
 		})
+	}
+}
+
+// Links a session may have planted are never written through.
+func TestArchitectFollowsNoLinks(t *testing.T) {
+	repo, _, log := architectFixture(t, claudePlans+strings.Replace(claudeSays, "%", "done", 1))
+	outside := filepath.Join(t.TempDir(), "outside")
+	os.WriteFile(outside, []byte("mine\n"), 0644)
+	os.Symlink(outside, architectMark(repo))
+	if !architectPlan(repo, log) || !fileExists(architectMark(repo)) {
+		t.Fatal("no plan or no mark")
+	}
+	os.Remove(repo + "/DIRECTION.md")
+	os.Symlink(outside, repo+"/DIRECTION.md")
+	gitCommit(repo, "link")
+	h := gitHead(repo)
+	os.WriteFile(repo+"/PLAN.md", []byte("- [ ] M9 odd (check: true)\n"), 0644)
+	gitCommit(repo, "openloop: lead")
+	os.WriteFile(os.Getenv("OPENLOOP_OPERATOR_CMD"), []byte("#!/bin/sh\ncat >/dev/null\n"+strings.Replace(claudeSays, "%", "PUT BACK: odd", 1)+"\n"), 0755)
+	architectJudge(repo, h, log)
+	if b, _ := os.ReadFile(repo + "/PLAN.md"); strings.Contains(string(b), "M9") {
+		t.Error("the plan was not put back")
+	}
+	if b, _ := os.ReadFile(outside); string(b) != "mine\n" {
+		t.Errorf("wrote through a link: %q", b)
 	}
 }
