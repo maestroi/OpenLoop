@@ -60,6 +60,14 @@ with its own first run.
 
 `OPENLOOP_LADDER="provider/low,provider/xhigh"` sets the models tried per increment, in order (default: one model). Every role except the increment builder (lead, split, bootstrap, review, QA, investigator and the rest) uses the last rung, or `OPENLOOP_MODEL_PLAN` if set (bug-hunt always uses the last rung). `OPENLOOP_MODEL_REVIEW` gives review and QA a model of their own, so another model than the builder judges the work; when its endpoint is down or its name is not in the opencode config, they use the usual one. `OPENLOOP_NO_VISION="provider/model,..."` lists models that cannot read images (put it in `common.env`): their sessions are told to judge from text. The top rung gets three times the session timeout. Each session log line shows the model used.
 
+### A stronger model for the plan
+
+`OPENLOOP_MODEL_ARCHITECT=claude` lets Claude Code write the plan of each goal (`ACCEPTANCE.md`, `PLAN.md`, `DIRECTION.md`, and `ARCHITECTURE.md` when there is none), once, before the local model starts building. It also looks once at the first change the lead makes to that plan, and can put it back. `claude/<model>` picks a model, and any opencode model (`provider/name`) works too. Set it per project, or in `common.env` for all of them; unset, the local model plans.
+
+- It needs Claude Code signed in for the loop's user and draws on that subscription, about two calls per goal. `OPENLOOP_ARCHITECT_MAX` (default 4) limits the calls per project per day. The log shows the tokens of each call.
+- Not signed in, over a limit or without a usable plan: the log says so and the local model plans, so the loop never waits for it.
+- Claude gets no shell. It reads the project folder and can write only the plan files that are missing, so a queued goal that brings its own `PLAN.md` keeps it. With `OPENLOOP_FAST=on` the architect is not used.
+
 ## Running on a VM with a remote model server
 
 The loop only needs `opencode` and a reachable OpenAI-compatible endpoint, so it can live on a small VM while a GPU box runs `llama-server`:

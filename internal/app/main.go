@@ -1151,12 +1151,22 @@ func preflight(repo string, log *logx.Logger) bool {
 		{"PLAN.md", "Read GOAL.md, ACCEPTANCE.md and ARCHITECTURE.md in %s. Write PLAN.md in this order: first a walking skeleton, the thinnest path through every module in ARCHITECTURE.md from input to what the user sees, so the product runs end to end early; then an MVP the user can really use (for an emulator: real programs run and can be played in the intended frontend); then deepen correctness and completeness milestone by milestone; polish and exact conformance last. The walking skeleton and the MVP are ACCEPTANCE.md's first milestones, not work before them, and an item carries the label of the ACCEPTANCE.md milestone it delivers (the item that completes ACCEPTANCE M4 is `M4`, so the plan and ACCEPTANCE.md share one numbering; never number items in plan order), a step on the way to a milestone that a later item completes is labelled with that milestone and a letter (`M3a`, `M3b`, then the `M3` that completes it), and an item that serves no single milestone (checks, devops) carries no M label. Also include an early increment that builds a check for each milestone in ACCEPTANCE.md (so progress is measured, not claimed; one small script per milestone, nothing that tests PLAN.md or the loop's own files), one `- [ ] [devops] ...` increment near the start (CI pipeline, a release workflow that publishes binaries to GitHub Releases on a version tag, build from a fresh clone, versioning) and a `- [ ] [ux] ...` increment after each group of milestones once a person can really use the product (a tester runs the real product like a user, judges the experience a person expects from this kind of product, not only the milestones, and reports); the first `[ux]` comes right after the first milestone that gives a person something to use as intended (for an emulator: a real program plays in the intended frontend; for a tool: its main command does its job), never after a skeleton, a headless-only picture or setup work, as `- [ ]` checkboxes that reach the goal, one item per ACCEPTANCE.md milestone in milestone order, and no two items that do the same work or share a check. " + milestoneRule + " Where a milestone's only check is a person (a game plays in the terminal), its item uses the headless proxy check and the `[ux]` item after it has a tester play it in the real frontend like a person, blind to the author's notes; that play is the real check. Just before the last item comes `- [ ] [devops] Release prep: README covers every user-facing feature of GOAL.md, CHANGELOG.md has this goal's section for a version newer than the last release, ARCHITECTURE.md and TRY-IT.md match the code` with a check that the CHANGELOG has a section for the manifest's version. The plan's last item is a milestone of its own, numbered after the last ACCEPTANCE.md milestone: `- [ ] M<n> [ux] Release play: a fresh tester, blind to the author's notes, installs the product the way the README says and uses it like a first-time person (for a game: plays it), and judges whether it is what such a person expects` (no check: the play is the check), so the milestones are not all done before a person could use the release. Then stop."},
 	}
 	goalFile = findGoal(repo)
+	asked := false // the architect, for this goal's plan
 	for _, s := range steps {
 		if s.file == "GOAL.md" {
 			s.file = goalFile
 		}
 		if _, err := os.Stat(repo + "/" + s.file); err == nil {
 			continue
+		}
+		if _, err := os.Stat(repo + "/PLAN.md"); !asked && err != nil && s.file != "verify.sh" && s.file != goalFile && architectModel() != "" && os.Getenv("OPENLOOP_FAST") != "on" {
+			asked = true
+			if architectPlan(repo, log) {
+				planBootstrapped = true
+				if _, err := os.Stat(repo + "/" + s.file); err == nil {
+					continue
+				}
+			}
 		}
 		if s.file == "PLAN.md" && os.Getenv("OPENLOOP_FAST") == "on" && fastStart(repo, log) {
 			continue

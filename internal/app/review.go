@@ -802,6 +802,7 @@ func maybeTriage(repo string, greens *int, log *logx.Logger) {
 		log.Log("lead: dropped %d near-duplicate plan items", n)
 	}
 	gitCommit(repo, "openloop: lead")
+	architectJudge(repo, h, log)
 	if d, err := os.ReadFile(repo + "/DIRECTION.md"); err == nil {
 		for _, l := range strings.Split(string(d), "\n") {
 			if strings.Contains(l, "Focus") {

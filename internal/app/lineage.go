@@ -291,15 +291,7 @@ func consultsPath(repo string) string {
 	return filepath.Join(openloopDir(), "consults-"+filepath.Base(repo))
 }
 
-// consultsToday counts calls made today (one date per line in the state file); an unreadable file counts as spent.
-func consultsToday(repo string) int {
-	p := consultsPath(repo)
-	data, err := os.ReadFile(p)
-	if p == "" || err != nil && !os.IsNotExist(err) {
-		return 1 << 30
-	}
-	return strings.Count(string(data), time.Now().Format("2006-01-02"))
-}
+func consultsToday(repo string) int { return callsToday(consultsPath(repo)) }
 
 // consult asks the outside model (cursor-agent, OPENLOOP_CONSULT_MODEL) for a diagnosis. It never writes code: whatever it
 // changes in the repo is reverted, and the loop itself files its printed answer into HINTS.md and the call into INTERVENTIONS.md.

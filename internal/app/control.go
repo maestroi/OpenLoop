@@ -353,6 +353,9 @@ func (c *controller) endpointFree(name string, env map[string]string) error {
 func providersOf(env map[string]string) []string {
 	out := []string{providerOf(env["OPENLOOP_LADDER"])}
 	models := strings.Split(env["OPENLOOP_LADDER"], ",")
+	if _, claude := claudeArchitect(env["OPENLOOP_MODEL_ARCHITECT"]); !claude {
+		models = append(models, env["OPENLOOP_MODEL_ARCHITECT"])
+	}
 	for _, m := range append(models, env["OPENLOOP_MODEL_PLAN"], env["OPENLOOP_MODEL_REVIEW"], env["OPENLOOP_MODEL_UX"]) {
 		if m = strings.TrimSpace(m); m != "" && !slices.Contains(out, providerOf(m)) {
 			out = append(out, providerOf(m))

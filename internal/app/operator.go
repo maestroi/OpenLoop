@@ -61,8 +61,10 @@ func operatorCallsPath(repo string) string {
 	return filepath.Join(openloopDir(), "operator-"+filepath.Base(repo))
 }
 
-func operatorCallsToday(repo string) int {
-	p := operatorCallsPath(repo)
+func operatorCallsToday(repo string) int { return callsToday(operatorCallsPath(repo)) }
+
+// callsToday counts calls made today (one date per line in the state file); an unreadable file counts as spent.
+func callsToday(p string) int {
 	data, err := os.ReadFile(p)
 	if p == "" || err != nil && !os.IsNotExist(err) {
 		return 1 << 30
@@ -200,6 +202,30 @@ func repoClean(repo string) bool {
 	return err == nil && strings.TrimSpace(string(out)) == ""
 }
 
+// claudeEnv is the environment for Claude Code: a session's, plus the token file when there is one.
+func claudeEnv() []string {
+	env := childEnv(os.Environ())
+	if token := operatorToken(); token != "" {
+		env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+token)
+	}
+	// systemd units often omit ~/.local/bin; put it first so `claude` resolves when OPENLOOP_OPERATOR_CMD is unset.
+	if home, err := os.UserHomeDir(); err == nil {
+		localBin := filepath.Join(home, ".local", "bin")
+		pathSet := false
+		for i, kv := range env {
+			if name, val, ok := strings.Cut(kv, "="); ok && name == "PATH" {
+				env[i] = "PATH=" + localBin + string(os.PathListSeparator) + val
+				pathSet = true
+				break
+			}
+		}
+		if !pathSet {
+			env = append(env, "PATH="+localBin)
+		}
+	}
+	return env
+}
+
 // runOperator calls Claude Code in print mode. Read-only tools only; no git reset (loop may be mid-attempt).
 func runOperator(repo, name, kind, text string) (answer string, err error) {
 	token := operatorToken()
@@ -233,26 +259,7 @@ func runOperator(repo, name, kind, text string) (answer string, err error) {
 		"--permission-prompts", "none",
 	)
 	cmd.Dir = repo
-	env := childEnv(os.Environ())
-	if token != "" {
-		env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+token)
-	}
-	// systemd units often omit ~/.local/bin; put it first so `claude` resolves when OPENLOOP_OPERATOR_CMD is unset.
-	if home, err := os.UserHomeDir(); err == nil {
-		localBin := filepath.Join(home, ".local", "bin")
-		pathSet := false
-		for i, kv := range env {
-			if name, val, ok := strings.Cut(kv, "="); ok && name == "PATH" {
-				env[i] = "PATH=" + localBin + string(os.PathListSeparator) + val
-				pathSet = true
-				break
-			}
-		}
-		if !pathSet {
-			env = append(env, "PATH="+localBin)
-		}
-	}
-	cmd.Env = env
+	cmd.Env = claudeEnv()
 	killGroup(cmd)
 	out, runErr := cmd.Output()
 	raw := tail(string(out), 20000)
