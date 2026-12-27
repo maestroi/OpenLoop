@@ -44,7 +44,8 @@ func TestGuardKeepsAnItemThatBreaksAPassingCheck(t *testing.T) {
 
 	// a check that failed in the same way before the work: not its fault; failing for another reason: its fault
 	os.WriteFile(filepath.Join(repo, "keep.c"), []byte("x\n"), 0644)
-	os.WriteFile(filepath.Join(repo, "why.sh"), []byte("echo run $$; echo 'the section is there'; exit 1\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "why.sh"), []byte("echo took $(date +%N)ms in $(mktemp -u); cat why; exit 1\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "why"), []byte("3 of 9 pass\n"), 0644)
 	os.WriteFile(filepath.Join(repo, "CHECKS.md"), []byte("- old | sh why.sh\n"), 0644)
 	git("add", "-A")
 	git("commit", "-q", "-m", "fails already")
@@ -54,11 +55,18 @@ func TestGuardKeepsAnItemThatBreaksAPassingCheck(t *testing.T) {
 	if why := guardRegressions(repo, base, log); why != "" {
 		t.Fatalf("blamed for a check that failed before: %q", why)
 	}
-	appendCheckRun(repo, checkRun{Check: "old", Commit: "older", Pass: true, Secs: 1})
-	os.WriteFile(filepath.Join(repo, "why.sh"), []byte("echo 'the page is gone'; exit 1\n"), 0644)
-	if why := guardRegressions(repo, base, log); !strings.Contains(why, `check "old"`) {
-		t.Fatalf("a new way to fail is this work's fault, got %q", why)
+	blamed := func(what string, change func()) {
+		t.Helper()
+		appendCheckRun(repo, checkRun{Check: "old", Commit: "older", Pass: true, Secs: 1})
+		change()
+		if why := guardRegressions(repo, base, log); !strings.Contains(why, `check "old"`) {
+			t.Fatalf("%s: this work's fault, got %q", what, why)
+		}
+		git("checkout", "-q", "--", "why", "why.sh")
 	}
+	blamed("fewer pass", func() { os.WriteFile(filepath.Join(repo, "why"), []byte("1 of 9 pass\n"), 0644) })
+	blamed("another script", func() { os.WriteFile(filepath.Join(repo, "why.sh"), []byte("echo 3 of 9 pass; exit 1\n"), 0644) })
+	blamed("it passed right before", func() { appendCheckRun(repo, checkRun{Check: "old", Commit: base, Pass: true, Secs: 1}) })
 }
 
 // Fastest passing checks first, within the budget; a failing or changed check is not a guard.
