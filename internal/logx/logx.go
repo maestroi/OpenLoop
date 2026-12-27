@@ -56,7 +56,7 @@ func (l *Logger) Banner(text string) {
 }
 
 // notable log lines worth a push: the run needs a human, or ended.
-var notableRe = regexp.MustCompile(`^(blocked:|stuck:|stalled:|goal met|lead:|\d+ dead sessions in a row; giving up|attempt [3-9] failed|DONE claimed but)`)
+var notableRe = regexp.MustCompile(`^(blocked:|stuck:|stalled:|goal met|light loop stopped:|lead:|\d+ dead sessions in a row; giving up|attempt [3-9] failed|DONE claimed but)`)
 
 func (l *Logger) notifyIfNotable(msg string) {
 	if l.Project != "" && notableRe.MatchString(msg) {

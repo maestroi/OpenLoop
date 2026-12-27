@@ -241,6 +241,9 @@ func finish(repo string, log *logx.Logger) {
 		return
 	}
 	body := prSummary(newSince(repo, pushRemote()+"/"+base), len(strings.Split(subjects, "\n")))
+	if l := lightReport(repo); l != "" {
+		body = prIntro + " Review before merging; nothing is merged automatically.\n\n" + l
+	}
 	// readRegular refuses a symlink (a session could point TRY-IT.md at a secrets file and publish it in the PR)
 	if try, ok := readRegular(repo + "/TRY-IT.md"); ok && tryItCurrent(repo) {
 		body += "\n\n## Try it yourself\n" + redact.RedactBare(strings.TrimSpace(strings.ToValidUTF8(string(try[:min(len(try), 20000)]), "")))

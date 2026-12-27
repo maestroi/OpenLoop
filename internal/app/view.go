@@ -421,7 +421,11 @@ type proofRow struct {
 // earlier goals (their milestone tags name that goal's milestones).
 func goalChange(repo string) (earlier map[string]bool, at time.Time) {
 	earlier = map[string]bool{}
-	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%H %cI", "--", "GOAL.md").Output()
+	c := goalCommit(repo)
+	if c == "" {
+		return earlier, at
+	}
+	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%H %cI", c).Output()
 	f := strings.Fields(string(out))
 	if err != nil || len(f) != 2 {
 		return earlier, at
@@ -757,7 +761,11 @@ func goalLog(repo string) (log string, cut bool) {
 
 // goalChanged: when GOAL.md last changed (the current goal's start).
 func goalChanged(repo string) (time.Time, bool) {
-	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%cI", "--", "GOAL.md").Output()
+	c := goalCommit(repo)
+	if c == "" {
+		return time.Time{}, false
+	}
+	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%cI", c).Output()
 	if err != nil {
 		return time.Time{}, false
 	}

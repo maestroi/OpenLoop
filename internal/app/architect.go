@@ -37,6 +37,9 @@ func architectMax() int {
 	if n, err := strconv.Atoi(os.Getenv("OPENLOOP_ARCHITECT_MAX")); err == nil && n >= 0 {
 		return n
 	}
+	if os.Getenv("OPENLOOP_LIGHT") == "on" { // one look per round
+		return 3 * defaultArchitectMax
+	}
 	return defaultArchitectMax
 }
 

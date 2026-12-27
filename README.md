@@ -29,6 +29,20 @@ Install: download a binary from Releases, or `go build -o openloop ./cmd/openloo
 6. `NOTES.md` carries failures and diagnoses between sessions. After 10,000 bytes of growth, the next builder item triggers a curator session that distills it into `LESSONS.md`, a playbook of at most 60 lines / 12 KB (where things live, commands that work, dead ends to avoid) that every increment reads first. It may touch only LESSONS.md, its output is redacted, and an oversized result is discarded. After a successful curation all but the last ~8 KB of NOTES.md (whole entries) move to `NOTES-archive.md`, so NOTES.md, which every role reads, stays small. `OPENLOOP_CURATE=off` disables it (and with it the archiving).
 7. When the run ends normally (goal met, stuck, stalled) and `gh` is available, it opens a draft PR for the branch listing the commits and blocked items. It never merges. `OPENLOOP_PR=none` disables.
 
+### Light loop for small goals
+
+Set `OPENLOOP_LIGHT=on` for a goal one session can build. There is no plan, lead, review or QA. One session builds the whole
+goal. Then come rounds: the loop runs `verify.sh`, this goal's checks and the quickest earlier ones; a fresh session uses
+the product like a visitor; Claude (`OPENLOOP_MODEL_ARCHITECT`) looks at up to six of its pictures. One session gets all faults of the round
+together, as symptoms only. A round that finds nothing opens the draft pull request, then every check runs once, earlier
+goals' included. It stops after 4 rounds, or when the same fault comes back twice, and the pull request says what is left.
+
+- A skipped test counts as a fault. The loop reads `--- SKIP: name` (`go test -v`), `test name ... ignored` (cargo) and
+  `SKIPPED: name` (pytest `-rs`, or your own `verify.sh`) in the output of `verify.sh`; a plain `go test` hides its skips.
+  Tests that are already skipped before the build stop the run, because no session can install what the machine lacks.
+- A project with a `PLAN.md` runs the normal loop. A new ticket after the goal is met starts new rounds.
+- `OPENLOOP_MODEL_UX` plays, or else the builder's model. Claude gets 12 calls a day here (`OPENLOOP_ARCHITECT_MAX`).
+
 ### Fast start and check reuse
 
 Set `OPENLOOP_FAST=on` to try one builder session before planning a new goal. An existing plan keeps running. The fast plan starts with independent user testing. It requests checks for milestones in `ACCEPTANCE.md` that lack an active check for this goal, then proceeds to release prep. The builder keeps README.md, CHANGELOG.md and TRY-IT.md current as it goes; release prep checks them and proves them in a fresh clone, with review but no separate QA. Give checks unique names across goals and include the milestone tag, for example `` - **export-roundtrip** (M2): `sh checks/export.sh` ``. The tag associates a check with a milestone. The command determines whether it passes.
