@@ -26,6 +26,7 @@ const (
 	lightMaxRounds = 4
 	lightMaxSeen   = 3 // the same fault for the third time: it came back twice, so another fix is a guess
 	lightPictures  = 6
+	lightMaxBuilds = 3                // sessions for one build, when the first ones are cut off
 	lightBuildTime = 90 * time.Minute // the whole goal in one session; the small Discoveries page took 25 minutes
 )
 
@@ -68,6 +69,7 @@ type lightState struct {
 	Part     int         `json:"part,omitempty"`     // the part being built, from 0 (mode.go: a goal too big for one session)
 	PartBase string      `json:"partBase,omitempty"` // HEAD before that part's build
 	Left     []leftFault `json:"left,omitempty"`     // reports the architect dropped, with its reason
+	Cut      int         `json:"cut,omitempty"`      // build sessions of this part that ended before they were done
 	Asked    bool        `json:"asked,omitempty"`    // the architect was asked once what to do with a run that got stuck
 }
 
@@ -250,7 +252,11 @@ func lightRun(repo string, log *logx.Logger) {
 			} else {
 				log.Log("light loop: one session builds the whole goal")
 			}
-			if !lightWork(repo, st, "build", fmt.Sprintf(lightBuildPrompt, repo)+partNote(parts, st.Part, true), log) {
+			before, cut, prompt := gitHead(repo), st.Cut, fmt.Sprintf(lightBuildPrompt, repo)+partNote(parts, st.Part, true)
+			if cut > 0 {
+				prompt += fmt.Sprintf(lightGoOn, st.PartBase, st.PartBase)
+			}
+			if !lightWork(repo, st, "build", prompt, log) {
 				stop(protectedStays)
 				return
 			}
@@ -258,7 +264,13 @@ func lightRun(repo string, log *logx.Logger) {
 				stop("the build session changed nothing: " + lastSessionErr)
 				return
 			}
-			st.Built = true
+			// the writing goal's build ran out of room halfway, and a round went to a page that was not there yet (2026-12-27)
+			if st.Cut > cut && st.Cut < lightMaxBuilds && gitHead(repo) != before {
+				log.Log("light loop: the build is not finished; a fresh session goes on with it")
+				st.save(repo)
+				continue
+			}
+			st.Built, st.Cut = true, 0
 			st.save(repo)
 		}
 		if len(st.Open) > 0 {
@@ -357,7 +369,10 @@ func lightWork(repo string, st *lightState, what, prompt string, log *logx.Logge
 	st.begin(repo, what, 0)
 	defer st.finish(repo, false)
 	if !lightSession(repo, "solo", modelFor("increment", 0), prompt, log) {
-		log.Log("light loop: the %s session was cut off (%s); the round judges what it left", what, lastSessionErr)
+		log.Log("light loop: the %s session was cut off (%s); what it left stays", what, lastSessionErr)
+		if what == "build" {
+			st.Cut++
+		}
 	}
 	gitCommit(repo, "openloop: light "+what)
 	return st.settle(repo, log)
@@ -725,6 +740,9 @@ const lightBuildPrompt = "Build the goal in GOAL.md, all of it, in this session 
 	"- Update README.md and CHANGELOG.md, and rewrite TRY-IT.md for this goal: " + tryItGuide + "\n" +
 	"- Run ./verify.sh once.\n\n" +
 	"Leave GOAL.md, ACCEPTANCE.md, verify.sh and earlier goals' tests and checks as they are; don't write PLAN.md or DONE. Commit as you go. Don't push, merge or tag."
+
+const lightGoOn = "\n\nA session before you ran out of room while it built this. Its work is in the tree: see `git diff --stat %.12s` and read `git diff %.12s` first, not the whole code again. " +
+	"Go on from there: finish what is missing, check what it claims, and remove what it left behind only to debug."
 
 func lightFixPrompt(repo string, st *lightState) string {
 	return fmt.Sprintf("You are the only builder of this goal in %s. Read GOAL.md (the goal), TOOLS.md, and where present LESSONS.md. It is built; a round of checks and of using it found these faults. "+

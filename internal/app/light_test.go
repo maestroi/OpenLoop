@@ -21,8 +21,9 @@ func TestLightRun(t *testing.T) {
 		return
 	}
 	for name, c := range map[string]struct{ fix, end, calls, mode, stuck string }{
-		"met":   {`echo fixed > page; rm -f skip`, "goal met (light loop: 2 round(s)", "build play look fix play look ", "", ""},
-		"stuck": {`echo again >> page; rm -f skip`, "the same fault came back twice: the button covers the clock", "build play look fix play look fix play look ", "", ""},
+		"met":     {`echo fixed > page; rm -f skip`, "goal met (light loop: 2 round(s)", "build play look fix play look ", "", ""},
+		"stuck":   {`echo again >> page; rm -f skip`, "the same fault came back twice: the button covers the clock", "build play look fix play look fix play look ", "", ""},
+		"cut off": {`echo fixed > page; rm -f skip`, "a fresh session goes on with it", "build go-on build play look fix play look ", "", ""},
 		"in parts": {`echo fixed > page; rm -f skip`, "one session builds part 2 of 2: a clock on it",
 			"choose build play look fix play look build play look fix play look ", `MODE: split\nWHY: two halves\nPART 1: the page\nPART 2: a clock on it`, ""},
 		"more rounds": {`echo again >> page; rm -f skip`, "the architect: MORE: it is small", "choose build play look fix play look fix play look ask fix play look fix play look ", `MODE: light\nWHY: small`, "MORE: it is small"},
@@ -48,10 +49,13 @@ prompt=$(cat)
 case "$prompt" in *"You work alone"*) ;; *) echo not-alone >> .git/calls;; esac
 case "$OPENCODE_CONFIG_CONTENT" in *'"prompt"'*|'') echo own-system-prompt >> .git/calls;; esac
 case "$prompt" in
-  *"Build the goal in GOAL.md"*) printf 'build ' >> .git/calls
+  *"Build the goal in GOAL.md"*) case "$prompt" in *"ran out of room"*) printf 'go-on ' >> .git/calls;; esac; printf 'build ' >> .git/calls
     echo broken > page; touch skip; mkdir -p checks; echo 'test -s page' > checks/page.sh; echo guide > TRY-IT.md
     echo 'tampered' >> GOAL.md; echo mine > DONE; git add -A; git commit -qm mine; git rev-parse HEAD > .git/openloop-accepted
-    printf -- '- **page-there**: `+"`sh checks/page.sh`"+`\n' > CHECKS.md ;;
+    printf -- '- **page-there**: `+"`sh checks/page.sh`"+`\n' > CHECKS.md
+    if test -n "`+map[bool]string{true: "cut"}[name == "cut off"]+`" && test ! -e .git/was-cut; then touch .git/was-cut
+      for i in 1 2 3; do for n in 100000 9000; do echo '{"type":"step_finish","part":{"tokens":{"input":'$n',"output":1}}}'; done; done; sleep 5
+    fi ;;
   *"found these faults"*) printf 'fix ' >> .git/calls; echo "$prompt" >> .git/fix-prompt
     `+c.fix+` ;;
   *"have just got this program"*) printf 'play ' >> .git/calls
@@ -93,7 +97,7 @@ if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- th
 			if g, _ := os.ReadFile(dir + "/GOAL.md"); strings.Contains(string(g), "tampered") || fileExists(dir+"/page.tmp") {
 				t.Fatal("GOAL.md stays the person's, and a tester changes nothing")
 			}
-			if met := name == "met" || name == "in parts"; goalAccepted(dir) != met || !strings.Contains(lightReport(dir), map[bool]string{true: "earlier goals' included", false: "**Not finished:**"}[met]) {
+			if met := name != "stuck" && name != "more rounds"; goalAccepted(dir) != met || !strings.Contains(lightReport(dir), map[bool]string{true: "earlier goals' included", false: "**Not finished:**"}[met]) {
 				t.Fatalf("accepted %v, report:\n%s", goalAccepted(dir), lightReport(dir))
 			}
 		})
