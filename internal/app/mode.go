@@ -153,9 +153,10 @@ func lightStuck(repo string, st *lightState, why string, log *logx.Logger) strin
 	}
 	st.Asked = true
 	st.save(repo)
-	h := gitHead(repo)
+	st.Before, st.Branch, st.Judging = gitHead(repo), currentBranch(repo), true
+	st.save(repo)
 	reply, err := askArchitect(repo, fmt.Sprintf(stuckPrompt, redact.Redact(why), redact.Redact(st.list(st.Open)), strings.Join(st.Rounds, "\n- ")), nil, log)
-	gitReset(repo, h)
+	st.settle(repo, log) // read-only by contract; enforced here
 	if err != nil {
 		log.Log("WARN light loop got stuck and the architect could not say how to go on: %v", err)
 		return ""

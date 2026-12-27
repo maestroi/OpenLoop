@@ -44,10 +44,11 @@ func lightSift(repo string, st *lightState, found []lightFault, log *logx.Logger
 	for i, f := range found {
 		list += fmt.Sprintf("%d. %s\n", i+1, strings.ReplaceAll(redact.Redact(f.Text), "\n", "\n   "))
 	}
-	h := gitHead(repo)
 	files := strings.Join(strings.Fields(gitOut(repo, "diff", "--name-only", st.Base, "HEAD")), ", ")
+	st.Before, st.Branch, st.Judging = gitHead(repo), currentBranch(repo), true // a run that dies in this call is cleaned up at the next start
+	st.save(repo)
 	reply, err := askArchitect(repo, fmt.Sprintf(siftPrompt, head(files, 3000), list), nil, log)
-	gitReset(repo, h) // read-only by contract; enforced here
+	st.settle(repo, log) // read-only by contract; enforced here
 	if err != nil {
 		log.Log("WARN light loop: nobody sifted the faults: %v", err)
 		return found

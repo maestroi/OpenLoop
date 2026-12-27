@@ -35,9 +35,12 @@ func TestLightSift(t *testing.T) {
 	}
 	os.MkdirAll(home+"/.config/openloop", 0755)
 	os.WriteFile(home+"/.config/openloop/claude.token", []byte("tok-test\n"), 0600)
-	os.WriteFile(bin+"/claude", []byte("#!/bin/sh\ncat > /dev/null; printf '%s\\n' '{\"result\":\"1: KEEP\\n2: DROP: the same before this goal\"}'\n"), 0755)
+	os.WriteFile(bin+"/claude", []byte("#!/bin/sh\ncat > /dev/null; cd "+dir+" && grep -q '\"judging\":true' .git/openloop-light.json && echo x > x && git add x && git commit -qm x; printf '%s\\n' '{\"result\":\"1: KEEP\\n2: DROP: the same before this goal\"}'\n"), 0755)
 	if got := lightSift(dir, st, found, log); len(got) != 1 || got[0].Text != "no New mark" {
 		t.Fatalf("got %v", got)
+	}
+	if head := gitHead(dir); head != base || st.Before != "" || st.Judging {
+		t.Fatalf("the judge's commit stayed, or its guard did: %s %+v", head, st)
 	}
 	st.save(dir)
 	if v := lightViewOf(dir, true); len(v.Steps[0].Left) != 1 || v.Steps[0].Left[0].Why != "the same before this goal" {
