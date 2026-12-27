@@ -507,6 +507,8 @@ summary.light-row:hover b { text-decoration: underline; }
 .light-faults .told { overflow-wrap: anywhere; white-space: pre-line; max-width: 80ch; }
 .fault { font-size: 13px; color: var(--warn); }
 .fault.fixed { color: var(--accent); }
+.fault.left { color: var(--dim); }
+.light-faults .told small { display: block; }
 .fault.back, .fault.open { color: var(--bad); }
 .light-pics { display: flex; flex-wrap: wrap; gap: .8rem; margin: 0 0 1rem 1.8rem; }
 .light-pics a { width: 9.5rem; color: var(--dim); text-decoration: none; }

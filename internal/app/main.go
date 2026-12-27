@@ -1541,12 +1541,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	}
 	scope := sessionScope(cmd.Process.Pid)
 	var opts []func(*stats)
-	if name == "analyze" || name == "review" || name == "qa" || name == "play" { // read-only roles: no edits is their normal state
-		opts = append(opts, func(s *stats) { s.noEditLimit = 1 << 30 })
-	}
-	if name == "handoff" { // answer from memory: the first tool call ends it
-		opts = append(opts, func(s *stats) { s.noEditLimit = 1 })
-	}
+	opts = append(opts, func(s *stats) { s.noEditLimit = noEditLimitFor(name) })
 	if name == "increment" { // green increments peak far below this; past it a small model drifts (run 2: pass median 28k, fail 84k; run 3 green median ~40k)
 		cap := incrementCap()
 		opts = append(opts, func(s *stats) { s.ctxCap = cap })

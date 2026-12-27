@@ -17,7 +17,7 @@ export interface GoalView { nn: string; slug: string; finished: string; pr: stri
 export interface LightFault { text: string; state: 'open' | 'fixing' | 'fixed' | 'back' }
 export interface LightStep {
   kind: 'build' | 'round' | 'fix' | 'checks'; n?: number; part: number; start?: number; end?: number
-  state: 'running' | 'done' | 'cut'; faults: LightFault[]; pics: string[]; blind?: boolean; note?: string
+  state: 'running' | 'done' | 'cut'; faults: LightFault[]; pics: string[]; left?: { text: string; why: string }[]; blind?: boolean; note?: string
 }
 export interface LightView { line: string; round: number; max: number; end?: string; parts?: string[]; part: number; steps: LightStep[] }
 export interface ModeView { mode: 'light' | 'plan'; why?: string; by: 'architect' | 'person'; parts?: string[] }

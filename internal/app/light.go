@@ -67,6 +67,7 @@ type lightState struct {
 	Steps    []lightStep `json:"steps,omitempty"`    // what it did, for the web page
 	Part     int         `json:"part,omitempty"`     // the part being built, from 0 (mode.go: a goal too big for one session)
 	PartBase string      `json:"partBase,omitempty"` // HEAD before that part's build
+	Left     []leftFault `json:"left,omitempty"`     // reports the architect dropped, with its reason
 	Asked    bool        `json:"asked,omitempty"`    // the architect was asked once what to do with a run that got stuck
 }
 
@@ -81,6 +82,8 @@ type lightStep struct {
 	Texts  []string `json:"texts,omitempty"`  // as they were told here
 	Pics   string   `json:"pics,omitempty"`   // the folder of its pictures, under the evidence folder
 	Blind  bool     `json:"blind,omitempty"`
+
+	Left []leftFault `json:"left,omitempty"` // reported here and dropped
 }
 
 func (st *lightState) begin(repo, kind string, n int) {
@@ -273,7 +276,7 @@ func lightRun(repo string, log *logx.Logger) {
 			stop("the tester gave no verdict twice, so nobody has used the result: " + lastSessionErr)
 			return
 		}
-		found = append(append(found, played...), lightTickets(repo, st, log)...)
+		found = append(append(found, lightSift(repo, st, played, log)...), lightTickets(repo, st, log)...)
 		st.Round++
 		st.record(found)
 		st.Rounds = append(st.Rounds, fmt.Sprintf("%d fault(s)", len(st.Open)))
@@ -519,6 +522,12 @@ func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, boo
 	if len(st.Faults) > 0 {
 		earlier = st.list(nil)
 	}
+	for i, l := range st.Left {
+		if i == 0 {
+			earlier += "\nReported before and left as they are, so don't report them again:\n"
+		}
+		earlier += "- " + firstLine(l.Text) + " (" + l.Why + ")\n"
+	}
 	os.Remove(filepath.Join(repo, lightEarlier))
 	os.WriteFile(filepath.Join(repo, lightEarlier), []byte(earlier), 0644)
 	for try := 0; try < 2; try++ {
@@ -687,6 +696,12 @@ func lightReport(repo string) string {
 		s += "\nStill wrong:\n"
 		for _, i := range st.Open {
 			s += "- " + firstLine(redact.RedactBare(st.Faults[i].Text)) + "\n"
+		}
+	}
+	if len(st.Left) > 0 {
+		s += "\nReported by a tester and left as it is:\n"
+		for _, l := range st.Left {
+			s += "- " + firstLine(redact.RedactBare(l.Text)) + " (" + redact.RedactBare(l.Why) + ")\n"
 		}
 	}
 	s += "\n## How it got there\nOne session built it. Each round then ran the checks and a fresh play, and one session fixed what it found:\n"

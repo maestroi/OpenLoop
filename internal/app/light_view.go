@@ -28,6 +28,7 @@ type lightStepView struct {
 	State  string           `json:"state"` // running | done | cut
 	Faults []lightFaultView `json:"faults"`
 	Pics   []string         `json:"pics"`
+	Left   []leftFault      `json:"left,omitempty"` // reported and dropped, with the reason
 	Blind  bool             `json:"blind,omitempty"`
 	Note   string           `json:"note,omitempty"` // a round from before the steps were kept
 }
@@ -64,6 +65,9 @@ func lightViewOf(repo string, running bool) *lightView {
 			if k < len(s.Texts) {
 				sv.Faults = append(sv.Faults, lightFaultView{redact.RedactBare(s.Texts[k]), faultState(st.Steps[i+1:], f, running)})
 			}
+		}
+		for _, l := range s.Left {
+			sv.Left = append(sv.Left, leftFault{redact.RedactBare(l.Text), redact.RedactBare(l.Why)})
 		}
 		if s.Pics != "" {
 			for _, p := range lightPics(filepath.Join(evidenceRoot(repo), filepath.Clean("/"+s.Pics))) {

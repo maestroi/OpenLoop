@@ -9,7 +9,7 @@ const light: any = {
     { kind: 'build', part: 0, start: 1000, end: 2500, state: 'done', faults: [], pics: [] },
     { kind: 'round', n: 1, part: 0, start: 2500, end: 3580, state: 'done', pics: ['ux/a/look-1-phone-open.png'],
       faults: [{ text: 'the button covers the clock', state: 'fixed' }, { text: 'no New mark', state: 'back' }] },
-    { kind: 'fix', part: 0, start: 3580, end: 3980, state: 'done', faults: [], pics: [] },
+    { kind: 'fix', part: 0, start: 3580, end: 3980, state: 'done', faults: [], pics: [], left: [{ text: 'names are cut', why: 'the same before' }] },
     { kind: 'round', n: 2, part: 0, start: 3980, state: 'running', faults: [], pics: [] },
   ],
 }
@@ -32,7 +32,7 @@ describe('LightCard', () => {
     expect(rows[0]).toContain('Build'); expect(rows[0]).toContain('25m00s')
     expect(rows[1]).toContain('2 faults')
     expect(rows[3]).toContain('Round 2'); expect(rows[3]).toContain('a visitor tries it')
-    expect(w.findAll('.light-faults li').map((l) => l.text())).toEqual(['fixed the button covers the clock', 'came back no New mark'])
+    expect(w.findAll('.light-faults li').map((l) => l.text())).toEqual(['fixed the button covers the clock', 'came back no New mark', 'left as is names are cut Why: the same before'])
     expect(w.find('.light-pics img').attributes()).toMatchObject({ src: '/evidence?p=oe&f=ux%2Fa%2Flook-1-phone-open.png', alt: 'phone open' })
     w.unmount()
   })

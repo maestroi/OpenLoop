@@ -26,10 +26,11 @@ function result(s: LightStep, i: number): string {
 }
 // the step whose faults a fix works on
 const last = (i: number) => props.light.steps.slice(0, i).reverse().find((s) => s.kind === 'round' || s.kind === 'checks')
+const opens = (s: LightStep) => !!(s.faults.length || s.pics.length || s.left?.length)
 const faultLabel = { open: 'open', fixing: 'being fixed', fixed: 'fixed', back: 'came back' }
 const img = (f: string) => `/evidence?p=${encodeURIComponent(props.o.name)}&f=${encodeURIComponent(f)}`
 const picName = (f: string) => f.replace(/^.*\//, '').replace(/^look-\d+-/, '').replace(/\.\w+$/, '').replace(/[-_]/g, ' ')
-const newest = computed(() => props.light.steps.reduce((at, s, i) => (s.faults.length || s.pics.length ? i : at), -1))
+const newest = computed(() => props.light.steps.reduce((at, s, i) => (opens(s) ? i : at), -1))
 const canPlan = computed(() => isAdmin() && props.light.end !== 'met' && props.o.mode?.mode !== 'plan')
 
 const msg = ref('')
@@ -57,8 +58,8 @@ async function fullPlan() {
     <ol class="light-steps">
       <li v-for="(s, i) in light.steps" :key="i" :class="s.state">
         <p v-if="parts.length > 1 && s.kind === 'build'" class="light-part">Part {{ s.part + 1 }}</p>
-        <component :is="s.faults.length || s.pics.length ? 'details' : 'div'" class="light-step" :open="i === newest || undefined">
-          <component :is="s.faults.length || s.pics.length ? 'summary' : 'div'" class="light-row">
+        <component :is="opens(s) ? 'details' : 'div'" class="light-step" :open="i === newest || undefined">
+          <component :is="opens(s) ? 'summary' : 'div'" class="light-row">
             <span class="mark" :title="s.state">{{ mark(s) }}</span>
             <b>{{ title(s) }}</b>
             <span class="what">{{ result(s, i) }}</span>
@@ -66,6 +67,9 @@ async function fullPlan() {
           </component>
           <ul v-if="s.faults.length" class="light-faults">
             <li v-for="(f, k) in s.faults" :key="k"><span class="fault" :class="f.state">{{ faultLabel[f.state] }}</span> <span class="told">{{ f.text }}</span></li>
+          </ul>
+          <ul v-if="s.left?.length" class="light-faults">
+            <li v-for="(f, k) in s.left" :key="k"><span class="fault left">left as is</span> <span class="told">{{ f.text }} <small class="dim">Why: {{ f.why }}</small></span></li>
           </ul>
           <div v-if="s.pics.length" class="light-pics">
             <a v-for="p in s.pics" :key="p" :href="img(p)" target="_blank" rel="noopener"><img :src="img(p)" :alt="picName(p)" loading="lazy" /><small>{{ picName(p) }}</small></a>

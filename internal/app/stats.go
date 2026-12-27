@@ -100,6 +100,19 @@ const (
 	maxNoEditing = 50 // tool calls without any edit = exploring, not fixing
 )
 
+// noEditLimitFor is how many tool calls in a row a session may make without an edit.
+func noEditLimitFor(name string) int {
+	switch name {
+	case "analyze", "review", "qa", "play": // read-only roles: no edits is their normal state
+		return 1 << 30
+	case "handoff": // answer from memory: the first tool call ends it
+		return 1
+	case "solo": // the light loop builds a whole goal at once and reads for it first: the writing goal was stopped after 5 of its 90 minutes (2026-12-27)
+		return 4 * maxNoEditing
+	}
+	return maxNoEditing
+}
+
 // thrash reports why a session looks hopeless, from its tool-call stream alone. Identical calls in a row are not
 // counted: that guard was for a model sampled at the wrong temperature, and it stopped sessions polling a long gate.
 func (s *stats) thrash(tool, input string) string {

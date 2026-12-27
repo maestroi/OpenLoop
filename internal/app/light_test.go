@@ -67,6 +67,7 @@ esac
 prompt=$(cat)
 case "$prompt" in
   "Decide how this goal gets built"*) printf 'choose ' >> .git/calls; printf '%s\n' '{"result":"`+c.mode+`"}'; exit;;
+  *"This is its list of faults"*) echo '{"result":"1: KEEP"}'; exit;;
   *"It got stuck"*) printf 'ask ' >> .git/calls; printf '%s\n' '{"result":"`+c.stuck+`"}'; exit;;
 esac
 printf 'look ' >> .git/calls
