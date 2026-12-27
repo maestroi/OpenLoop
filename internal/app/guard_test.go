@@ -41,6 +41,24 @@ func TestGuardKeepsAnItemThatBreaksAPassingCheck(t *testing.T) {
 	if !strings.Contains(why, `check "keep"`) || strings.Contains(why, `check "other"`) {
 		t.Fatalf("want only the broken check named, got %q", why)
 	}
+
+	// a check that failed in the same way before the work: not its fault; failing for another reason: its fault
+	os.WriteFile(filepath.Join(repo, "keep.c"), []byte("x\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "why.sh"), []byte("echo run $$; echo 'the section is there'; exit 1\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "CHECKS.md"), []byte("- old | sh why.sh\n"), 0644)
+	git("add", "-A")
+	git("commit", "-q", "-m", "fails already")
+	base = gitHead(repo)
+	appendCheckRun(repo, checkRun{Check: "old", Commit: "older", Pass: true, Secs: 1})
+	os.WriteFile(filepath.Join(repo, "main.c"), []byte("z\n"), 0644)
+	if why := guardRegressions(repo, base, log); why != "" {
+		t.Fatalf("blamed for a check that failed before: %q", why)
+	}
+	appendCheckRun(repo, checkRun{Check: "old", Commit: "older", Pass: true, Secs: 1})
+	os.WriteFile(filepath.Join(repo, "why.sh"), []byte("echo 'the page is gone'; exit 1\n"), 0644)
+	if why := guardRegressions(repo, base, log); !strings.Contains(why, `check "old"`) {
+		t.Fatalf("a new way to fail is this work's fault, got %q", why)
+	}
 }
 
 // Fastest passing checks first, within the budget; a failing or changed check is not a guard.

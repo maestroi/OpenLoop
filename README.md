@@ -42,6 +42,7 @@ goals' included. It stops after 4 rounds, or when the same fault comes back twic
   Tests that are already skipped before the build stop the run, because no session can install what the machine lacks.
 - A project with a `PLAN.md` runs the normal loop. A new ticket after the goal is met starts new rounds.
 - Its sessions keep opencode's own system prompt; pushing, merging and releasing stay blocked. The build gets 90 minutes.
+- An earlier check that already failed in the same way before the goal does not count against it; the pull request names it.
 - `OPENLOOP_MODEL_UX` plays, or else the builder's model. Claude gets 12 calls a day here (`OPENLOOP_ARCHITECT_MAX`).
 
 ### Fast start and check reuse

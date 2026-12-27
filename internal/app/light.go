@@ -53,6 +53,7 @@ type lightState struct {
 	Branch  string       `json:"branch,omitempty"`  // the branch Before is on
 	Judging bool         `json:"judging,omitempty"` // that session was a tester or Claude: nothing of it stays
 	Blind   bool         `json:"blind,omitempty"`   // nobody looked at the last round's pictures
+	Old     []string     `json:"old,omitempty"`     // earlier checks that failed before this goal too
 	End     string       `json:"end,omitempty"`     // "met", or why it stopped
 }
 
@@ -523,7 +524,13 @@ func lightDone(repo string, st *lightState, log *logx.Logger) (failed []lightFau
 	log.Log("light loop: the round found nothing; running every check once, earlier goals' included (this can take a while)")
 	done := liveWork(repo, "done gate", "light loop: running every check, earlier goals' included (no model; this can take a while)")
 	defer done()
+	st.Old = nil
 	for _, c := range failingChecks(repo) {
+		if failedBefore(repo, st.Base, c, latestRuns(readCheckRuns(repo, 5000))[c.Name].Tail) {
+			log.Log("light loop: %s failed before this goal too, in the same way: left as it is, and named in the pull request", c.Name)
+			st.Old = append(st.Old, c.Name)
+			continue
+		}
 		failed = append(failed, lightFault{Key: "check " + c.Name, Text: redact.Redact(checkFault(repo, c))})
 	}
 	switch v := ciWait(repo); {
@@ -577,7 +584,13 @@ func lightReport(repo string) string {
 	s := "## Result\n"
 	switch st.End {
 	case "met":
-		s += "The last round of checks and play found nothing, and every check passes, earlier goals' included.\n"
+		s += "The last round of checks and play found nothing, and every check passes, earlier goals' included"
+		if len(st.Old) > 0 {
+			s += ", except for these, which failed before this goal too:\n- " + strings.Join(st.Old, "\n- ")
+		} else {
+			s += "."
+		}
+		s += "\n"
 	case "":
 		s += "Ready to try. The full set of checks, earlier goals' included, is still running; this text changes when it is done.\n"
 	default:

@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"openloop/internal/logx"
+	"openloop/internal/redact"
 )
 
 // The regression guard: before an item goes green, the loop re-runs what passed before the item and must still pass.
@@ -79,6 +81,35 @@ func guardChecks(repo, base string) []check {
 	}
 	return out
 }
+
+// failedBefore: the check failed at base already, and with the same last words. Its last recorded pass can be from an older
+// commit: OpenEmergence's release check "no Unreleased section" had passed at the release, main got that section by hand,
+// and the next goal, which asks for it, was blamed twice (2026-12-27). It runs in a clone, which lacks what git does not
+// track; a failure for that reason ends in other words, so it excuses nothing. Can't tell: false.
+func failedBefore(repo, base string, c check, out string) bool {
+	if base == "" || !strings.Contains(gitOut(repo, "show", base+":CHECKS.md"), c.Cmd) {
+		return false
+	}
+	dir, err := os.MkdirTemp("", "openloop-before-")
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(dir)
+	if exec.Command("git", "clone", "-q", "--no-checkout", repo, dir).Run() != nil ||
+		exec.Command("git", "-C", dir, "checkout", "-q", "--detach", base).Run() != nil {
+		return false
+	}
+	ok, was := runCheckOut(dir, c.Cmd)
+	return !ok && lastWords(was) != "" && lastWords(was) == lastWords(out)
+}
+
+// lastWords is the end of a check's output without what differs between two runs of the same failure.
+func lastWords(out string) string {
+	lines := strings.Split(strings.TrimSpace(redact.Redact(out)), "\n")
+	return numberRe.ReplaceAllString(strings.Join(lines[max(0, len(lines)-3):], "\n"), "0")
+}
+
+var numberRe = regexp.MustCompile(`[0-9]+`)
 
 // closeGuard returns why the item may not close: a retirement written since itemBase that retires nothing, or something
 // that passed before the session and fails now.
@@ -216,6 +247,10 @@ func guardRegressions(repo, base string, log *logx.Logger) string {
 		}
 		if !ok && passesOnceTagged(repo, c.Cmd) {
 			ok = true // only the release tag OpenLoop places after the merge is missing, as the DONE gate allows (qwen8080's 0.5.0 bump failed m13's tag clause)
+		}
+		if !ok && failedBefore(repo, base, c, out) {
+			log.Log("guard: %s fails on the code from before this work too, in the same way: not counted against it", c.Name)
+			continue
 		}
 		if !ok {
 			broke = append(broke, fmt.Sprintf("check %q (`%s`) passed before this item and fails now:\n%s", c.Name, c.Cmd, tail(out, 400)))
