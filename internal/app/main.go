@@ -1295,6 +1295,9 @@ func timeoutFor(name string) time.Duration {
 	case "increment":
 		return incrementTimeout
 	case "solo":
+		if curIncrement == "light loop: build" {
+			return lightBuildTime
+		}
 		return 45 * time.Minute // the fast path's cap: past it the full loop takes over
 	case "play": // the light loop's tester
 		return 30 * time.Minute
@@ -1501,7 +1504,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
-	agArgs, agEnv := agentArgs()
+	agArgs, agEnv := agentArgs(!lightMode(repo))
 	// --standalone: a private server per session. Without it, run attaches to opencode's shared background service if one
 	// is up (any `opencode session …` call starts it), and that service never saw our agent config: "Agent not found".
 	args := append(append(append(append([]string{"run", "--standalone"}, modelArgs(model)...), agArgs...), extra...), "--format", "json", "--auto")

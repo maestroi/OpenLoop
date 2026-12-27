@@ -41,6 +41,7 @@ goals' included. It stops after 4 rounds, or when the same fault comes back twic
   `SKIPPED: name` (pytest `-rs`, or your own `verify.sh`) in the output of `verify.sh`; a plain `go test` hides its skips.
   Tests that are already skipped before the build stop the run, because no session can install what the machine lacks.
 - A project with a `PLAN.md` runs the normal loop. A new ticket after the goal is met starts new rounds.
+- Its sessions keep opencode's own system prompt; pushing, merging and releasing stay blocked. The build gets 90 minutes.
 - `OPENLOOP_MODEL_UX` plays, or else the builder's model. Claude gets 12 calls a day here (`OPENLOOP_ARCHITECT_MAX`).
 
 ### Fast start and check reuse
@@ -88,7 +89,7 @@ The loop only needs `opencode` and a reachable OpenAI-compatible endpoint, so it
 
 - On the GPU box: `llama-server --host 0.0.0.0 --api-key <key> ...`. On the VM, set the provider's `options.baseURL` in `~/.config/opencode/opencode.json` to `http://<gpu-box>:8002/v1` (and its `apiKey`).
 - Before every session openloop checks `<baseURL>/models` (override with `OPENLOOP_MODEL_URL`; any HTTP answer below 500 counts as up). If the server is down it waits up to 30 min, then the session counts as a dead one and the usual backoff applies.
-- Sessions run as opencode agent `openloop` (passed in `OPENCODE_CONFIG_CONTENT`): a short unattended-loop system prompt instead of opencode's generic one, without the question/subagent/skill/Code Mode tools (~6.5k tokens of fixed prompt down to ~2.2k). `OPENLOOP_AGENT=off` runs the default agent, for an A/B baseline. Plugins in the opencode config still add their own prompts, so keep coding-style plugins out of the loop user's config: they compete with GOAL.md and LESSONS.md.
+- Sessions run as opencode agent `openloop` (passed in `OPENCODE_CONFIG_CONTENT`): a short unattended-loop system prompt instead of opencode's generic one (the light loop keeps opencode's), without the question/subagent/skill/Code Mode tools (~6.5k tokens of fixed prompt down to ~2.2k). `OPENLOOP_AGENT=off` runs the default agent, for an A/B baseline. Plugins in the opencode config still add their own prompts, so keep coding-style plugins out of the loop user's config: they compete with GOAL.md and LESSONS.md.
 - Give the VM a deploy key scoped to the one repo rather than your main GitHub credentials: sessions run with `--auto`, i.e. unprompted shell access.
 
 ## Status page

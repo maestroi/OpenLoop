@@ -26,6 +26,7 @@ const (
 	lightMaxRounds = 4
 	lightMaxSeen   = 3 // the same fault for the third time: it came back twice, so another fix is a guess
 	lightPictures  = 6
+	lightBuildTime = 90 * time.Minute // the whole goal in one session; the small Discoveries page took 25 minutes
 )
 
 // lightMode: the switch is on and this goal has no PLAN.md. A plan, also one a person adds, runs the normal loop.
@@ -241,6 +242,7 @@ func lightRun(repo string, log *logx.Logger) {
 
 // lightSession runs one session, waiting out a model that is down. False: it was cut off or aborted, its commits stay.
 func lightSession(repo, name, model, prompt string, log *logx.Logger) bool {
+	prompt += lightAlone
 	for bad := 0; ; {
 		h, start := gitHead(repo), time.Now()
 		if runSession(repo, name, model, prompt, log) {
@@ -263,7 +265,7 @@ const protectedStays = "a session changed a file only a person may change (GOAL.
 // a file only a person may change is still changed after it.
 func lightWork(repo string, st *lightState, what, prompt string, log *logx.Logger) bool {
 	defer func(prev string) { curIncrement = prev }(curIncrement)
-	curIncrement = "light loop: " + what
+	curIncrement = "light loop: " + what // timeoutFor knows the build by it
 	st.Before, st.Branch = gitHead(repo), currentBranch(repo)
 	st.save(repo)
 	if !lightSession(repo, "solo", modelFor("increment", 0), prompt, log) {
@@ -594,15 +596,20 @@ func lightReport(repo string) string {
 	return s
 }
 
-const lightBuildPrompt = "You are the only builder of this goal in %s. Read GOAL.md (the goal), TOOLS.md, and where present REFERENCES.md, HINTS.md, " +
-	"LESSONS.md and ARCHITECTURE.md; anything under goals/ is an earlier goal. Then read the code this touches, and build the whole goal in this session: " +
-	"everything under \"Success looks like\" and \"Done means\" has to hold. If part of it is there already, find out what really works and go on from there. " +
-	"While you build, run only the tests that touch your work; run ./verify.sh once at the end. Then use the result yourself the way a person would, and fix what is wrong. " +
-	"Add one check per outcome of the goal: a small script under checks/ that exits 0 exactly when the outcome holds, judged on the running product, " +
-	"never needing a merge, a tag or a release, listed in CHECKS.md as `- **unique-name**: `sh checks/unique-name.sh`` (the name and the file must be new). " +
-	"Bring the docs up to date: README.md, CHANGELOG.md (a section for this goal), and TRY-IT.md, rewritten for this goal: " + tryItGuide + " " +
-	"Leave GOAL.md, ACCEPTANCE.md, verify.sh and earlier goals' tests and checks as they are. Don't write PLAN.md or DONE. Commit as you go, with messages that say what changed. " +
-	"Don't push, merge or tag. Others will use and judge the result next."
+// lightAlone goes with every light session: these run on opencode's own system prompt, written for a person at the
+// keyboard. That prompt built the Discoveries page in 8 minutes; what it lacks is that nobody is there (2026-12-27).
+const lightAlone = "\n\nYou work alone: nobody reads along or can answer a question, so decide yourself and finish. Stay inside the project's folder and the temporary folder. " +
+	"Stop only processes you started, by the PID you got for them ($!), never by name or pattern: the program that runs you has the same user."
+
+const lightBuildPrompt = "Build the goal in GOAL.md, all of it, in this session (project in %s). Read GOAL.md and the code it touches, and start. " +
+	"TOOLS.md says what is installed; LESSONS.md, HINTS.md, REFERENCES.md and ARCHITECTURE.md, where present, are for looking something up: search them, don't read them through. " +
+	"If part of the goal is there already, go on from what really works.\n\n" +
+	"While you build, run only the tests that touch your work. When it is built, use it the way a person would and fix what is wrong. Then:\n" +
+	"- Add one small script per outcome under checks/, with a new name, that exits 0 exactly when the outcome holds on the running product (never needing a merge, tag or release). " +
+	"List it in CHECKS.md as `- **unique-name**: `sh checks/unique-name.sh``.\n" +
+	"- Update README.md and CHANGELOG.md, and rewrite TRY-IT.md for this goal: " + tryItGuide + "\n" +
+	"- Run ./verify.sh once.\n\n" +
+	"Leave GOAL.md, ACCEPTANCE.md, verify.sh and earlier goals' tests and checks as they are; don't write PLAN.md or DONE. Commit as you go. Don't push, merge or tag."
 
 func lightFixPrompt(repo string, st *lightState) string {
 	return fmt.Sprintf("You are the only builder of this goal in %s. Read GOAL.md (the goal), TOOLS.md, and where present LESSONS.md. It is built; a round of checks and of using it found these faults. "+

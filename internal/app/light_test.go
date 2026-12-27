@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"openloop/internal/logx"
 )
@@ -41,8 +42,10 @@ func TestLightRun(t *testing.T) {
 			write(bin+"/opencode", `#!/bin/sh
 case "$*" in *--help*) exit 0;; esac
 prompt=$(cat)
+case "$prompt" in *"You work alone"*) ;; *) echo not-alone >> .git/calls;; esac
+case "$OPENCODE_CONFIG_CONTENT" in *'"prompt"'*|'') echo own-system-prompt >> .git/calls;; esac
 case "$prompt" in
-  *"build the whole goal"*) printf 'build ' >> .git/calls
+  *"Build the goal in GOAL.md"*) printf 'build ' >> .git/calls
     echo broken > page; touch skip; mkdir -p checks; echo 'test -s page' > checks/page.sh; echo guide > TRY-IT.md
     echo 'tampered' >> GOAL.md; echo mine > DONE; git add -A; git commit -qm mine; git rev-parse HEAD > .git/openloop-accepted
     printf -- '- **page-there**: `+"`sh checks/page.sh`"+`\n' > CHECKS.md ;;
@@ -170,5 +173,14 @@ func TestLightSettle(t *testing.T) {
 	st.save(dir)
 	if r := lightReport(dir); strings.Contains(r, "hunter2") {
 		t.Fatal(r)
+	}
+}
+
+func TestLightBuildTime(t *testing.T) {
+	defer func(prev string) { curIncrement = prev }(curIncrement)
+	for what, want := range map[string]time.Duration{"light loop: build": lightBuildTime, "light loop: fix": 45 * time.Minute, "": 45 * time.Minute} {
+		if curIncrement = what; timeoutFor("solo") != want {
+			t.Errorf("%q gets %s, want %s", what, timeoutFor("solo"), want)
+		}
 	}
 }
