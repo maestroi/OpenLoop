@@ -683,15 +683,21 @@ func lightDone(repo string, st *lightState, log *logx.Logger) (failed []lightFau
 	defer done()
 	st.Old = nil
 	ci, only := "", []string(nil)
+	var red []check
 	if hasCIList(repo) { // GitHub runs them side by side: only what it did not prove is left for this machine
 		log.Log("light loop: waiting for GitHub, which runs the project's checks on several machines")
+		pushNow(repo)
+		here := onlyHere(repo)
+		if len(here) > 0 { // GitHub works meanwhile
+			red = failingChecks(repo, here...)
+		}
 		ci = ciWait(repo)
 		only = notOnCI(repo, ciPassed(repo, st.Base, candidate, log))
 		log.Log("light loop: %d of %d checks passed on GitHub; the other %d run here", len(acceptanceChecks(repo))-len(only), len(acceptanceChecks(repo)), len(only))
+		only = slices.DeleteFunc(only, func(n string) bool { return slices.Contains(here, n) })
 	}
-	var red []check
 	if !hasCIList(repo) || len(only) > 0 { // no names at all would mean every check
-		red = failingChecks(repo, only...)
+		red = append(red, failingChecks(repo, only...)...)
 	}
 	if ci == "" {
 		ci = ciWait(repo)
@@ -815,7 +821,7 @@ func lightFixPrompt(repo string, st *lightState) string {
 
 const lightPlayPrompt = "You have just got this program (project in %s) and want to use it. Someone says it is finished; don't believe that. Read GOAL.md, README.md, TRY-IT.md and the tool list in TOOLS.md, " +
 	"but no source, tests, NOTES.md or git log: they hold the builder's assumptions. Start the real product and use it like a visitor, for about 40 tool calls. " +
-	"Run `date` first: you are stopped after 30 minutes, so write your findings (the file FAULTS, below) once 20 have passed, whether you are done or not. So see every outcome once before you go deep into one:\n" +
+	"Leave verify.sh, the tests and the scripts under checks/ alone: they are run apart from you. Run `date` first: you are stopped after 30 minutes, so write your findings (the file FAULTS, below) once 20 have passed, whether you are done or not. So see every outcome once before you go deep into one:\n" +
 	"- Go through every outcome under GOAL.md's \"Success looks like\" and see it happen yourself.\n" +
 	"- Press every new control, and the ones next to it. Do things in an order the builder may not have thought of: twice, halfway, back again.\n" +
 	"- Stop it and start it again, and see what it still knows. If it keeps files or saves, also try one made by the version before this goal " +

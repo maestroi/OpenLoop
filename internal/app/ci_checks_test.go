@@ -15,15 +15,18 @@ func TestCIChecks(t *testing.T) {
 		t.Fatal("a project without the file has no workflow that reads it")
 	}
 	os.Mkdir(dir+"/checks", 0755)
-	os.WriteFile(dir+"/"+ciListName, []byte(`[{"name":"b","cmd":"sh b.sh","secs":7},{"name":"gone","cmd":"false","secs":1}]`), 0644)
+	os.WriteFile(dir+"/"+ciListName, []byte(`[{"name":"b","cmd":"sh b.sh","secs":7,"here":"8 cores"},{"name":"gone","cmd":"false","secs":1}]`), 0644)
 	writeCIList(dir)
 	b, _ := os.ReadFile(dir + "/" + ciListName)
 	if want := `[
 {"name":"a","cmd":"true && echo '<a>'","secs":0},
-{"name":"b","cmd":"sh b.sh","secs":7}
+{"name":"b","cmd":"sh b.sh","secs":7,"here":"8 cores"}
 ]
 `; string(b) != want {
 		t.Fatalf("%s", b)
+	}
+	if got := onlyHere(dir); !reflect.DeepEqual(got, []string{"b"}) {
+		t.Fatal(got)
 	}
 	// sha256 of `sh b.sh`, as `gh run view --log` prints the line; a line that only quotes one proves nothing
 	h := "6780dffdb333248e0cd52eb49d8233f79f5ef5fce19d60ed967a38ed778927c5"

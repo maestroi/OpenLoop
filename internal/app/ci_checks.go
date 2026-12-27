@@ -26,7 +26,8 @@ const (
 type ciListed struct {
 	Name string `json:"name"`
 	Cmd  string `json:"cmd"`
-	Secs int64  `json:"secs"` // how long it took here, for a fair split
+	Secs int64  `json:"secs"`           // for a fair split
+	Here string `json:"here,omitempty"` // why no runner can do it: this machine does
 }
 
 // writeCIList brings the project's list up to date with its checks. Only for a project that has one: making the file is
@@ -39,21 +40,22 @@ func writeCIList(repo string) {
 	}
 	var was []ciListed
 	json.Unmarshal(old, &was)
-	secs := map[string]int64{}
+	kept := map[string]ciListed{}
 	for _, c := range was {
-		secs[c.Cmd] = c.Secs
+		kept[c.Cmd] = c
 	}
 	latest := latestRuns(readCheckRuns(repo, 5000))
 	var lines []string
 	for _, c := range acceptanceChecks(repo) {
-		s, known := secs[c.Cmd] // kept: times that move with every run would change the file with every goal
+		l, known := kept[c.Cmd] // times that move with every run would change the file with every goal
 		if r := latest[c.Name]; !known && r.Pass {
-			s = r.Secs
+			l.Secs = r.Secs
 		}
+		l.Name, l.Cmd = c.Name, c.Cmd
 		var b strings.Builder
 		e := json.NewEncoder(&b)
 		e.SetEscapeHTML(false)
-		e.Encode(ciListed{c.Name, c.Cmd, s})
+		e.Encode(l)
 		lines = append(lines, strings.TrimSpace(b.String()))
 	}
 	if text := "[\n" + strings.Join(lines, ",\n") + "\n]\n"; text != string(old) {
@@ -61,7 +63,7 @@ func writeCIList(repo string) {
 	}
 }
 
-var ciPassRe = regexp.MustCompile(`(?m)^[^\t\n]*\t[^\t\n]*\t\S+Z OPENLOOP-CHECK ok ([0-9a-f]{64})\s*$`)
+var ciPassRe = regexp.MustCompile(`(?m)^[^\t\n]*\tPart \d+ of \d+\t\S+Z OPENLOOP-CHECK ok ([0-9a-f]{64})\s*$`)
 
 // ciPassed are the commands (as sha256) that passed on GitHub for this commit, by the logs of its finished runs. Any
 // doubt gives fewer of them, never more: what is missing here runs on this machine.
@@ -100,6 +102,19 @@ func readPasses(log string, passed map[string]bool) {
 	for _, p := range ciPassRe.FindAllStringSubmatch(log, -1) {
 		passed[p[1]] = true
 	}
+}
+
+// onlyHere are the names of the checks the list leaves to this machine.
+func onlyHere(repo string) (names []string) {
+	b, _ := readRegular(filepath.Join(repo, ciListName))
+	var l []ciListed
+	json.Unmarshal(b, &l)
+	for _, c := range l {
+		if c.Here != "" {
+			names = append(names, c.Name)
+		}
+	}
+	return names
 }
 
 // notOnCI are the names of the checks GitHub did not prove.
