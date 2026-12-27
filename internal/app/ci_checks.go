@@ -1,0 +1,109 @@
+package app
+
+// A project's older checks on GitHub instead of here: the project's workflow splits checks/ci-list.json over several
+// machines and prints one line per check that passed. The gate then skips exactly those on exactly that commit, and runs
+// the rest itself. OpenEmergence's 237 checks ran one after another for some 45 minutes at the end of every goal, because
+// many start a server on a fixed port and cannot share a machine (2026-12-27).
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"openloop/internal/logx"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+const ciListName = "checks/ci-list.json"
+
+type ciListed struct {
+	Name string `json:"name"`
+	Cmd  string `json:"cmd"`
+	Secs int64  `json:"secs"` // how long it took here, for a fair split
+}
+
+// writeCIList brings the project's list up to date with its checks. Only for a project that has one: making the file is
+// how a project says that its workflow runs it.
+func writeCIList(repo string) {
+	path := filepath.Join(repo, ciListName)
+	old, ok := readRegular(path)
+	if !ok {
+		return
+	}
+	var was []ciListed
+	json.Unmarshal(old, &was)
+	secs := map[string]int64{}
+	for _, c := range was {
+		secs[c.Cmd] = c.Secs
+	}
+	latest := latestRuns(readCheckRuns(repo, 5000))
+	var lines []string
+	for _, c := range acceptanceChecks(repo) {
+		s, known := secs[c.Cmd] // kept: times that move with every run would change the file with every goal
+		if r := latest[c.Name]; !known && r.Pass {
+			s = r.Secs
+		}
+		var b strings.Builder
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(false)
+		e.Encode(ciListed{c.Name, c.Cmd, s})
+		lines = append(lines, strings.TrimSpace(b.String()))
+	}
+	if text := "[\n" + strings.Join(lines, ",\n") + "\n]\n"; text != string(old) {
+		replaceFile(repo, path, []byte(text))
+	}
+}
+
+var ciPassRe = regexp.MustCompile(`(?m)\bOPENLOOP-CHECK ok ([0-9a-f]{64})\s*$`)
+
+// ciPassed are the commands (as sha256) that passed on GitHub for this commit, by the logs of its finished runs. Any
+// doubt gives fewer of them, never more: what is missing here runs on this machine.
+func ciPassed(repo, sha string, log *logx.Logger) map[string]bool {
+	slug := ghSlug(repo)
+	if _, ok := readRegular(filepath.Join(repo, ciListName)); !ok || slug == "" {
+		return nil
+	}
+	var r struct {
+		Runs []ghRun `json:"workflow_runs"`
+	}
+	if ghGet(fmt.Sprintf("https://api.github.com/repos/%s/actions/runs?head_sha=%s&per_page=100", slug, sha), &r) != nil {
+		return nil
+	}
+	passed := map[string]bool{}
+	for _, run := range ownPushes(r.Runs, slug) {
+		m := runIDRe.FindStringSubmatch(run.HTMLURL)
+		if m == nil || run.HeadSHA != sha || run.Status != "completed" {
+			continue
+		}
+		out, err := ghOut("", "run", "view", m[1], "-R", slug, "--log")
+		if err != nil {
+			log.Log("WARN the log of GitHub's run %s could not be read: %v; its checks run here", m[1], err)
+			continue
+		}
+		readPasses(out, passed)
+	}
+	return passed
+}
+
+func readPasses(log string, passed map[string]bool) {
+	for _, p := range ciPassRe.FindAllStringSubmatch(log, -1) {
+		passed[p[1]] = true
+	}
+}
+
+// notOnCI are the names of the checks GitHub did not prove.
+func notOnCI(repo string, passed map[string]bool) (names []string) {
+	for _, c := range acceptanceChecks(repo) {
+		if !passed[fmt.Sprintf("%x", sha256.Sum256([]byte(c.Cmd)))] {
+			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
+func hasCIList(repo string) bool {
+	_, err := os.Lstat(filepath.Join(repo, ciListName))
+	return err == nil
+}

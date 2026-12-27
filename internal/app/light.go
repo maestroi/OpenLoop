@@ -674,6 +674,7 @@ func lightDone(repo string, st *lightState, log *logx.Logger) (failed []lightFau
 		replaceFile(repo, repo+"/TICKETS.md", []byte(strings.Join(lines, "\n")))
 	}
 	replaceFile(repo, repo+"/DONE", []byte("light loop: a round of checks and play found nothing\n"))
+	writeCIList(repo)
 	gitCommit(repo, "openloop: DONE (light loop)")
 	candidate := gitHead(repo)
 	finish(repo, log)
@@ -681,7 +682,21 @@ func lightDone(repo string, st *lightState, log *logx.Logger) (failed []lightFau
 	done := liveWork(repo, "done gate", "light loop: running every check, earlier goals' included (no model; this can take a while)")
 	defer done()
 	st.Old = nil
-	for _, c := range failingChecks(repo) {
+	ci, only := "", []string(nil)
+	if hasCIList(repo) { // GitHub runs them side by side: only what it did not prove is left for this machine
+		log.Log("light loop: waiting for GitHub, which runs the project's checks on several machines")
+		ci = ciWait(repo)
+		only = notOnCI(repo, ciPassed(repo, candidate, log))
+		log.Log("light loop: %d of %d checks passed on GitHub; the other %d run here", len(acceptanceChecks(repo))-len(only), len(acceptanceChecks(repo)), len(only))
+	}
+	var red []check
+	if !hasCIList(repo) || len(only) > 0 { // no names at all would mean every check
+		red = failingChecks(repo, only...)
+	}
+	if ci == "" {
+		ci = ciWait(repo)
+	}
+	for _, c := range red {
 		if failedBefore(repo, st.Base, c, latestRuns(readCheckRuns(repo, 5000))[c.Name].Tail) {
 			log.Log("light loop: %s failed before this goal too, in the same way: left as it is, and named in the pull request", c.Name)
 			st.Old = append(st.Old, c.Name)
@@ -689,7 +704,7 @@ func lightDone(repo string, st *lightState, log *logx.Logger) (failed []lightFau
 		}
 		failed = append(failed, lightFault{Key: "check " + c.Name, Text: redact.Redact(checkFault(repo, c))})
 	}
-	switch v := ciWait(repo); {
+	switch v := ci; {
 	case v == "green" || (v == "" || v == "none") && !ciRequired():
 	case v == "" || v == "none" || v == "pending":
 		why = "every check here is done, but GitHub's CI gave no verdict"
