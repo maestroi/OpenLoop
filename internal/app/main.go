@@ -1282,7 +1282,7 @@ const stallLimit = 6 * time.Minute
 
 // capped roles never get the top-rung x3 time: research and the QA roles are short by design.
 func capped(name string) bool {
-	return name == "qa" || name == "review" || name == "split" || name == "handoff" || name == "lead" || strings.HasPrefix(name, "bootstrap ACCEPTANCE") || strings.HasPrefix(name, "bootstrap ARCHITECTURE")
+	return name == "qa" || name == "review" || name == "split" || name == "handoff" || name == "verdict" || name == "lead" || strings.HasPrefix(name, "bootstrap ACCEPTANCE") || strings.HasPrefix(name, "bootstrap ARCHITECTURE")
 }
 
 var leadTimeout = 25 * time.Minute // a var so tests can shorten it
@@ -1311,7 +1311,7 @@ func timeoutFor(name string) time.Duration {
 		return 10 * time.Minute
 	case "qa":
 		return 10*time.Minute + qaExtra
-	case "handoff":
+	case "handoff", "verdict":
 		return 5 * time.Minute
 	case "curate":
 		return 10 * time.Minute

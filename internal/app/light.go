@@ -24,6 +24,7 @@ import (
 
 const (
 	lightMaxRounds = 4
+	lightMaxPlays  = 3 // testers for one round, when they run out of time
 	lightMaxSeen   = 3 // the same fault for the third time: it came back twice, so another fix is a guess
 	lightPictures  = 6
 	lightMaxBuilds = 3                // sessions for one build, when the first ones are cut off
@@ -71,6 +72,7 @@ type lightState struct {
 	Left     []leftFault `json:"left,omitempty"`     // reports the architect dropped, with its reason
 	Cut      int         `json:"cut,omitempty"`      // build sessions of this part that ended before they were done
 	Asked    bool        `json:"asked,omitempty"`    // the architect was asked once what to do with a run that got stuck
+	Fixed    bool        `json:"fixed,omitempty"`    // a session worked on the open faults and no round has judged that yet
 }
 
 // lightStep is a build, a round (checks and a play), a fix, or the full set of checks.
@@ -144,12 +146,15 @@ func (st *lightState) save(repo string) {
 
 // record makes found the open faults.
 func (st *lightState) record(found []lightFault) {
-	st.Open = nil
+	st.Open, st.Fixed = nil, false
 	st.add(found)
 }
 
 // add opens faults; one seen in an earlier round counts up instead of being added again.
 func (st *lightState) add(found []lightFault) {
+	if len(found) > 0 {
+		st.Fixed = false
+	}
 	for _, f := range found {
 		i := f.Seen - 1 // a judge's "AGAIN n"
 		if f.Key != "" {
@@ -273,19 +278,21 @@ func lightRun(repo string, log *logx.Logger) {
 			st.Built, st.Cut = true, 0
 			st.save(repo)
 		}
-		if len(st.Open) > 0 {
+		if len(st.Open) > 0 && !st.Fixed { // fixed: the run stopped before the round that judges it was done
 			log.Log("light loop: one session fixes %d fault(s)", len(st.Open))
 			if !lightWork(repo, st, "fix", lightFixPrompt(repo, st)+partNote(parts, st.Part, false), log) {
 				stop(protectedStays)
 				return
 			}
+			st.Fixed = true
+			st.save(repo)
 		}
 		log.Log("light loop: round %d of at most %d: checks, then a fresh play", st.Round+1, lightMaxRounds)
 		st.begin(repo, "round", st.Round+1)
 		found := lightCheck(repo, st.Base, log)
 		played, ok := lightPlay(repo, st, log)
 		if !ok {
-			stop("the tester gave no verdict twice, so nobody has used the result: " + lastSessionErr)
+			stop(fmt.Sprintf("no tester got through the goal in %d tries, so nobody has used all of the result", lightMaxPlays))
 			return
 		}
 		found = append(append(found, lightSift(repo, st, played, log)...), lightTickets(repo, st, log)...)
@@ -521,7 +528,32 @@ var againRe = regexp.MustCompile(`^\**AGAIN\s+#?(\d+)\**\s*:\s*(.+)$`)
 
 const lightEarlier = ".git/openloop-light-earlier.md"
 
-// lightPlay has a fresh session use the product, and Claude look at its pictures. False: no verdict, twice.
+// untried is what a tester says it did not get to, "" for nothing. A tester that was cut off has to say so itself.
+func untried(said string, cut bool) string {
+	if m := untriedRe.FindStringSubmatch(said); m != nil {
+		if strings.EqualFold(strings.Trim(m[1], "*. "), "nothing") {
+			return ""
+		}
+		return m[1]
+	}
+	if cut {
+		return "it did not say what"
+	}
+	return ""
+}
+
+var untriedRe = regexp.MustCompile(`(?m)^[-* ]*UNTRIED\**\s*:\s*(.*\S)`)
+
+// lightVerdict asks a tester that was cut off for what it saw: both testers of the writing goal's second round ran into
+// their 30 minutes after some 200 calls each, and all of it was lost (2026-12-27).
+func lightVerdict(repo, model string, log *logx.Logger) {
+	if id := lastSessionID; id != "" {
+		log.Log("light loop: the tester ran out of time; it gets a few minutes to write down what it saw")
+		runSession(repo, "verdict", model, fmt.Sprintf(lightVerdictPrompt, lightEarlier)+lightAlone, log, "--session", id)
+	}
+}
+
+// lightPlay has a fresh session use the product, and Claude look at its pictures. False: no tester got through it.
 func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, bool) {
 	judged := func() {
 		st.Before, st.Branch, st.Judging = gitHead(repo), currentBranch(repo), true
@@ -545,7 +577,8 @@ func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, boo
 	}
 	os.Remove(filepath.Join(repo, lightEarlier))
 	os.WriteFile(filepath.Join(repo, lightEarlier), []byte(earlier), 0644)
-	for try := 0; try < 2; try++ {
+	rest := ""
+	for try := 0; try < lightMaxPlays; try++ {
 		shots := filepath.Join(evidenceRoot(repo), "ux", fmt.Sprintf("%s-light-round-%d", time.Now().Format("0102-150405"), st.Round+1))
 		os.MkdirAll(shots, 0755)
 		if len(st.Steps) > 0 {
@@ -553,12 +586,24 @@ func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, boo
 		}
 		os.Remove(repo + "/FAULTS")
 		judged()
-		lightSession(repo, "play", model, fmt.Sprintf(lightPlayPrompt, repo, st.Base, shots, lightPictures, lightEarlier)+partNote(goalMode(repo).Parts, st.Part, false), log)
+		prompt := fmt.Sprintf(lightPlayPrompt, repo, st.Base, shots, lightPictures, lightEarlier) + partNote(goalMode(repo).Parts, st.Part, false)
+		if rest != "" {
+			prompt += fmt.Sprintf(lightPlayRest, rest)
+		}
+		cut := !lightSession(repo, "play", model, prompt, log)
+		if cut && !fileExists(repo+"/FAULTS") {
+			lightVerdict(repo, model, log)
+		}
 		said := readVerdict(repo + "/FAULTS")
 		st.settle(repo, log)
 		found, ok := parseFaults(said)
 		if !ok {
 			log.Log("light loop: the tester left no verdict")
+			continue
+		}
+		if left := untried(said, cut); left != "" && len(found) == 0 { // "none" from half a play is no all-clear
+			rest = left
+			log.Log("light loop: the tester found nothing, but did not try everything: %s", redact.Redact(firstLine(left)))
 			continue
 		}
 		judged()
@@ -754,7 +799,8 @@ func lightFixPrompt(repo string, st *lightState) string {
 }
 
 const lightPlayPrompt = "You have just got this program (project in %s) and want to use it. Someone says it is finished; don't believe that. Read GOAL.md, README.md, TRY-IT.md and the tool list in TOOLS.md, " +
-	"but no source, tests, NOTES.md or git log: they hold the builder's assumptions. Start the real product and use it like a visitor, for about 40 tool calls:\n" +
+	"but no source, tests, NOTES.md or git log: they hold the builder's assumptions. Start the real product and use it like a visitor, for about 40 tool calls. " +
+	"Run `date` first: you are stopped after 30 minutes, so write your findings (the file FAULTS, below) once 20 have passed, whether you are done or not. So see every outcome once before you go deep into one:\n" +
 	"- Go through every outcome under GOAL.md's \"Success looks like\" and see it happen yourself.\n" +
 	"- Press every new control, and the ones next to it. Do things in an order the builder may not have thought of: twice, halfway, back again.\n" +
 	"- Stop it and start it again, and see what it still knows. If it keeps files or saves, also try one made by the version before this goal " +
@@ -770,7 +816,15 @@ const lightPlayPrompt = "You have just got this program (project in %s) and want
 	"When you have finished playing, and not before, read %s: the faults found in earlier rounds, with their numbers. Try each of those once more.\n" +
 	"Then write the file FAULTS in the project's folder: one line per fault, worst first, at most 10, `- ` and then what you did, what you saw, and what you expected. " +
 	"Only what you saw, never a guess at the cause in the code. A fault that is on the earlier list starts with its number there: `- AGAIN 3: ...`. If you found nothing, the file holds the one word none. " +
+	"If there are outcomes you did not get to, add a last line `UNTRIED: ` and which. " +
 	"Change nothing else in the project, and commit nothing."
+
+const lightPlayRest = "\n\nA tester before you found nothing wrong but ran out of time. Begin with what it did not get to: %s"
+
+const lightVerdictPrompt = "Your time is up: stop testing, start nothing new. Read %s (the faults found in earlier rounds, with their numbers), then write the file FAULTS in the project's folder at once, from what you have already seen: " +
+	"one line per fault, worst first, at most 10, `- ` and then what you did, what you saw, and what you expected; one that is on the earlier list starts with its number there, `- AGAIN 3: ...`. " +
+	"Only what you saw happen in the product, not a trouble with your own scripts; say it when you saw it only once. If you saw nothing wrong, write the one word none. " +
+	"The last line is always `UNTRIED: ` and the outcomes under GOAL.md's \"Success looks like\" you did not get to, or `UNTRIED: nothing`. Change nothing else, and commit nothing."
 
 const lightLookPrompt = `Someone just built the goal in GOAL.md with a model that cannot see. You are its eyes. Read GOAL.md, then open each of these pictures of the running product with the Read tool:
 %s

@@ -24,6 +24,8 @@ func TestLightRun(t *testing.T) {
 		"met":     {`echo fixed > page; rm -f skip`, "goal met (light loop: 2 round(s)", "build play look fix play look ", "", ""},
 		"stuck":   {`echo again >> page; rm -f skip`, "the same fault came back twice: the button covers the clock", "build play look fix play look fix play look ", "", ""},
 		"cut off": {`echo fixed > page; rm -f skip`, "a fresh session goes on with it", "build go-on build play look fix play look ", "", ""},
+		"late testers": {`echo fixed > page; rm -f skip`, "did not try everything: it did not say what",
+			"build play verdict look fix play verdict play rest look ", "", ""},
 		"in parts": {`echo fixed > page; rm -f skip`, "one session builds part 2 of 2: a clock on it",
 			"choose build play look fix play look build play look fix play look ", `MODE: split\nWHY: two halves\nPART 1: the page\nPART 2: a clock on it`, ""},
 		"more rounds": {`echo again >> page; rm -f skip`, "the architect: MORE: it is small", "choose build play look fix play look fix play look ask fix play look fix play look ", `MODE: light\nWHY: small`, "MORE: it is small"},
@@ -61,9 +63,14 @@ case "$prompt" in
   *"have just got this program"*) printf 'play ' >> .git/calls
     d=$(ls -td .git/openloop-evidence/ux/* | head -1); echo png > "$d/look-1-page.png"
     echo junk > page.tmp
+    case "$prompt" in *"ran out of time. Begin with"*) printf 'rest ' >> .git/calls;; *) if test "`+name+`" = "late testers"; then
+      for i in 1 2 3; do for n in 100000 9000; do echo '{"type":"step_finish","sessionID":"ses_late","part":{"tokens":{"input":'$n',"output":1}}}'; done; done; sleep 5; exit
+    fi;; esac
     n=$(sed -n 's/^\([0-9]*\)\. the button covers.*/\1/p' .git/openloop-light-earlier.md)
     if grep -q fixed page; then echo none > FAULTS
     else echo "- ${n:+AGAIN $n: }the button covers the clock" > FAULTS; fi ;;
+  *"Your time is up"*) case "$*" in *"--session ses_late"*) printf 'verdict ' >> .git/calls;; esac
+    if grep -q fixed page; then echo none > FAULTS; else printf -- '- the button covers the clock\nUNTRIED: the phone\n' > FAULTS; fi ;;
   *) echo unexpected >> .git/calls; exit 1 ;;
 esac
 `)
@@ -105,6 +112,21 @@ if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- th
 }
 
 func TestLightFaults(t *testing.T) {
+	for said, want := range map[string]string{"none": "it did not say what", "none\nUNTRIED: nothing.": "", "- x\n- **UNTRIED**: the phone": "the phone"} {
+		if got := untried(said, true); got != want {
+			t.Errorf("%q: %q, want %q", said, got, want)
+		}
+	}
+	if untried("none", false) != "" {
+		t.Error("a tester that finished and names nothing tried everything")
+	}
+	fixed := &lightState{Fixed: true}
+	if fixed.add(nil); !fixed.Fixed {
+		t.Error("a restart without news goes on with the round, not with the same fix")
+	}
+	if fixed.add([]lightFault{{Text: "a ticket"}}); fixed.Fixed {
+		t.Error("a new ticket needs a fix")
+	}
 	if _, ok := parseFaults("I could not start it."); ok {
 		t.Fatal("prose is no verdict")
 	}
