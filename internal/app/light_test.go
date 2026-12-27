@@ -149,8 +149,23 @@ func TestLightSettle(t *testing.T) {
 		if st := loadLight(dir); st.Round != 2 || st.Before != "" || st.Judging || goalAccepted(dir) || fileExists(dir+"/DONE") || fileExists(dir+"/built") == judging {
 			t.Fatalf("judging %v: %+v", judging, st)
 		}
+		if judging && gitOut(dir, "rev-parse", "-q", "--verify", "refs/openloop/dropped") == "" {
+			t.Fatal("dropped commits stay findable")
+		}
 		gitReset(dir, h)
 	}
+	// on another branch than the dead session's, nothing is undone
+	t.Setenv("OPENLOOP_REMOTE", "none")
+	(&lightState{Goal: "other", Built: true, Before: h, Branch: "openloop/old", Judging: true}).save(dir)
+	os.WriteFile(dir+"/person", []byte("x"), 0644)
+	os.WriteFile(dir+"/verify.sh", []byte("echo 'SKIPPED: TestX: no browser'\n"), 0644) // ends the run before any session
+	gitCommit(dir, "a person's work")
+	mine := gitHead(dir)
+	lightRun(dir, log)
+	if gitHead(dir) != mine || !fileExists(dir+"/person") || !strings.Contains(readLight(dir).End, "TestX") {
+		t.Fatalf("%+v", readLight(dir))
+	}
+	gitReset(dir, h)
 	st = &lightState{Goal: lightGoal(dir), Built: true, Open: []int{0}, Faults: []lightFault{{Text: "it prints password=hunter2hunter2 on the page"}}, End: "x"}
 	st.save(dir)
 	if r := lightReport(dir); strings.Contains(r, "hunter2") {

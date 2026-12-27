@@ -49,6 +49,7 @@ type lightState struct {
 	Tickets []string     `json:"tickets,omitempty"` // the person's tickets under repair
 	Rounds  []string     `json:"rounds"`            // one line each, for the pull request
 	Before  string       `json:"before,omitempty"`  // HEAD before the session now running: a run that died in it left its edits unchecked
+	Branch  string       `json:"branch,omitempty"`  // the branch Before is on
 	Judging bool         `json:"judging,omitempty"` // that session was a tester or Claude: nothing of it stays
 	Blind   bool         `json:"blind,omitempty"`   // nobody looked at the last round's pictures
 	End     string       `json:"end,omitempty"`     // "met", or why it stopped
@@ -139,6 +140,9 @@ func lightRun(repo string, log *logx.Logger) {
 		st.End = why
 		st.save(repo)
 		log.Log("light loop stopped: %s", why)
+	}
+	if st.Branch != currentBranch(repo) { // a person moved on to another branch since: nothing on it is that session's
+		st.Before, st.Judging = "", false
 	}
 	if st.Before != "" && !st.settle(repo, log) {
 		stop(protectedStays)
@@ -257,7 +261,7 @@ const protectedStays = "a session changed a file only a person may change (GOAL.
 func lightWork(repo string, st *lightState, what, prompt string, log *logx.Logger) bool {
 	defer func(prev string) { curIncrement = prev }(curIncrement)
 	curIncrement = "light loop: " + what
-	st.Before = gitHead(repo)
+	st.Before, st.Branch = gitHead(repo), currentBranch(repo)
 	st.save(repo)
 	if !lightSession(repo, "solo", modelFor("increment", 0), prompt, log) {
 		log.Log("light loop: the %s session was cut off (%s); the round judges what it left", what, lastSessionErr)
@@ -271,6 +275,10 @@ func lightWork(repo string, st *lightState, what, prompt string, log *logx.Logge
 func (st *lightState) settle(repo string, log *logx.Logger) bool {
 	os.Remove(acceptedPath(repo))
 	if st.Judging {
+		if gitHead(repo) != st.Before { // commits a judge should not have made; kept findable, in case they were a person's
+			gitRun(repo, "update-ref", "refs/openloop/dropped", "HEAD")
+			log.Log("light loop: dropped commits made during a judge's session (kept as refs/openloop/dropped)")
+		}
 		gitReset(repo, st.Before)
 		st.Before, st.Judging = "", false
 		st.save(repo)
@@ -407,7 +415,10 @@ const lightEarlier = ".git/openloop-light-earlier.md"
 
 // lightPlay has a fresh session use the product, and Claude look at its pictures. False: no verdict, twice.
 func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, bool) {
-	judged := func() { st.Before, st.Judging = gitHead(repo), true; st.save(repo) }
+	judged := func() {
+		st.Before, st.Branch, st.Judging = gitHead(repo), currentBranch(repo), true
+		st.save(repo)
+	}
 	model := os.Getenv("OPENLOOP_MODEL_UX")
 	if model == "" {
 		model = modelFor("increment", 0)
