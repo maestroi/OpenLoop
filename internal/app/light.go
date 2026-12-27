@@ -141,6 +141,9 @@ func lightRun(repo string, log *logx.Logger) {
 		st.save(repo)
 		log.Log("light loop stopped: %s", why)
 	}
+	if st.Before != "" { // whichever branch this is, an acceptance written while that session ran is worth nothing
+		os.Remove(acceptedPath(repo))
+	}
 	if st.Branch != currentBranch(repo) { // a person moved on to another branch since: nothing on it is that session's
 		st.Before, st.Judging = "", false
 	}
