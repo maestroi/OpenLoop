@@ -48,6 +48,7 @@ type lightState struct {
 	Open    []int        `json:"open"`              // those of the last round
 	Tickets []string     `json:"tickets,omitempty"` // the person's tickets under repair
 	Rounds  []string     `json:"rounds"`            // one line each, for the pull request
+	Before  string       `json:"before,omitempty"`  // HEAD before the session now running: a run that died in it left its edits unchecked
 	Blind   bool         `json:"blind,omitempty"`   // nobody looked at the last round's pictures
 	End     string       `json:"end,omitempty"`     // "met", or why it stopped
 }
@@ -109,7 +110,7 @@ func (st *lightState) add(found []lightFault) {
 func (st *lightState) stuck() string {
 	for _, i := range st.Open {
 		if st.Faults[i].Seen >= lightMaxSeen {
-			return "the same fault came back twice: " + firstLine(st.Faults[i].Text)
+			return "the same fault came back twice: " + firstLine(redact.RedactBare(st.Faults[i].Text))
 		}
 	}
 	if st.Round >= lightMaxRounds {
@@ -125,22 +126,27 @@ func firstLine(s string) string {
 
 // lightRun works on the goal until it is met or it cannot get further; both end the run normally.
 func lightRun(repo string, log *logx.Logger) {
+	st := loadLight(repo)
+	stop := func(why string) {
+		os.Remove(acceptedPath(repo))
+		st.End = why
+		st.save(repo)
+		log.Log("light loop stopped: %s", why)
+	}
+	if st.Before != "" && !st.settle(repo, log) {
+		stop(protectedStays)
+		return
+	}
 	applyInbox(repo, log)
 	if goalAccepted(repo) {
 		log.Log("light loop: this goal is met already; nothing to do")
 		return
 	}
-	st := loadLight(repo)
 	if st.End != "" { // started again after a stop, or a new ticket after the goal was met: new rounds, same history
 		st.End, st.Round = "", 0
 		for i := range st.Faults {
 			st.Faults[i].Seen = min(st.Faults[i].Seen, 1)
 		}
-	}
-	stop := func(why string) {
-		st.End = why
-		st.save(repo)
-		log.Log("light loop stopped: %s", why)
 	}
 	if !st.Built {
 		if st.Base == "" {
@@ -156,7 +162,10 @@ func lightRun(repo string, log *logx.Logger) {
 			return
 		}
 		log.Log("light loop: one session builds the whole goal")
-		lightWork(repo, "build", fmt.Sprintf(lightBuildPrompt, repo), log)
+		if !lightWork(repo, st, "build", fmt.Sprintf(lightBuildPrompt, repo), log) {
+			stop(protectedStays)
+			return
+		}
 		if gitHead(repo) == st.Base {
 			stop("the build session changed nothing: " + lastSessionErr)
 			return
@@ -168,7 +177,10 @@ func lightRun(repo string, log *logx.Logger) {
 	for {
 		if len(st.Open) > 0 {
 			log.Log("light loop: one session fixes %d fault(s)", len(st.Open))
-			lightWork(repo, "fix", lightFixPrompt(repo, st), log)
+			if !lightWork(repo, st, "fix", lightFixPrompt(repo, st), log) {
+				stop(protectedStays)
+				return
+			}
 		}
 		log.Log("light loop: round %d of at most %d: checks, then a fresh play", st.Round+1, lightMaxRounds)
 		found := lightCheck(repo, st.Base, log)
@@ -230,18 +242,37 @@ func lightSession(repo, name, model, prompt string, log *logx.Logger) bool {
 	}
 }
 
-// lightWork is a session that may change the product. What it leaves is kept as it is: the next round judges it.
-func lightWork(repo, what, prompt string, log *logx.Logger) {
+const protectedStays = "a session changed a file only a person may change (GOAL.md, ACCEPTANCE.md, DIRECTION.md or verify.sh) and it could not be put back"
+
+// lightWork is a session that may change the product. What it leaves is kept as it is: the next round judges it. False:
+// a file only a person may change is still changed after it.
+func lightWork(repo string, st *lightState, what, prompt string, log *logx.Logger) bool {
 	defer func(prev string) { curIncrement = prev }(curIncrement)
 	curIncrement = "light loop: " + what
-	h := gitHead(repo)
+	st.Before = gitHead(repo)
+	st.save(repo)
 	if !lightSession(repo, "solo", modelFor("increment", 0), prompt, log) {
 		log.Log("light loop: the %s session was cut off (%s); the round judges what it left", what, lastSessionErr)
 	}
 	gitCommit(repo, "openloop: light "+what)
-	if put := restoreProtected(repo, h); len(put) > 0 {
+	return st.settle(repo, log)
+}
+
+// settle undoes what a building session may not do: change a protected file, or claim or accept the goal itself.
+func (st *lightState) settle(repo string, log *logx.Logger) bool {
+	os.Remove(acceptedPath(repo))
+	if os.Remove(repo+"/DONE") == nil {
+		gitCommit(repo, "openloop: only the light loop claims DONE")
+	}
+	if put := restoreProtected(repo, st.Before); len(put) > 0 {
 		log.Log("light loop: put back %s (only a person changes them)", strings.Join(put, ", "))
 	}
+	if left := changedProtected(repo, st.Before); len(left) > 0 {
+		return false // Before stays, so the next start tries again
+	}
+	st.Before = ""
+	st.save(repo)
+	return true
 }
 
 func lightVerify(repo string) (string, error) {
@@ -381,6 +412,7 @@ func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, boo
 		lightSession(repo, "play", model, fmt.Sprintf(lightPlayPrompt, repo, st.Base, shots, lightPictures, lightEarlier), log)
 		said := readVerdict(repo + "/FAULTS")
 		gitReset(repo, h) // a tester changes nothing
+		os.Remove(acceptedPath(repo))
 		found, ok := parseFaults(said)
 		if !ok {
 			log.Log("light loop: the tester left no verdict")
@@ -410,6 +442,8 @@ func lightLook(repo, shots, earlier string, log *logx.Logger) ([]lightFault, boo
 	for i, p := range pics {
 		pics[i], _ = filepath.Rel(repo, p)
 	}
+	h := gitHead(repo)
+	defer gitReset(repo, h) // a local model as the architect has write tools
 	reply, err := askArchitect(repo, fmt.Sprintf(lightLookPrompt, "- "+strings.Join(pics, "\n- "), earlier), nil, log)
 	if err != nil {
 		log.Log("WARN light loop: %v", err)
@@ -441,17 +475,17 @@ func lightPics(dir string) (pics []string) {
 // lightDone opens the pull request, then runs every check there is and waits for CI. It returns what fails, or why nobody
 // can tell.
 func lightDone(repo string, st *lightState, log *logx.Logger) (failed []lightFault, why string) {
-	if len(st.Tickets) > 0 {
-		b, _ := readRegular(repo + "/TICKETS.md")
+	os.Remove(acceptedPath(repo))
+	if b, ok := readRegular(repo + "/TICKETS.md"); ok && len(st.Tickets) > 0 {
 		lines := strings.Split(string(b), "\n")
 		for i, l := range lines {
 			if m := ticketRe.FindStringSubmatch(l); m != nil && slices.Contains(st.Tickets, m[2]) {
 				lines[i] = "- [x] " + m[2] + m[3]
 			}
 		}
-		os.WriteFile(repo+"/TICKETS.md", []byte(strings.Join(lines, "\n")), 0644)
+		replaceFile(repo, repo+"/TICKETS.md", []byte(strings.Join(lines, "\n")))
 	}
-	os.WriteFile(repo+"/DONE", []byte("light loop: a round of checks and play found nothing\n"), 0644)
+	replaceFile(repo, repo+"/DONE", []byte("light loop: a round of checks and play found nothing\n"))
 	gitCommit(repo, "openloop: DONE (light loop)")
 	candidate := gitHead(repo)
 	finish(repo, log)
@@ -516,12 +550,12 @@ func lightReport(repo string) string {
 	case "":
 		s += "Ready to try. The full set of checks, earlier goals' included, is still running; this text changes when it is done.\n"
 	default:
-		s += "**Not finished:** " + st.End + "\n"
+		s += "**Not finished:** " + redact.RedactBare(st.End) + "\n"
 	}
 	if st.End != "met" && len(st.Open) > 0 {
 		s += "\nStill wrong:\n"
 		for _, i := range st.Open {
-			s += "- " + firstLine(st.Faults[i].Text) + "\n"
+			s += "- " + firstLine(redact.RedactBare(st.Faults[i].Text)) + "\n"
 		}
 	}
 	s += "\n## How it got there\nOne session built it. Each round then ran the checks and a fresh play, and one session fixed what it found:\n"

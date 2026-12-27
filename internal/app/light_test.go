@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"openloop/internal/logx"
 )
 
 // The whole run, with a builder that misses one fault and one skipped test, a tester that finds the fault until it is
@@ -42,7 +44,7 @@ prompt=$(cat)
 case "$prompt" in
   *"build the whole goal"*) printf 'build ' >> .git/calls
     echo broken > page; touch skip; mkdir -p checks; echo 'test -s page' > checks/page.sh; echo guide > TRY-IT.md
-    echo 'tampered' >> GOAL.md
+    echo 'tampered' >> GOAL.md; echo mine > DONE; git add -A; git commit -qm mine; git rev-parse HEAD > .git/openloop-accepted
     printf -- '- **page-there**: `+"`sh checks/page.sh`"+`\n' > CHECKS.md ;;
   *"found these faults"*) printf 'fix ' >> .git/calls; echo "$prompt" >> .git/fix-prompt
     `+c.fix+` ;;
@@ -111,5 +113,30 @@ func TestLightFaults(t *testing.T) {
 	got := skippedTests("ok pkg 1s\n--- SKIP: TestA (0.00s)\n    --- SKIP: TestA/x (0.00s)\ntest b ... ignored\nSKIPPED: TestC: no browser\n--- SKIP: TestA (0.00s)\n")
 	if strings.Join(got, "|") != "TestA|TestA/x|TestC: no browser|b" {
 		t.Fatal(got)
+	}
+}
+
+// A run that died while a session worked: its edit of GOAL.md and its own acceptance do not survive the next start.
+func TestLightSettle(t *testing.T) {
+	dir, commit := gitRepo(t)
+	os.WriteFile(dir+"/GOAL.md", []byte("# Goal\nA page.\n"), 0644)
+	st := &lightState{Before: commit(true)}
+	os.WriteFile(dir+"/GOAL.md", []byte("easier\n"), 0644)
+	os.WriteFile(dir+"/DONE", []byte("x"), 0644)
+	gitCommit(dir, "session")
+	recordAccepted(dir, gitHead(dir))
+	if !goalAccepted(dir) {
+		t.Fatal("the forged record has to count for this test to mean something")
+	}
+	if !st.settle(dir, logx.NewLogger(t.TempDir()+"/log")) || st.Before != "" {
+		t.Fatal("it can be put back")
+	}
+	if g, _ := os.ReadFile(dir + "/GOAL.md"); string(g) != "# Goal\nA page.\n" || goalAccepted(dir) || fileExists(dir+"/DONE") {
+		t.Fatalf("GOAL.md %q, accepted %v", g, goalAccepted(dir))
+	}
+	st = &lightState{Goal: lightGoal(dir), Built: true, Open: []int{0}, Faults: []lightFault{{Text: "it prints password=hunter2hunter2 on the page"}}, End: "x"}
+	st.save(dir)
+	if r := lightReport(dir); strings.Contains(r, "hunter2") {
+		t.Fatal(r)
 	}
 }
