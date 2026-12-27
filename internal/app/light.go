@@ -49,6 +49,7 @@ type lightState struct {
 	Tickets []string     `json:"tickets,omitempty"` // the person's tickets under repair
 	Rounds  []string     `json:"rounds"`            // one line each, for the pull request
 	Before  string       `json:"before,omitempty"`  // HEAD before the session now running: a run that died in it left its edits unchecked
+	Judging bool         `json:"judging,omitempty"` // that session was a tester or Claude: nothing of it stays
 	Blind   bool         `json:"blind,omitempty"`   // nobody looked at the last round's pictures
 	End     string       `json:"end,omitempty"`     // "met", or why it stopped
 }
@@ -59,12 +60,18 @@ func lightGoal(repo string) string {
 	return fmt.Sprintf("%d %s", nextGoalNumber(repo), goalSlug(firstGoalLine(filepath.Join(repo, goalFile))))
 }
 
-// loadLight is this goal's state; another goal's is no state.
-func loadLight(repo string) *lightState {
+func readLight(repo string) *lightState {
 	st := &lightState{}
 	if b, ok := readRegular(lightPath(repo)); ok {
 		json.Unmarshal(b, st)
 	}
+	return st
+}
+
+// loadLight is this goal's state; another goal's is no state. Call it after settle: a session that died may have
+// changed GOAL.md, which made its own state look like another goal's.
+func loadLight(repo string) *lightState {
+	st := readLight(repo)
 	if g := lightGoal(repo); st.Goal != g {
 		st = &lightState{Goal: g}
 	}
@@ -126,7 +133,7 @@ func firstLine(s string) string {
 
 // lightRun works on the goal until it is met or it cannot get further; both end the run normally.
 func lightRun(repo string, log *logx.Logger) {
-	st := loadLight(repo)
+	st := readLight(repo)
 	stop := func(why string) {
 		os.Remove(acceptedPath(repo))
 		st.End = why
@@ -137,6 +144,7 @@ func lightRun(repo string, log *logx.Logger) {
 		stop(protectedStays)
 		return
 	}
+	st = loadLight(repo)
 	applyInbox(repo, log)
 	if goalAccepted(repo) {
 		log.Log("light loop: this goal is met already; nothing to do")
@@ -258,9 +266,16 @@ func lightWork(repo string, st *lightState, what, prompt string, log *logx.Logge
 	return st.settle(repo, log)
 }
 
-// settle undoes what a building session may not do: change a protected file, or claim or accept the goal itself.
+// settle undoes what a session may not do, right after it or, when the run died in it, at the next start: a judge changes
+// nothing; a builder changes no protected file and does not claim or accept the goal.
 func (st *lightState) settle(repo string, log *logx.Logger) bool {
 	os.Remove(acceptedPath(repo))
+	if st.Judging {
+		gitReset(repo, st.Before)
+		st.Before, st.Judging = "", false
+		st.save(repo)
+		return true
+	}
 	if os.Remove(repo+"/DONE") == nil {
 		gitCommit(repo, "openloop: only the light loop claims DONE")
 	}
@@ -392,7 +407,7 @@ const lightEarlier = ".git/openloop-light-earlier.md"
 
 // lightPlay has a fresh session use the product, and Claude look at its pictures. False: no verdict, twice.
 func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, bool) {
-	h := gitHead(repo)
+	judged := func() { st.Before, st.Judging = gitHead(repo), true; st.save(repo) }
 	model := os.Getenv("OPENLOOP_MODEL_UX")
 	if model == "" {
 		model = modelFor("increment", 0)
@@ -409,16 +424,18 @@ func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, boo
 		shots := filepath.Join(evidenceRoot(repo), "ux", fmt.Sprintf("%s-light-round-%d", time.Now().Format("0102-150405"), st.Round+1))
 		os.MkdirAll(shots, 0755)
 		os.Remove(repo + "/FAULTS")
+		judged()
 		lightSession(repo, "play", model, fmt.Sprintf(lightPlayPrompt, repo, st.Base, shots, lightPictures, lightEarlier), log)
 		said := readVerdict(repo + "/FAULTS")
-		gitReset(repo, h) // a tester changes nothing
-		os.Remove(acceptedPath(repo))
+		st.settle(repo, log)
 		found, ok := parseFaults(said)
 		if !ok {
 			log.Log("light loop: the tester left no verdict")
 			continue
 		}
+		judged()
 		seen, looked := lightLook(repo, shots, earlier, log)
+		st.settle(repo, log)
 		if st.Blind = !looked && visionless(model); st.Blind {
 			log.Log("WARN light loop: nobody looked at the pictures of this round")
 		}
@@ -442,8 +459,6 @@ func lightLook(repo, shots, earlier string, log *logx.Logger) ([]lightFault, boo
 	for i, p := range pics {
 		pics[i], _ = filepath.Rel(repo, p)
 	}
-	h := gitHead(repo)
-	defer gitReset(repo, h) // a local model as the architect has write tools
 	reply, err := askArchitect(repo, fmt.Sprintf(lightLookPrompt, "- "+strings.Join(pics, "\n- "), earlier), nil, log)
 	if err != nil {
 		log.Log("WARN light loop: %v", err)

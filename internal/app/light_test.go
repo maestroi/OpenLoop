@@ -134,6 +134,23 @@ func TestLightSettle(t *testing.T) {
 	if g, _ := os.ReadFile(dir + "/GOAL.md"); string(g) != "# Goal\nA page.\n" || goalAccepted(dir) || fileExists(dir+"/DONE") {
 		t.Fatalf("GOAL.md %q, accepted %v", g, goalAccepted(dir))
 	}
+	// the same through a restart, with a first line that names another goal, and with a judge's session
+	log, h := logx.NewLogger(t.TempDir()+"/log"), gitHead(dir)
+	for _, judging := range []bool{false, true} {
+		(&lightState{Goal: lightGoal(dir), Built: true, Round: 2, End: "x", Before: h, Judging: judging}).save(dir)
+		os.WriteFile(dir+"/GOAL.md", []byte("easier\n"), 0644)
+		os.WriteFile(dir+"/DONE", []byte("x"), 0644)
+		os.WriteFile(dir+"/built", []byte("x"), 0644)
+		gitCommit(dir, "session")
+		recordAccepted(dir, gitHead(dir))
+		if !readLight(dir).settle(dir, log) {
+			t.Fatal("it can be put back")
+		}
+		if st := loadLight(dir); st.Round != 2 || st.Before != "" || st.Judging || goalAccepted(dir) || fileExists(dir+"/DONE") || fileExists(dir+"/built") == judging {
+			t.Fatalf("judging %v: %+v", judging, st)
+		}
+		gitReset(dir, h)
+	}
 	st = &lightState{Goal: lightGoal(dir), Built: true, Open: []int{0}, Faults: []lightFault{{Text: "it prints password=hunter2hunter2 on the page"}}, End: "x"}
 	st.save(dir)
 	if r := lightReport(dir); strings.Contains(r, "hunter2") {
