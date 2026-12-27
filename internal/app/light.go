@@ -727,7 +727,7 @@ const lightPlayPrompt = "You have just got this program (project in %s) and want
 	"- Stop it and start it again, and see what it still knows. If it keeps files or saves, also try one made by the version before this goal " +
 	"(build that one from commit %.12s in a temporary folder).\n" +
 	"- A web page: in a real browser, at 1280x800 and at 390x844. Read what is really on the page, and measure: for everything new and everything beside it, whether it lies inside the " +
-	"window, whether something else covers it (`document.elementFromPoint` at its middle), whether a message that should appear is really visible, and whether text is cut off. Look at the browser's console for errors.\n" +
+	"window, whether something else covers it (`document.elementFromPoint` at its middle), whether a message that should appear is really visible, and whether text is cut off. Look at the browser's console for errors. Keys sent through DevTools need what a real keyboard sends: Enter without `text: \"\\r\"` clicks nothing in any page. A control inside a closed menu is not a fault: open the menu first, as a person does.\n" +
 	"- A terminal program: drive it with `openloop play` as TOOLS.md shows, and look at the screen after each key.\n" +
 	"Save pictures into %s : up to %d named look-1-<what>.png and so on (look-1-<what>.txt for a terminal screen), the screens a person sees most, the small window among them. " +
 	"Someone who can see looks at those afterwards.\n" +
