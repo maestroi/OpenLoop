@@ -34,6 +34,7 @@ func ghSlug(repo string) string {
 
 type ghRun struct {
 	Name       string `json:"name"`
+	Path       string `json:"path"` // the workflow file
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	HTMLURL    string `json:"html_url"`

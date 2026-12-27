@@ -11,12 +11,17 @@ import (
 	"fmt"
 	"openloop/internal/logx"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 )
 
-const ciListName = "checks/ci-list.json"
+const (
+	ciListName = "checks/ci-list.json"
+	ciRunner   = "checks/ci-part.py" // runs one part and prints the passes; keeps them out of what a check itself prints
+	ciWorkflow = ".github/workflows/older-checks.yml"
+)
 
 type ciListed struct {
 	Name string `json:"name"`
@@ -56,13 +61,17 @@ func writeCIList(repo string) {
 	}
 }
 
-var ciPassRe = regexp.MustCompile(`(?m)\bOPENLOOP-CHECK ok ([0-9a-f]{64})\s*$`)
+var ciPassRe = regexp.MustCompile(`(?m)^[^\t\n]*\t[^\t\n]*\t\S+Z OPENLOOP-CHECK ok ([0-9a-f]{64})\s*$`)
 
 // ciPassed are the commands (as sha256) that passed on GitHub for this commit, by the logs of its finished runs. Any
 // doubt gives fewer of them, never more: what is missing here runs on this machine.
-func ciPassed(repo, sha string, log *logx.Logger) map[string]bool {
+func ciPassed(repo, base, sha string, log *logx.Logger) map[string]bool {
 	slug := ghSlug(repo)
 	if _, ok := readRegular(filepath.Join(repo, ciListName)); !ok || slug == "" {
+		return nil
+	}
+	if base == "" || exec.Command("git", "-C", repo, "diff", "--quiet", base, sha, "--", ciRunner, ciWorkflow).Run() != nil {
+		log.Log("light loop: this goal changed how GitHub runs the checks, so its word for them does not count")
 		return nil
 	}
 	var r struct {
@@ -74,7 +83,7 @@ func ciPassed(repo, sha string, log *logx.Logger) map[string]bool {
 	passed := map[string]bool{}
 	for _, run := range ownPushes(r.Runs, slug) {
 		m := runIDRe.FindStringSubmatch(run.HTMLURL)
-		if m == nil || run.HeadSHA != sha || run.Status != "completed" {
+		if m == nil || run.Path != ciWorkflow || run.HeadSHA != sha || run.Status != "completed" {
 			continue
 		}
 		out, err := ghOut("", "run", "view", m[1], "-R", slug, "--log")

@@ -686,7 +686,7 @@ func lightDone(repo string, st *lightState, log *logx.Logger) (failed []lightFau
 	if hasCIList(repo) { // GitHub runs them side by side: only what it did not prove is left for this machine
 		log.Log("light loop: waiting for GitHub, which runs the project's checks on several machines")
 		ci = ciWait(repo)
-		only = notOnCI(repo, ciPassed(repo, candidate, log))
+		only = notOnCI(repo, ciPassed(repo, st.Base, candidate, log))
 		log.Log("light loop: %d of %d checks passed on GitHub; the other %d run here", len(acceptanceChecks(repo))-len(only), len(acceptanceChecks(repo)), len(only))
 	}
 	var red []check
