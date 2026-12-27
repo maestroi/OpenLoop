@@ -9,6 +9,7 @@ import type { Overview as OverviewState } from '../types'
 import HeaderStrip from '../components/HeaderStrip.vue'
 import GoalModal from '../components/GoalModal.vue'
 import NowCard from '../components/NowCard.vue'
+import LightCard from '../components/LightCard.vue'
 import PlanCard from '../components/PlanCard.vue'
 import ProofCard from '../components/ProofCard.vue'
 import TicketsCard from '../components/TicketsCard.vue'
@@ -65,20 +66,21 @@ async function startNext() {
       <p v-if="!connected" class="warn">live updates disconnected, reconnecting…</p>
       <p v-else class="live-ago"><span class="pulse" aria-hidden="true" /> live · updated {{ fresh }}</p>
       <HeaderStrip :o="state" />
+      <LightCard v-if="state.light" :o="state" :light="state.light" @show-goal="goalOpen = true" />
       <div class="cols glance-primary">
         <NowCard :now="state.now" :state="state.state" />
         <template v-if="!narrow">
           <div class="stack">
-            <PlanCard :o="state" @show-goal="goalOpen = true" />
+            <PlanCard v-if="!state.light" :o="state" @show-goal="goalOpen = true" />
             <ProofCard :name="name" :proof="state.proof" />
           </div>
           <TicketsCard :name="name" :tickets="state.tickets" />
         </template>
       </div>
       <details v-if="narrow" class="glance-more">
-        <summary>Plan, proof &amp; tickets</summary>
+        <summary>{{ state.light ? 'Proof' : 'Plan, proof' }} &amp; tickets</summary>
         <div class="glance-stack">
-          <PlanCard :o="state" @show-goal="goalOpen = true" />
+          <PlanCard v-if="!state.light" :o="state" @show-goal="goalOpen = true" />
           <ProofCard :name="name" :proof="state.proof" />
           <TicketsCard :name="name" :tickets="state.tickets" />
         </div>

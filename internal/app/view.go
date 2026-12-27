@@ -564,9 +564,11 @@ type overview struct {
 	Goals      []goalView      `json:"goals"`
 	Uses       []string        `json:"uses"`
 	UsedBy     []string        `json:"usedBy"`
-	Queued     []string        `json:"queued"`         // queued goal folders, next first
-	Repo       string          `json:"repo,omitempty"` // https://github.com/owner/name from PROJECT_REMOTE_URL
-	PR         string          `json:"pr,omitempty"`   // the pull requests of the current goal branch
+	Queued     []string        `json:"queued"`          // queued goal folders, next first
+	Repo       string          `json:"repo,omitempty"`  // https://github.com/owner/name from PROJECT_REMOTE_URL
+	PR         string          `json:"pr,omitempty"`    // the pull requests of the current goal branch
+	Light      *lightView      `json:"light,omitempty"` // the goal runs, or ran, in the light loop
+	Mode       *modeChoice     `json:"mode,omitempty"`  // how the goal gets built, when somebody chose
 }
 
 const overviewLogBytes = 1 << 20 // the tail is enough for the header; the whole log can be many MB
@@ -664,6 +666,10 @@ func overviewOf(p project) overview {
 	if o.UsedBy == nil {
 		o.UsedBy = []string{}
 	}
+	if c := goalMode(repo); c.Mode != "" {
+		o.Mode = &c
+	}
+	o.Light = lightViewOf(repo, o.State == "running" || o.State == "waiting")
 	if o.State == "running" || o.State == "waiting" {
 		if !started.IsZero() {
 			o.Uptime = dur.Format(time.Since(started))

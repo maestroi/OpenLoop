@@ -20,9 +20,12 @@ func TestLightRun(t *testing.T) {
 		Main()
 		return
 	}
-	for name, c := range map[string]struct{ fix, end, calls string }{
-		"met":   {`echo fixed > page; rm -f skip`, "goal met (light loop: 2 round(s)", "build play look fix play look "},
-		"stuck": {`echo again >> page; rm -f skip`, "the same fault came back twice: the button covers the clock", "build play look fix play look fix play look "},
+	for name, c := range map[string]struct{ fix, end, calls, mode, stuck string }{
+		"met":   {`echo fixed > page; rm -f skip`, "goal met (light loop: 2 round(s)", "build play look fix play look ", "", ""},
+		"stuck": {`echo again >> page; rm -f skip`, "the same fault came back twice: the button covers the clock", "build play look fix play look fix play look ", "", ""},
+		"in parts": {`echo fixed > page; rm -f skip`, "one session builds part 2 of 2: a clock on it",
+			"choose build play look fix play look build play look fix play look ", `MODE: split\nWHY: two halves\nPART 1: the page\nPART 2: a clock on it`, ""},
+		"more rounds": {`echo again >> page; rm -f skip`, "the architect: MORE: it is small", "choose build play look fix play look fix play look ask fix play look fix play look ", `MODE: light\nWHY: small`, "MORE: it is small"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, commit := gitRepo(t)
@@ -52,7 +55,7 @@ case "$prompt" in
   *"found these faults"*) printf 'fix ' >> .git/calls; echo "$prompt" >> .git/fix-prompt
     `+c.fix+` ;;
   *"have just got this program"*) printf 'play ' >> .git/calls
-    d=$(ls -d .git/openloop-evidence/ux/* | tail -1); echo png > "$d/look-1-page.png"
+    d=$(ls -td .git/openloop-evidence/ux/* | head -1); echo png > "$d/look-1-page.png"
     echo junk > page.tmp
     n=$(sed -n 's/^\([0-9]*\)\. the button covers.*/\1/p' .git/openloop-light-earlier.md)
     if grep -q fixed page; then echo none > FAULTS
@@ -61,14 +64,19 @@ case "$prompt" in
 esac
 `)
 			write(bin+"/claude", `#!/bin/sh
-prompt=$(cat); printf 'look ' >> .git/calls
+prompt=$(cat)
+case "$prompt" in
+  "Decide how this goal gets built"*) printf 'choose ' >> .git/calls; printf '%s\n' '{"result":"`+c.mode+`"}'; exit;;
+  *"It got stuck"*) printf 'ask ' >> .git/calls; printf '%s\n' '{"result":"`+c.stuck+`"}'; exit;;
+esac
+printf 'look ' >> .git/calls
 case "$prompt" in *look-1-page.png*) ;; *) exit 1;; esac
 if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- the picture is empty"}'; fi
 `)
 			write(home+"/.config/openloop/claude.token", "tok-test\n")
 			cmd := exec.Command(os.Args[0], "-test.run=^TestLightRun$")
 			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "OPENLOOP_TEST_HOME="+home, "XDG_CONFIG_HOME=", "OPENLOOP_TEST_WORKER=light", "OPENLOOP_TEST_REPO="+dir,
-				"OPENLOOP_LIGHT=on", "OPENLOOP_MODEL_ARCHITECT=claude", "OPENLOOP_OPERATOR_CMD="+bin+"/claude", "OPENLOOP_MODEL_URL=",
+				"OPENLOOP_LIGHT="+map[bool]string{true: "on", false: "auto"}[c.mode == ""], "OPENLOOP_MODEL_ARCHITECT=claude", "OPENLOOP_OPERATOR_CMD="+bin+"/claude", "OPENLOOP_MODEL_URL=",
 				"OPENLOOP_REMOTE=none", "OPENLOOP_PR=none", "OPENLOOP_NOTIFY_URL=", "OPENLOOP_REEXEC=")
 			out, err := cmd.CombinedOutput()
 			calls, _ := os.ReadFile(dir + "/.git/calls")
@@ -84,7 +92,7 @@ if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- th
 			if g, _ := os.ReadFile(dir + "/GOAL.md"); strings.Contains(string(g), "tampered") || fileExists(dir+"/page.tmp") {
 				t.Fatal("GOAL.md stays the person's, and a tester changes nothing")
 			}
-			if met := name == "met"; goalAccepted(dir) != met || !strings.Contains(lightReport(dir), map[bool]string{true: "earlier goals' included", false: "**Not finished:**"}[met]) {
+			if met := name == "met" || name == "in parts"; goalAccepted(dir) != met || !strings.Contains(lightReport(dir), map[bool]string{true: "earlier goals' included", false: "**Not finished:**"}[met]) {
 				t.Fatalf("accepted %v, report:\n%s", goalAccepted(dir), lightReport(dir))
 			}
 		})

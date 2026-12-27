@@ -60,6 +60,7 @@ const roles: Record<string, [string, string]> = {
   handoff: ['handover', 'a session out of room writes what the next one needs'],
   analyze: ['rethink', 'a stuck item gets a fresh look and a new approach'],
   'bug-hunt': ['bug hunter', 'runs every check when nothing is left to plan and fixes what fails'],
+  play: ['visitor', 'light loop: a fresh session uses the product like a person and lists what is wrong'],
   solo: ['solo builder', 'fast path: one session builds or fixes toward the whole goal before the checks and a tester judge it'],
 }
 export const roleLabel = (r: string) => roles[r]?.[0] ?? r

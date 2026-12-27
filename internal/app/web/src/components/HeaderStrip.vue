@@ -18,7 +18,8 @@ const ms = computed(() => milestoneShare(props.o.milestones))
       <span v-if="o.endpointUp !== undefined" class="pill endpoint" :class="o.endpointUp ? 'running' : 'bad'" :title="o.endpointUp ? 'model endpoint up (probed every 30s)' : 'model endpoint down (probed every 30s)'">● {{ o.endpointUp ? 'online' : 'offline' }}</span>
       <slot />
     </div>
-    <div class="progress">
+    <p v-if="o.light" class="light-line">{{ o.light.line }}</p>
+    <div v-else class="progress">
       <div class="bar">
         <i v-if="ms" class="done" :style="{ width: (100 * ms.done) / ms.total + '%' }"></i><template v-else><i class="done" :style="{ width: pct(o.done) + '%' }"></i><i class="blocked" :style="{ width: pct(o.blocked) + '%' }"></i></template>
       </div>
@@ -31,9 +32,11 @@ const ms = computed(() => milestoneShare(props.o.milestones))
     <div class="stats">
       <div><b>{{ o.uptime || '–' }}</b><small>uptime</small></div>
       <div><b>{{ o.age || '–' }}</b><small>since first start</small></div>
-      <div><b>{{ o.stats.greens }}</b><small>greens this run</small></div>
-      <div><b>{{ o.stats.capAborts }}</b><small>cap aborts</small></div>
-      <div><b>{{ o.stats.medianCtx || '–' }}</b><small>median ctx (green)</small></div>
+      <template v-if="!o.light">
+        <div><b>{{ o.stats.greens }}</b><small>greens this run</small></div>
+        <div><b>{{ o.stats.capAborts }}</b><small>cap aborts</small></div>
+        <div><b>{{ o.stats.medianCtx || '–' }}</b><small>median ctx (green)</small></div>
+      </template>
       <div><router-link class="more" :to="`/p/${encodeURIComponent(o.name)}/logs`">session stats per role ▸</router-link></div>
     </div>
   </section>

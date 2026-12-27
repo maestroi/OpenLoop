@@ -37,7 +37,7 @@ func architectMax() int {
 	if n, err := strconv.Atoi(os.Getenv("OPENLOOP_ARCHITECT_MAX")); err == nil && n >= 0 {
 		return n
 	}
-	if os.Getenv("OPENLOOP_LIGHT") == "on" { // one look per round
+	if v := os.Getenv("OPENLOOP_LIGHT"); v == "on" || v == "auto" { // one look per round
 		return 3 * defaultArchitectMax
 	}
 	return defaultArchitectMax
@@ -80,7 +80,7 @@ func architectPlan(repo string, log *logx.Logger) bool {
 	}
 	h := gitHead(repo)
 	log.Log("the architect (%s) writes %s", architectModel(), strings.Join(files, ", "))
-	_, err := askArchitect(repo, fmt.Sprintf(architectPrompt, strings.Join(files, ", "), milestoneRule), files, log)
+	_, err := askArchitect(repo, fmt.Sprintf(architectPrompt, strings.Join(files, ", "), milestoneRule)+lightLeft(repo), files, log)
 	if err == nil {
 		if d := keepOnlyAllowed(repo, h, func(f string) bool { return contains(files, f) }, "openloop: architect"); len(d) > 0 {
 			log.Log("architect: dropped its edits to %s", strings.Join(d, ", "))

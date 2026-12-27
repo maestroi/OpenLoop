@@ -100,6 +100,7 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 			Blocked    int         `json:"blocked"`
 			Now        string      `json:"now"`
 			Milestones []milestone `json:"milestones,omitempty"`
+			Light      string      `json:"light,omitempty"` // one line on a light run
 			// what the project controls need; admins only (a public key and the model ladder are not for viewers)
 			Provider string   `json:"provider,omitempty"`
 			Ladder   string   `json:"ladder,omitempty"`
@@ -120,6 +121,9 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 				o.State = s
 			}
 			rw := row{Name: p.Name, State: o.State, Done: o.Done, Open: o.Open, Blocked: o.Blocked, Milestones: o.Milestones}
+			if o.Light != nil {
+				rw.Light = o.Light.Line
+			}
 			if o.Now != nil {
 				rw.Now = o.Now.Role + ": " + o.Now.Increment
 			}

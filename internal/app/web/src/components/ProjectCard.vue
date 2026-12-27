@@ -8,7 +8,7 @@ import RungSelect from './RungSelect.vue'
 
 export interface ProjectRow {
   name: string; state: string; done: number; open: number; blocked: number; now: string
-  milestones?: { id: string; state: string }[]
+  milestones?: { id: string; state: string }[]; light?: string
   provider?: string; ladder?: string; remote?: string; keysUrl?: string; pubKey?: string; assets?: string[]
 }
 const props = defineProps<{ p: ProjectRow; models: string[] }>()
@@ -56,8 +56,9 @@ async function upload() {
         </div>
       </span>
     </div>
-    <div class="bar"><i v-if="ms" class="done" :style="{ width: (100 * ms.done) / ms.total + '%' }"></i><template v-else><i class="done" :style="{ width: pct(p.done) + '%' }"></i><i class="blocked" :style="{ width: pct(p.blocked) + '%' }"></i></template></div>
-    <p class="counts dim"><template v-if="ms">{{ ms.done }}/{{ ms.total }} milestones · </template>{{ p.done }} done · {{ p.open }} open · {{ p.blocked }} blocked</p>
+    <p v-if="p.light" class="counts light-line">{{ p.light }}</p>
+    <div v-if="!p.light" class="bar"><i v-if="ms" class="done" :style="{ width: (100 * ms.done) / ms.total + '%' }"></i><template v-else><i class="done" :style="{ width: pct(p.done) + '%' }"></i><i class="blocked" :style="{ width: pct(p.blocked) + '%' }"></i></template></div>
+    <p v-if="!p.light" class="counts dim"><template v-if="ms">{{ ms.done }}/{{ ms.total }} milestones · </template>{{ p.done }} done · {{ p.open }} open · {{ p.blocked }} blocked</p>
     <p v-if="p.now" class="nowline" :title="p.now" :class="{ open: nowOpen }" @click="nowOpen = !nowOpen">{{ p.now }}</p>
     <p v-else class="nowline idle dim">idle</p>
     <div v-if="isAdmin() && p.pubKey" class="guide">

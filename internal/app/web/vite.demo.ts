@@ -39,6 +39,21 @@ const project = {
   timeline:[{time:'10:42',text:'Retrying campaign progression',kind:'attempt'},{time:'10:39',text:'QA rejected P16',kind:'failed'},{time:'10:31',text:'Undo history verified',kind:'green'}],
 }
 
+// DEMO=light npx vite -c vite.demo.ts: the same project in the light loop
+const at = (min:number) => Math.floor(Date.now()/1000) - min*60
+const mode = {mode:'light',by:'architect',why:'One page with its data, along patterns the game already has.'}
+const light = {line:'light · round 3 of at most 4',round:2,max:4,part:0,steps:[
+  {kind:'build',part:0,start:at(107),end:at(82),state:'done',faults:[],pics:[]},
+  {kind:'round',n:1,part:0,start:at(82),end:at(64),state:'done',pics:['ux/r1/look-1-desktop-open.png','ux/r1/look-1-phone-open.png'],faults:[
+    {state:'back',text:'CHANGELOG.md has no "Unreleased" section, and the goal asks for one.'},
+    {state:'fixed',text:'Opened the list, pressed play, and watched the first house arrive: the entry appeared but had no "New" mark. Expected: marked new until the list is closed.'},
+    {state:'fixed',text:'On a phone the button only says "8 of 9". Expected: the word Discoveries, as on a wide screen.'}]},
+  {kind:'fix',part:0,start:at(64),end:at(41),state:'done',faults:[],pics:[]},
+  {kind:'round',n:2,part:0,start:at(41),end:at(23),state:'done',pics:['ux/r2/look-1-phone-open.png'],faults:[
+    {state:'fixing',text:'CHANGELOG.md has no "Unreleased" section, and the goal asks for one.'}]},
+  {kind:'fix',part:0,start:at(23),end:at(16),state:'done',faults:[],pics:[]},
+  {kind:'round',n:3,part:0,start:at(16),state:'running',faults:[],pics:[]}]}
+
 // No proxy or disk writes. Every mutation is simulated.
 export default defineConfig({
   plugins: [vue(), {
@@ -47,7 +62,7 @@ export default defineConfig({
       return html.replace('<html', '<html data-demo').replace('</body>', '<div style="position:fixed;bottom:0;right:0;font:11px system-ui;color:#98d7c6;background:#142522;padding:2px 6px;pointer-events:none;z-index:9999">Demo · no changes saved</div></body>')
     },
     configureServer(server) {
-      server.middlewares.use('/evidence', (_req,res) => res.end('Sample QA report\nCleared level 1, closed the game, reopened.\nExpected level 2. Observed level 1.'))
+      server.middlewares.use('/evidence', (_req,res) => (_req.url || '').includes('.png') ? (res.setHeader('Content-Type','image/svg+xml'), res.end('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="110"><rect width="160" height="110" fill="#28503f"/></svg>')) : res.end('Sample QA report\nCleared level 1, closed the game, reopened.\nExpected level 2. Observed level 1.'))
       server.middlewares.use('/api', (req, res) => {
         const path = (req.url || '').split('?')[0]
         if (path.endsWith('/events')) {
@@ -84,7 +99,7 @@ export default defineConfig({
         if (path === '/whoami') return send({role:'admin'})
         if (path === '/models') return send(models)
         if (path === '/projects') return send([{...project,now:'P16 Campaign progression'}])
-        if (path === '/projects/sokoban') return send(project)
+        if (path === '/projects/sokoban') return send(process.env.DEMO === 'light' ? {...project, light, mode, milestones: null} : project)
         if (path.endsWith('/settings')) return send({path:'/demo/sokoban',rev:'demo',ladder,managed:true,
           endpoints:[{name:'Qwen4',up:true}],consult:{key:true,on:false,today:0,max:2,model:'Consultant'},
           operator:{demo:true,codex:true,token:true,today:2,max:10}})

@@ -702,10 +702,41 @@ type apiBody struct {
 	Provider, Scope                             string
 	History                                     [][2]string
 	Name, Brief, Remote, Ladder, Kind, ID, Text string
+	Mode                                        string   // how the goal is built: light | plan
 	Evidence                                    bool     // append the standard evidence rule to the brief
 	TDD                                         bool     // OPENLOOP_TDD=on: new tests must fail on the old source
 	On                                          bool     // consult toggle
 	Allow                                       []string // pilot: permission rules the owner allowed
+}
+
+// setMode is a person's choice how the current goal is built. A running light loop reads it before its next step.
+func (c *controller) setMode(name, mode string) (map[string]any, error) {
+	env, err := c.readEnv(name)
+	if err != nil {
+		return nil, err
+	}
+	repo := env["REPO"]
+	switch {
+	case mode != "light" && mode != "plan":
+		return nil, apiErr{400, "mode is light or plan"}
+	case fileExists(repo + "/PLAN.md"):
+		return nil, apiErr{409, "This goal has a plan already, and its items may be under way."}
+	case goalAccepted(repo):
+		return nil, apiErr{409, "This goal is done."}
+	}
+	choice := goalMode(repo)
+	if mode == "plan" {
+		choice.Parts = nil
+	}
+	choice.Mode, choice.By, choice.Why = mode, "person", ""
+	if err := setMode(repo, choice); err != nil {
+		return nil, apiErr{500, err.Error()}
+	}
+	msg := "This goal goes on with a full plan, after the step that runs now."
+	if mode == "light" {
+		msg = "This goal is built in the light loop."
+	}
+	return map[string]any{"name": name, "message": msg}, nil
 }
 
 // setConsult switches the outside consultant on or off for one project. The loop reads the switch at each call: no restart.
@@ -814,6 +845,7 @@ func (c *controller) register(mux *http.ServeMux, isAdmin func(*http.Request) bo
 	mux.HandleFunc("POST /api/projects/{name}/archive", wrap("archive", func(n string, _ apiBody) (map[string]any, error) { return c.archive(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/restart", wrap("restart", func(n string, _ apiBody) (map[string]any, error) { return c.restart(n) }))
 	mux.HandleFunc("POST /api/projects/{name}/inbox", wrap("inbox", func(n string, b apiBody) (map[string]any, error) { return c.inbox(n, b) }))
+	mux.HandleFunc("POST /api/projects/{name}/mode", wrap("mode", func(n string, b apiBody) (map[string]any, error) { return c.setMode(n, b.Mode) }))
 	mux.HandleFunc("POST /api/projects/{name}/next-goal", wrap("next-goal", func(n string, b apiBody) (map[string]any, error) {
 		return c.nextGoal(n, b.Brief)
 	}))

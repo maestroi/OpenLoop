@@ -37,6 +37,10 @@ the product like a visitor; Claude (`OPENLOOP_MODEL_ARCHITECT`) looks at up to s
 together, as symptoms only. A round that finds nothing opens the draft pull request, then every check runs once, earlier
 goals' included. It stops after 4 rounds, or when the same fault comes back twice, and the pull request says what is left.
 
+- `OPENLOOP_LIGHT=auto` lets the architect (`OPENLOOP_MODEL_ARCHITECT`) read the goal and the code first and pick: the light
+  loop, the light loop in two to four parts (each its own build and rounds, one pull request), or a full plan. Without an
+  answer the goal gets a full plan. It also decides once how a run that got stuck goes on: more rounds, a full plan for what
+  is left, or stop. The project's page can switch a goal to a full plan, and shows each step with its faults and pictures.
 - A skipped test counts as a fault. The loop reads `--- SKIP: name` (`go test -v`), `test name ... ignored` (cargo) and
   `SKIPPED: name` (pytest `-rs`, or your own `verify.sh`) in the output of `verify.sh`; a plain `go test` hides its skips.
   Tests that are already skipped before the build stop the run, because no session can install what the machine lacks.

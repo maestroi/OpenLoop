@@ -13,6 +13,7 @@ defineEmits<{ 'show-goal': [] }>()
         <router-link :to="`/p/${encodeURIComponent(o.name)}/plan`">full plan ▸</router-link>
       </span>
     </h2>
+    <p v-if="o.mode?.why" class="dim">{{ o.mode.why }}</p>
     <p class="dim">{{ o.done }} done · {{ o.open }} open · {{ o.blocked }} blocked</p>
     <ol class="next">
       <li v-for="(it, i) in o.next" :key="i" class="clamp1" :title="it.text"><b v-if="it.id">{{ it.id }}</b> {{ it.text }}</li>
