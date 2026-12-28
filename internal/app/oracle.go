@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -880,12 +881,64 @@ func ensureGitignore(repo string, log *logx.Logger) {
 	}
 }
 
+var (
+	checkFileRe = regexp.MustCompile(`[\w./-]+\.(?:sh|py|js|mjs|cjs|ts)\b`)
+	checkPortRe = regexp.MustCompile(`(?i)(?:port\w*[^\w+]{0,8}|(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])?:)([1-9]\d{3,4})\b`)
+	portPlusRe  = regexp.MustCompile(`(?i)port\w*\}?\s*\+\s*(\d{1,5})`)
+	checkTempRe = regexp.MustCompile(`/tmp/[\w./-]+`)
+	checkServes = regexp.MustCompile(`(?i)\b(?:serve|server|listen|port)\b`)
+)
+
+// sharedThings: the ports and temp files a check names, in its command and in the scripts of the repo it runs, sorted.
+// One that seems to start a server but names no port takes turns with others like it.
+func sharedThings(repo, cmd string) []string {
+	text, read := cmd, map[string]bool{}
+	for more := cmd; more != ""; {
+		next := ""
+		for _, f := range checkFileRe.FindAllString(more, -1) {
+			if f = filepath.Clean(f); read[f] || !filepath.IsLocal(f) {
+				continue
+			}
+			read[f] = true
+			b, _ := os.ReadFile(filepath.Join(repo, f))
+			next += string(b) + "\n"
+		}
+		text, more = text+"\n"+next, next
+	}
+	var ports []int
+	for _, m := range checkPortRe.FindAllStringSubmatch(text, -1) {
+		n, _ := strconv.Atoi(m[1])
+		ports = append(ports, n)
+	}
+	named := len(ports)
+	for _, m := range portPlusRe.FindAllStringSubmatch(text, -1) {
+		d, _ := strconv.Atoi(m[1])
+		for _, p := range ports[:named] {
+			ports = append(ports, p+d)
+		}
+	}
+	var out []string
+	for _, p := range ports {
+		out = append(out, fmt.Sprintf("port %d", p))
+	}
+	if named == 0 && checkServes.MatchString(text) {
+		out = append(out, "a server")
+	}
+	for _, f := range checkTempRe.FindAllString(text, -1) {
+		if f = strings.TrimRight(f, "./"); filepath.Ext(f) != "" && !strings.Contains(f, "node_modules") {
+			out = append(out, f)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // parallelPasses runs checks OPENLOOP_GATE_JOBS at a time (unset or 1: none, the gate stays serial) and returns the
 // ones that passed, recorded like any run. A check that fails here is not recorded: the caller re-runs it alone, so
 // two checks that collide (a port, a temp file, CPU-bound timing) cost a retry, never a verdict. Release-tag checks
 // stay serial (the temporary tag is repo state). qwen8080's DONE gate ran 214 checks one by one for 50+ min at load 0.9
-// on 8 cores (2026-12-21). ponytail: opt-in per project; two checks that share a fixed server port could pass against
-// each other's server, so leave it off for projects whose checks start servers.
+// on 8 cores (2026-12-21). Two checks that name the same port or temp file (sharedThings) take turns: one could pass
+// against the other's server. ponytail: opt-in per project, as a port a script works out itself stays unseen.
 func parallelPasses(repo, head string, cs []check, taggedFirst map[string]bool) map[string]bool {
 	jobs, _ := strconv.Atoi(os.Getenv("OPENLOOP_GATE_JOBS"))
 	passed := map[string]bool{}
@@ -895,15 +948,28 @@ func parallelPasses(repo, head string, cs []check, taggedFirst map[string]bool) 
 	var mu sync.Mutex
 	sem := make(chan struct{}, jobs)
 	var wg sync.WaitGroup
+	turn := map[string]*sync.Mutex{}
 	for _, c := range cs {
 		key := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Name+"\x00"+c.Cmd)))
 		if taggedFirst[key] {
 			continue
 		}
+		var turns []*sync.Mutex
+		for _, s := range sharedThings(repo, c.Cmd) { // sorted, so no two checks wait for each other
+			if turn[s] == nil {
+				turn[s] = &sync.Mutex{}
+			}
+			turns = append(turns, turn[s])
+		}
 		wg.Add(1)
-		sem <- struct{}{}
 		go func(c check, key string) {
-			defer func() { <-sem; wg.Done() }()
+			defer wg.Done()
+			for _, m := range turns {
+				m.Lock()
+				defer m.Unlock()
+			}
+			sem <- struct{}{} // last: who waits for a turn holds no place
+			defer func() { <-sem }()
 			t := time.Now()
 			ok, out := runCheckOut(repo, c.Cmd)
 			if !ok {

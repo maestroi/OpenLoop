@@ -251,7 +251,12 @@ func guardRegressions(repo, base string, log *logx.Logger) string {
 		}
 	}
 	head := gitHead(repo)
-	for _, c := range guardChecks(repo, base) {
+	cs := guardChecks(repo, base)
+	together := parallelPasses(repo, head, cs, nil)
+	for _, c := range cs {
+		if together[c.Name+"\x00"+c.Cmd] {
+			continue
+		}
 		ok, out := recordCheck(repo, c.Name, c.Cmd, head)
 		if !ok {
 			ok, out = recordCheck(repo, c.Name, c.Cmd, head)

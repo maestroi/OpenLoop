@@ -308,3 +308,31 @@ func TestParallelPassesKeepsFailuresForTheSerialRun(t *testing.T) {
 		}
 	}
 }
+
+func TestChecksThatShareAPortTakeTurns(t *testing.T) {
+	repo := t.TempDir()
+	os.Mkdir(filepath.Join(repo, ".git"), 0755)
+	os.Mkdir(filepath.Join(repo, "checks"), 0755)
+	// mkdir is the port: a second one at the same time fails
+	script := func(name, port, lock string) check {
+		os.WriteFile(filepath.Join(repo, "checks", name+".sh"), []byte("PORT=${PORT:-"+port+"}\nmkdir "+lock+" || exit 1\nsleep 0.3\nrmdir "+lock+"\n"), 0755)
+		return check{Name: name, Cmd: "sh checks/" + name + ".sh"}
+	}
+	cs := []check{script("a", "8941", "one"), script("b", "8941", "one"), script("c", "8941", "one"), script("d", "8950", "two"), script("e", "8951", "three")}
+	t.Setenv("OPENLOOP_GATE_JOBS", "4")
+	if got := parallelPasses(repo, "h", cs, nil); len(got) != 5 {
+		t.Fatal("checks on one port ran together", got)
+	}
+	for cmd, want := range map[string]string{
+		"sh checks/a.sh":                              "port 8941",
+		"PORT=8991; x $((PORT+1000))":                 "port 8991,port 9991",
+		"curl http://localhost:8995/api":              "port 8995",
+		"./app serve & curl $URL":                     "a server",
+		"x >/tmp/opencode/g4.json; ls /tmp/opencode/": "/tmp/opencode/g4.json",
+		"go test ./internal/sim -run TestX":           "",
+	} {
+		if got := strings.Join(sharedThings(repo, cmd), ","); got != want {
+			t.Errorf("%s: %q, want %q", cmd, got, want)
+		}
+	}
+}
