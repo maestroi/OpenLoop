@@ -36,7 +36,8 @@ goal. Then come rounds: the loop runs `verify.sh`, this goal's checks and the qu
 the product like a visitor; Claude (`OPENLOOP_MODEL_ARCHITECT`) looks at up to six of its pictures. One session gets all faults of the round
 together, as symptoms only. A round that finds nothing opens the draft pull request, then every check runs once, earlier
 goals' included. After a repair the next round's session tries only what was repaired, what is beside it and what the last
-tester did not get to, in 15 to 45 minutes. What a tester did not get to goes to one more short session; if that one can't try it either, the pull request
+tester did not get to, in 15 to 45 minutes. A repair of one new fault gets no tester, only the checks, and the pull request
+says so; a ticket, a fault that came back and a repair that was cut off are always tried. What a tester did not get to goes to one more short session; if that one can't try it either, the pull request
 says so. It stops after 4 rounds, or when the same fault comes back twice, and the pull request says what is left.
 
 - `OPENLOOP_LIGHT=auto` lets the architect (`OPENLOOP_MODEL_ARCHITECT`) read the goal and the code first and pick: the light

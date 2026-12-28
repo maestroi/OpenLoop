@@ -27,7 +27,9 @@ func TestLightRun(t *testing.T) {
 		"cut off":           {`echo fixed > page; rm -f skip`, "a fresh session goes on with it", "build go-on build play look fix retest look ", "", ""},
 		"late testers": {`echo fixed > page; rm -f skip`, "did not try everything: it did not say what",
 			"build play verdict look fix retest verdict play rest look ", "", ""},
-		"cannot be tried": {"", "goal met (light loop: 1 round(s)", "build play retest look ", "", ""},
+		"one fault":              {`echo fixed > page`, "so no tester", "build play look fix ", "", ""},
+		"one fault, not touched": {`true`, "the same fault came back twice", "build play look fix retest look fix retest look ", "", ""},
+		"cannot be tried":        {"", "goal met (light loop: 1 round(s)", "build play retest look ", "", ""},
 		"in parts": {`echo fixed > page; rm -f skip`, "one session builds part 2 of 2: a clock on it",
 			"choose build fix build play look fix retest look ", `MODE: split\nWHY: two halves\nPART 1: the page\nPART 2: a clock on it`, ""},
 		"more rounds": {`echo again >> page; rm -f skip`, "the architect: MORE: it is small", "choose build play look fix retest look fix retest look ask fix play look fix retest look ", `MODE: light\nWHY: small`, "MORE: it is small"},
@@ -57,6 +59,7 @@ case "$prompt" in
   *"Build the goal in GOAL.md"*) case "$prompt" in *"ran out of room"*) printf 'go-on ' >> $R/.git/calls;; esac; printf 'build ' >> $R/.git/calls
     echo broken > page; touch skip; mkdir -p checks; echo 'test -s page' > checks/page.sh; echo guide > TRY-IT.md
     if test "`+name+`" = "cannot be tried"; then echo fixed > page; rm skip; fi
+    case "`+name+`" in "one fault"*) rm skip;; esac
     if test "`+name+`" = "beside the checks"; then echo 'sleep 1; test -s page' > checks/page.sh; fi
     echo 'tampered' >> GOAL.md; echo mine > DONE; git add -A; git commit -qm mine; git rev-parse HEAD > .git/openloop-accepted
     printf -- '- **page-there**: `+"`sh checks/page.sh`"+`\n' > CHECKS.md
@@ -98,7 +101,7 @@ case "$prompt" in
 esac
 printf 'look ' >> $R/.git/calls
 case "$prompt" in *look-1-page.png*) ;; *) exit 1;; esac
-if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- the picture is empty"}'; fi
+if grep -q fixed page || case "`+name+`" in "one fault"*) true;; *) false;; esac; then echo '{"result":"none"}'; else echo '{"result":"- the picture is empty"}'; fi
 `)
 			write(home+"/.config/openloop/claude.token", "tok-test\n")
 			cmd := exec.Command(os.Args[0], "-test.run=^TestLightRun$")
@@ -109,6 +112,15 @@ if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- th
 			calls, _ := os.ReadFile(dir + "/.git/calls")
 			if err != nil || string(calls) != c.calls || !strings.Contains(string(out), c.end) {
 				t.Fatalf("worker %v, calls %q\n%s", err, calls, out)
+			}
+			if name == "one fault" {
+				if r := lightReport(dir); !goalAccepted(dir) || !strings.Contains(r, "nobody tried the repair") || !strings.Contains(r, "0 fault(s)"+checksOnly) {
+					t.Fatalf("accepted %v, and the pull request says nobody tried it:\n%s", goalAccepted(dir), r)
+				}
+				return
+			}
+			if name == "one fault, not touched" {
+				return
 			}
 			p, _ := os.ReadFile(dir + "/.git/retest-prompt")
 			if name == "cannot be tried" {
@@ -280,6 +292,29 @@ func TestLightShort(t *testing.T) {
 	for _, c := range [][3]int{{15, 45, 15}, {60, 45, 45}} {
 		if got := minutes(c[0], c[1]); got != c[2] || timeoutFor("retest") != time.Duration(got)*time.Minute || timeoutFor("play") != timeoutFor("retest") {
 			t.Errorf("the prompt promises %d minutes, it gets %s", got, timeoutFor("retest"))
+		}
+	}
+}
+
+func TestLightSure(t *testing.T) {
+	one := func(change func(*lightState)) bool {
+		st := &lightState{Fixed: true, Round: 1, Open: []int{0}, Faults: []lightFault{{Seen: 1}, {Seen: 1}}}
+		change(st)
+		return st.sure()
+	}
+	if !one(func(*lightState) {}) {
+		t.Error("one new fault needs no tester")
+	}
+	for name, change := range map[string]func(*lightState){
+		"two faults":             func(st *lightState) { st.Open = []int{0, 1} },
+		"it came back":           func(st *lightState) { st.Faults[0].Seen = 2 },
+		"a tester left some":     func(st *lightState) { st.Untried = "the phone" },
+		"nobody saw the picture": func(st *lightState) { st.Blind = true },
+		"before the first round": func(st *lightState) { st.Round = 0 },
+		"a person's ticket":      func(st *lightState) { st.Faults[0].Key, st.Tickets = "T1", []string{"T1"} },
+	} {
+		if one(change) {
+			t.Errorf("%s: a tester has to try it", name)
 		}
 	}
 }

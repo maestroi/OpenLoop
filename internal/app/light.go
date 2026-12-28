@@ -69,6 +69,7 @@ type lightState struct {
 	Before  string       `json:"before,omitempty"`  // HEAD before the session now running: a run that died in it left its edits unchecked
 	Branch  string       `json:"branch,omitempty"`  // the branch Before is on
 	Judging bool         `json:"judging,omitempty"` // that session was a tester or Claude: nothing of it stays
+	Sure    bool         `json:"sure,omitempty"`    // the last repair was of one fault only: the checks judge it, no tester (sure)
 	Blind   bool         `json:"blind,omitempty"`   // nobody looked at the last round's pictures
 	Old     []string     `json:"old,omitempty"`     // earlier checks that failed before this goal too
 	End     string       `json:"end,omitempty"`     // "met", or why it stopped
@@ -209,6 +210,15 @@ func (st *lightState) short() bool {
 	return st.Fixed && st.Round > 0 && !st.Blind && len(st.Open) > 0
 }
 
+const checksOnly = "; one fault was repaired, so only the checks ran"
+
+// sure: the open fault is the only one, new, and seen by somebody who got to everything. Its repair then needs no tester:
+// the family chooser's missing Tab stop cost 24 minutes to repair and a round after it (2026-12-28). What a person
+// reported is always tried.
+func (st *lightState) sure() bool {
+	return st.short() && len(st.Open) == 1 && st.Untried == "" && st.Faults[st.Open[0]].Seen == 1 && !slices.Contains(st.Tickets, st.Faults[st.Open[0]].Key)
+}
+
 // lightLimit is the time the light loop gives the session it starts, 0 for the usual (timeoutFor).
 var lightLimit time.Duration
 
@@ -306,16 +316,22 @@ func lightRun(repo string, log *logx.Logger) {
 		if len(st.Open) > 0 && !st.Fixed { // fixed: the run stopped before the round that judges it was done
 			log.Log("light loop: one session fixes %d fault(s)", len(st.Open))
 			minutes(45+5*max(0, len(st.Open)-3), 90)
+			before := gitHead(repo)
+			st.Cut = 0
 			if !lightWork(repo, st, "fix", lightFixPrompt(repo, st)+partNote(parts, st.Part, false), log) {
 				stop(protectedStays)
 				return
 			}
 			st.Fixed = true
+			st.Sure = st.Cut == 0 && gitHead(repo) != before && st.sure() // a repair that was cut off or changed nothing is tried
+			st.Cut = 0
 			st.save(repo)
 		}
 		last, how := st.Part+1 >= len(parts), "a fresh play"
 		if !last {
 			how = "the next part; one play tries all parts at the end"
+		} else if st.Sure {
+			how = "done: one fault was repaired, so no tester"
 		} else if st.short() {
 			how = fmt.Sprintf("a short play of the %d repaired fault(s)", len(st.Open))
 		}
@@ -323,7 +339,8 @@ func lightRun(repo string, log *logx.Logger) {
 		st.begin(repo, "round", st.Round+1)
 		var found, played []lightFault
 		ok := true
-		if last {
+		only := last && st.Sure
+		if last && !only {
 			found, played, ok = lightRound(repo, st, log)
 		} else {
 			found = lightCheck(repo, st.Base, log)
@@ -334,10 +351,14 @@ func lightRun(repo string, log *logx.Logger) {
 		}
 		found = append(append(found, lightSift(repo, st, played, log)...), lightTickets(repo, st, log)...)
 		st.Round++
+		st.Sure = false
 		st.record(found)
 		st.Rounds = append(st.Rounds, fmt.Sprintf("%d fault(s)", len(st.Open)))
 		if !last {
 			st.Rounds[len(st.Rounds)-1] += fmt.Sprintf(" in the checks of part %d", st.Part+1)
+		}
+		if only {
+			st.Rounds[len(st.Rounds)-1] += checksOnly
 		}
 		if st.Blind {
 			st.Rounds[len(st.Rounds)-1] += "; nobody looked at the pictures"
@@ -425,9 +446,7 @@ func lightWork(repo string, st *lightState, what, prompt string, log *logx.Logge
 	defer func() { lightLimit = 0 }()
 	if !lightSession(repo, "solo", modelFor("increment", 0), prompt, log) {
 		log.Log("light loop: the %s session was cut off (%s); what it left stays", what, lastSessionErr)
-		if what == "build" {
-			st.Cut++
-		}
+		st.Cut++
 	}
 	gitCommit(repo, "openloop: light "+what)
 	return st.settle(repo, log)
@@ -949,7 +968,11 @@ func lightReport(repo string) string {
 	s := "## Result\n"
 	switch st.End {
 	case "met":
-		s += "The last round of checks and play found nothing, and every check passes, earlier goals' included"
+		if n := len(st.Rounds); n > 0 && strings.Contains(st.Rounds[n-1], checksOnly) {
+			s += "The last play found one fault. It was repaired and nobody tried the repair, but every check passes, earlier goals' included"
+		} else {
+			s += "The last round of checks and play found nothing, and every check passes, earlier goals' included"
+		}
 		if len(st.Old) > 0 {
 			s += ", except for these, which failed before this goal too:\n- " + strings.Join(st.Old, "\n- ")
 		} else {
@@ -973,7 +996,7 @@ func lightReport(repo string) string {
 			s += "- " + firstLine(redact.RedactBare(l.Text)) + " (" + redact.RedactBare(l.Why) + ")\n"
 		}
 	}
-	s += "\n## How it got there\nOne session built it. Each round then ran the checks and a fresh play (after a repair, a short play of just that; after a part that is not the last, only the checks), and one session fixed what it found:\n"
+	s += "\n## How it got there\nOne session built it. Each round then ran the checks and a fresh play (after a repair, a short play of just that, or only the checks when it was one fault; after a part that is not the last, only the checks), and one session fixed what it found:\n"
 	for _, r := range st.Rounds {
 		s += "- " + r + "\n"
 	}
