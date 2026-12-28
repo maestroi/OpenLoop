@@ -326,7 +326,8 @@ func TestLightMerge(t *testing.T) {
 	for name, c := range map[string]struct {
 		file           string
 		merged, faults bool
-	}{"clean": {"other", true, false}, "conflict": {"page", true, true}, "a person's file": {"verify.sh", false, false}, "the goal": {"GOAL.md", true, false}} {
+	}{"clean": {"other", true, false}, "conflict": {"page", true, true}, "a person's file": {"verify.sh", false, false}, "the goal": {"GOAL.md", true, false},
+		"a person's file, no conflict": {"ACCEPTANCE.md", false, false}} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("OPENLOOP_REMOTE", "")
 			up, commit := gitRepo(t)
@@ -351,7 +352,14 @@ func TestLightMerge(t *testing.T) {
 			put(up, c.file, "theirs\n")
 			gitCommit(up, "theirs")
 			st, log, was := &lightState{Base: "old"}, logx.NewLogger(t.TempDir()+"/log"), gitHead(dir)
-			lightMerge(dir, st, log)
+			url, main := lightSource(dir)
+			gitRun(dir, "remote", "set-url", "origin", dir) // a session's doing: the run keeps to what it read before
+			os.WriteFile(dir+"/.git/hooks/reference-transaction", []byte("#!/bin/sh\ntouch '"+dir+"/.git/hooked'\n"), 0755)
+			lightMerge(dir, st, url, main, log)
+			os.Remove(dir + "/.git/hooks/reference-transaction")
+			if fileExists(dir + "/.git/hooked") {
+				t.Fatal("a planted hook ran")
+			}
 			if merged := gitRun(dir, "merge-base", "--is-ancestor", gitHead(up), "HEAD") == nil; merged != c.merged || merged != (st.Base == gitHead(up)) || !merged && gitHead(dir) != was {
 				t.Fatalf("merged %v, base %s", merged, st.Base)
 			}
@@ -374,7 +382,7 @@ func TestLightMerge(t *testing.T) {
 				}
 			}
 			head := gitHead(dir)
-			if lightMerge(dir, st, log); c.merged && gitHead(dir) != head {
+			if lightMerge(dir, st, url, main, log); c.merged && gitHead(dir) != head {
 				t.Fatal("merged twice")
 			}
 		})

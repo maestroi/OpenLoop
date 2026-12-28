@@ -1096,8 +1096,8 @@ func checkoutBusy(repo string) bool {
 func gitReset(repo, head string) {
 	keepBranch(repo)
 	// a fresh index first: reset --hard keeps a skip-worktree file's edit on disk, so a session could outlive its reset
-	exec.Command("git", "-C", repo, "read-tree", head).Run()
-	if out, err := exec.Command("git", "-C", repo, "reset", "--hard", head).CombinedOutput(); err != nil {
+	exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "read-tree", head).Run()
+	if out, err := exec.Command("git", "-C", repo, "-c", "core.hooksPath=/dev/null", "reset", "--hard", head).CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "git reset --hard %s failed, stopping before clean: %v %s\n", head, err, firstLines(string(out), 2))
 		os.Exit(1)
 	}

@@ -281,6 +281,7 @@ func lightRun(repo string, log *logx.Logger) {
 	st.add(lightTickets(repo, st, log))
 	st.save(repo)
 	parts := goalMode(repo).Parts
+	mainURL, mainName := lightSource(repo)
 	for {
 		if goalMode(repo).Mode == "plan" { // a person switched on the web page, or the architect did when the run got stuck
 			log.Log("light loop: this goal goes on with a full plan")
@@ -314,7 +315,7 @@ func lightRun(repo string, log *logx.Logger) {
 			st.save(repo)
 		}
 		if st.Part+1 >= len(parts) {
-			lightMerge(repo, st, log)
+			lightMerge(repo, st, mainURL, mainName, log)
 		}
 		if len(st.Open) > 0 && !st.Fixed { // fixed: the run stopped before the round that judges it was done
 			log.Log("light loop: one session fixes %d fault(s)", len(st.Open))
@@ -577,19 +578,24 @@ func lightCheck(repo string, st *lightState, log *logx.Logger) (found []lightFau
 
 const mergeKey = "merge"
 
+// lightSource is where the default branch comes from, read before any session of this run: a session can write .git/config.
+func lightSource(repo string) (url, name string) {
+	if remote := pushRemote(); remote != "none" && strings.HasPrefix(currentBranch(repo), "openloop/") {
+		if url = gitOut(repo, "remote", "get-url", remote); url != "" {
+			name = defaultBranch(repo)
+		}
+	}
+	return url, name
+}
+
 // lightMerge brings the default branch into the goal's branch before its last rounds, so these judge what a person will
 // merge. On a pull request with a conflict GitHub runs no check at all: OpenEmergence's panels waited for it and then ran
 // all 270 here, half an hour (2026-12-28). A conflict becomes a fault, which the next repair solves with the others.
-func lightMerge(repo string, st *lightState, log *logx.Logger) {
-	remote := pushRemote()
-	if remote == "none" || !strings.HasPrefix(currentBranch(repo), "openloop/") || gitOut(repo, "remote", "get-url", remote) == "" {
+func lightMerge(repo string, st *lightState, url, name string, log *logx.Logger) {
+	if url == "" || name == "" {
 		return
 	}
-	name := defaultBranch(repo)
-	if name == "" {
-		return
-	}
-	if out, err := run(repo, nil, time.Minute, "git", "fetch", "-q", remote, name); err != nil {
+	if out, err := run(repo, nil, time.Minute, "git", "-c", "core.hooksPath=/dev/null", "fetch", "-q", url, "refs/heads/"+name); err != nil {
 		log.Log("WARN light loop: could not fetch %s: %s", name, firstLines(redact.RedactBare(out), 2))
 		return
 	}
@@ -609,13 +615,11 @@ func lightMerge(repo string, st *lightState, log *logx.Logger) {
 		undo(firstLines(redact.RedactBare(err.Error()), 2))
 		return
 	}
-	for _, f := range protectedFiles() {
-		if slices.Contains(files, f) {
-			undo("both changed " + f + ", which only a person may change")
-			return
-		}
-	}
 	gitRun(repo, "checkout", h, "--", goalFile)
+	if left := changedProtected(repo, h); len(left) > 0 { // also without a conflict: a merge is no way around the guard
+		undo("it changes " + strings.Join(left, ", ") + ", which only a person may change here")
+		return
+	}
 	os.Remove(repo + "/DONE")
 	gitCommit(repo, "openloop: merge "+name)
 	if !has() || gitOut(repo, "status", "--porcelain", "-uno") != "" {
