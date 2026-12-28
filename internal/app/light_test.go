@@ -68,7 +68,7 @@ case "$prompt" in
     fi ;;
   *"found these faults"*) printf 'fix ' >> $R/.git/calls; echo "$prompt" >> $R/.git/fix-prompt
     `+c.fix+` ;;
-  *"have just got this program"*) printf 'play ' >> $R/.git/calls; echo "$prompt" >> $R/.git/play-prompt; pwd >> $R/.git/play-dir
+  *"have just got this program"*) printf 'play ' >> $R/.git/calls; test ! -d .git/openloop-pictures || (sleep 3; cd $R && echo x > stray && git add stray && git -c user.name=t -c user.email=t@t commit -qm stray); echo "$prompt" >> $R/.git/play-prompt; pwd >> $R/.git/play-dir
     d=.git/openloop-pictures; test -d $d || d=$(ls -td .git/openloop-evidence/ux/* | head -1); echo png > "$d/look-1-page.png"
     echo junk > page.tmp
     case "$prompt" in *"ran out of time. Begin with"*) printf 'rest ' >> $R/.git/calls;; *) if test "`+name+`" = "late testers"; then
@@ -134,8 +134,11 @@ if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- th
 			}
 			play, _ := os.ReadFile(dir + "/.git/play-prompt")
 			at, _ := os.ReadFile(dir + "/.git/play-dir")
-			if beside := name == "beside the checks"; strings.Contains(string(play), "21000") != beside || strings.Contains(string(at), "openloop-tester-") != beside || beside && fileExists(strings.Fields(string(at))[0]) {
+			if beside := name == "beside the checks"; strings.Contains(string(play), "21000") != beside || strings.Contains(string(at), "openloop-testers/") != beside || beside && fileExists(strings.Fields(string(at))[0]) {
 				t.Fatalf("the tester worked in %s, told:\n%s", at, play)
+			}
+			if fileExists(dir+"/stray") || strings.Contains(gitOut(dir, "log", "--format=%s"), "stray") {
+				t.Fatal("what a tester commits in the project does not stay")
 			}
 			if name == "small ones wait" {
 				v := lightViewOf(dir, false)

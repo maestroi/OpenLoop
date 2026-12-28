@@ -3,6 +3,7 @@ package app
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -636,6 +637,9 @@ func lightRound(repo string, st *lightState, log *logx.Logger) (found, played []
 		return found, played, ok
 	}
 	defer os.RemoveAll(copied)
+	// the copy is thrown away, but a tester can reach the project too: what it does there is undone, also after a crash
+	st.Before, st.Branch, st.Judging = gitHead(repo), currentBranch(repo), true
+	st.save(repo)
 	checked := make(chan []lightFault, 1)
 	sessionDir = copied
 	besideSession.Store(true)
@@ -644,7 +648,9 @@ func lightRound(repo string, st *lightState, log *logx.Logger) (found, played []
 		found = <-checked
 		sessionDir = ""
 		besideSession.Store(false)
-		if len(found) > 0 { // the tester's own servers and the load may have caused it
+		moved := gitHead(repo) != st.Before
+		st.settle(repo, log)
+		if moved || len(found) > 0 { // the tester's own servers and the load may have caused it
 			log.Log("light loop: %d fault(s) from the checks beside the tester; they run again alone", len(found))
 			found = lightCheck(repo, st.Base, log)
 		}
@@ -655,11 +661,19 @@ func lightRound(repo string, st *lightState, log *logx.Logger) (found, played []
 }
 
 // lightCopy is a clone of the commit under test for the tester, "" when it cannot be made. One that a run left behind
-// when it died is replaced. It has no remote: nothing in it can reach the project.
+// when it died is replaced. It has no remote, and lies in a folder only this user can open.
 func lightCopy(repo string, log *logx.Logger) string {
 	sum := sha256.Sum256([]byte(repo))
-	dir := filepath.Join(os.TempDir(), fmt.Sprintf("openloop-tester-%x", sum[:6]))
-	os.RemoveAll(dir)
+	cache, err := os.UserCacheDir()
+	own := filepath.Join(cache, "openloop-testers")
+	dir := filepath.Join(own, fmt.Sprintf("%s-%x", filepath.Base(repo), sum[:6]))
+	if err == nil {
+		err = errors.Join(os.MkdirAll(own, 0700), os.Chmod(own, 0700), os.RemoveAll(dir))
+	}
+	if err != nil {
+		log.Log("WARN light loop: no copy for the tester, so it waits for the checks: %v", err)
+		return ""
+	}
 	for _, args := range [][]string{{"clone", "-q", repo, dir}, {"-C", dir, "remote", "remove", "origin"}} {
 		if out, err := exec.Command("git", append([]string{"-c", "core.hooksPath=/dev/null"}, args...)...).CombinedOutput(); err != nil {
 			log.Log("WARN light loop: no copy for the tester, so it waits for the checks: %s", firstLine(string(out)))
@@ -684,7 +698,7 @@ func lightPlay(repo string, st *lightState, join func(), log *logx.Logger) ([]li
 	}
 	judged := func() {
 		if join != nil {
-			return // the copy is thrown away
+			return // lightRound did it for the whole time
 		}
 		st.Before, st.Branch, st.Judging = gitHead(repo), currentBranch(repo), true
 		st.save(repo)
