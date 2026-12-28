@@ -1419,6 +1419,10 @@ func selfAbort(err string) bool {
 // ponytail: package var since the loop is single-threaded; return a struct if that changes.
 var lastSessionErr string
 
+// sessionDir: where a session works when not in the project's own folder (light.go: a tester beside the checks). What the
+// loop writes about it still goes to the project.
+var sessionDir string
+
 // lastSessionTimedOut: the last session hit its time limit (ran out of time, not a verdict).
 var lastSessionTimedOut bool
 
@@ -1528,6 +1532,9 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 	// `pkill -f <that>` matched opencode's command line and killed the session (qwen8080 exit 143, 2026-12-14)
 	cmd.Stdin = strings.NewReader(prompt)
 	cmd.Dir = repo
+	if sessionDir != "" {
+		cmd.Dir = sessionDir
+	}
 	cmd.Env = append(childEnv(os.Environ()), agEnv...)
 	killGroup(cmd)
 	var errBuf bytes.Buffer

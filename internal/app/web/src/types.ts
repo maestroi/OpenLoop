@@ -14,7 +14,7 @@ export interface ProofRow {
   cmd?: string; tail?: string; last?: number // the check's command, its latest output's end, when it last ran
 }
 export interface GoalView { nn: string; slug: string; finished: string; pr: string }
-export interface LightFault { text: string; state: 'open' | 'fixing' | 'fixed' | 'back' }
+export interface LightFault { text: string; state: 'open' | 'later' | 'fixing' | 'fixed' | 'back' }
 export interface LightStep {
   kind: 'build' | 'round' | 'fix' | 'checks'; n?: number; part: number; start?: number; end?: number
   state: 'running' | 'done' | 'cut'; faults: LightFault[]; pics: string[]; left?: { text: string; why: string }[]; blind?: boolean; note?: string

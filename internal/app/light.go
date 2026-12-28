@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"openloop/internal/logx"
@@ -24,9 +26,10 @@ import (
 
 const (
 	lightMaxRounds = 4
-	lightMaxPlays  = 3 // testers for one round, when they run out of time
-	lightFewFaults = 3 // up to so many repaired faults, a round tries only those again
-	lightMaxSeen   = 3 // the same fault for the third time: it came back twice, so another fix is a guess
+	lightMaxPlays  = 3  // testers for one round, when they run out of time
+	lightFewFaults = 3  // up to so many repaired faults, a round tries only those again
+	lightMaxSeen   = 3  // the same fault for the third time: it came back twice, so another fix is a guess
+	lightMaxLater  = 10 // so many small faults may wait for the last part: one session has to repair them all
 	lightPictures  = 6
 	lightMaxBuilds = 3                // sessions for one build, when the first ones are cut off
 	lightBuildTime = 90 * time.Minute // the whole goal in one session; the small Discoveries page took 25 minutes
@@ -49,6 +52,8 @@ type lightFault struct {
 	Key  string `json:"key,omitempty"` // names what the loop itself found; a tester's or Claude's fault has none
 	Text string `json:"text"`
 	Seen int    `json:"seen"`
+
+	Small bool `json:"small,omitempty"` // the architect: a later part need not wait for its repair (sift.go)
 }
 
 type lightState struct {
@@ -71,6 +76,7 @@ type lightState struct {
 	Part     int         `json:"part,omitempty"`     // the part being built, from 0 (mode.go: a goal too big for one session)
 	PartBase string      `json:"partBase,omitempty"` // HEAD before that part's build
 	Left     []leftFault `json:"left,omitempty"`     // reports the architect dropped, with its reason
+	Later    []int       `json:"later,omitempty"`    // small faults of earlier parts, repaired with those of the last part
 	Cut      int         `json:"cut,omitempty"`      // build sessions of this part that ended before they were done
 	Asked    bool        `json:"asked,omitempty"`    // the architect was asked once what to do with a run that got stuck
 	Untried  string      `json:"untried,omitempty"`  // what the last round's testers could not try
@@ -88,6 +94,7 @@ type lightStep struct {
 	Texts  []string `json:"texts,omitempty"`  // as they were told here
 	Pics   string   `json:"pics,omitempty"`   // the folder of its pictures, under the evidence folder
 	Blind  bool     `json:"blind,omitempty"`
+	Later  bool     `json:"later,omitempty"` // its faults wait for the last part
 
 	Left []leftFault `json:"left,omitempty"` // reported here and dropped
 }
@@ -171,8 +178,43 @@ func (st *lightState) add(found []lightFault) {
 		}
 		st.Open = append(st.Open, i)
 		st.Faults[i].Seen++
-		st.Faults[i].Text = f.Text
+		st.Faults[i].Text, st.Faults[i].Small = f.Text, f.Small
 	}
+}
+
+// postpone lets the open faults wait for the last part, when all are small: each repair of one or two of them costs a
+// session and a round, 45 minutes, and in OpenEmergence's families 8 of the 12 hours went to those (2026-12-28).
+func (st *lightState) postpone(parts int) bool {
+	if st.Part+1 >= parts || len(st.Open) == 0 || len(st.Later)+len(st.Open) > lightMaxLater {
+		return false
+	}
+	for _, i := range st.Open {
+		if !st.Faults[i].Small || st.Faults[i].Key != "" {
+			return false
+		}
+	}
+	st.Later, st.Open = append(st.Later, st.Open...), nil
+	st.Steps[len(st.Steps)-1].Later = true
+	return true
+}
+
+// due opens what waited, once the last part has been tried: one session repairs all of it.
+func (st *lightState) due(parts int) {
+	if st.Part+1 < parts || len(st.Later) == 0 {
+		return
+	}
+	for _, i := range st.Later {
+		st.Faults[i].Seen = min(st.Faults[i].Seen, 1)
+		if !slices.Contains(st.Open, i) {
+			st.Open = append(st.Open, i)
+		}
+	}
+	st.Later, st.Fixed = nil, false
+}
+
+// news leaves out what a tester reports again although it waits already.
+func (st *lightState) news(found []lightFault) []lightFault {
+	return slices.DeleteFunc(found, func(f lightFault) bool { return slices.Contains(st.Later, f.Seen-1) })
 }
 
 // again gives the run new rounds, with the same history.
@@ -302,13 +344,12 @@ func lightRun(repo string, log *logx.Logger) {
 		}
 		log.Log("light loop: round %d of at most %d: checks, then %s", st.Round+1, lightMaxRounds, how)
 		st.begin(repo, "round", st.Round+1)
-		found := lightCheck(repo, st.Base, log)
-		played, ok := lightPlay(repo, st, log)
+		found, played, ok := lightRound(repo, st, log)
 		if !ok {
 			stop(fmt.Sprintf("no tester got through the goal in %d tries, so nobody has used all of the result", lightMaxPlays))
 			return
 		}
-		found = append(append(found, lightSift(repo, st, played, log)...), lightTickets(repo, st, log)...)
+		found = append(append(found, lightSift(repo, st, st.news(played), log)...), lightTickets(repo, st, log)...)
 		st.Round++
 		st.record(found)
 		st.Rounds = append(st.Rounds, fmt.Sprintf("%d fault(s)", len(st.Open)))
@@ -322,6 +363,15 @@ func lightRun(repo string, log *logx.Logger) {
 			log.Log("light loop: fault %d: %s", i+1, redact.Redact(firstLine(st.Faults[i].Text)))
 		}
 		st.finish(repo, true)
+		if n := len(st.Open); st.postpone(len(parts)) {
+			log.Log("light loop: %d small fault(s) wait for the last part; the next part goes on", n)
+			st.Rounds[len(st.Rounds)-1] += ", small enough to wait for the last part"
+		}
+		if n := len(st.Later); n > 0 && st.Part+1 >= len(parts) {
+			log.Log("light loop: %d small fault(s) of earlier parts are due now", n)
+			st.due(len(parts))
+			st.save(repo)
+		}
 		if len(st.Open) == 0 && st.Part+1 < len(parts) {
 			st.again()
 			st.Part, st.Built, st.PartBase = st.Part+1, false, gitHead(repo)
@@ -365,16 +415,20 @@ func lightRun(repo string, log *logx.Logger) {
 // lightSession runs one session, waiting out a model that is down. False: it was cut off or aborted, its commits stay.
 func lightSession(repo, name, model, prompt string, log *logx.Logger) bool {
 	prompt += lightAlone
+	dir := repo
+	if sessionDir != "" {
+		dir = sessionDir
+	}
 	for bad := 0; ; {
-		h, start := gitHead(repo), time.Now()
+		h, start := gitHead(dir), time.Now()
 		if runSession(repo, name, model, prompt, log) {
 			return true
 		}
 		down := strings.HasPrefix(lastSessionErr, "provider.") || time.Since(start) < quickFail && !selfAbort(lastSessionErr)
-		if !down || gitHead(repo) != h {
+		if !down || gitHead(dir) != h {
 			return false
 		}
-		gitReset(repo, h)
+		gitReset(dir, h)
 		if !pause(&bad, log) {
 			os.Exit(1)
 		}
@@ -569,9 +623,69 @@ func lightVerdict(repo, model string, log *logx.Logger) {
 	}
 }
 
+// lightRound is the loop's checks and a play. Where the project's checks may run side by side (OPENLOOP_GATE_JOBS), the
+// tester works beside them, in a copy of its own: it mostly waits for the model, and the checks need none.
+func lightRound(repo string, st *lightState, log *logx.Logger) (found, played []lightFault, ok bool) {
+	copied := ""
+	if jobs, _ := strconv.Atoi(os.Getenv("OPENLOOP_GATE_JOBS")); jobs > 1 {
+		copied = lightCopy(repo, log)
+	}
+	if copied == "" {
+		found = lightCheck(repo, st.Base, log)
+		played, ok = lightPlay(repo, st, nil, log)
+		return found, played, ok
+	}
+	defer os.RemoveAll(copied)
+	checked := make(chan []lightFault, 1)
+	sessionDir = copied
+	besideSession.Store(true)
+	go func() { checked <- lightCheck(repo, st.Base, log) }()
+	join := sync.OnceFunc(func() {
+		found = <-checked
+		sessionDir = ""
+		besideSession.Store(false)
+		if len(found) > 0 { // the tester's own servers and the load may have caused it
+			log.Log("light loop: %d fault(s) from the checks beside the tester; they run again alone", len(found))
+			found = lightCheck(repo, st.Base, log)
+		}
+	})
+	played, ok = lightPlay(repo, st, join, log)
+	join()
+	return found, played, ok
+}
+
+// lightCopy is a clone of the commit under test for the tester, "" when it cannot be made. One that a run left behind
+// when it died is replaced. It has no remote: nothing in it can reach the project.
+func lightCopy(repo string, log *logx.Logger) string {
+	sum := sha256.Sum256([]byte(repo))
+	dir := filepath.Join(os.TempDir(), fmt.Sprintf("openloop-tester-%x", sum[:6]))
+	os.RemoveAll(dir)
+	for _, args := range [][]string{{"clone", "-q", repo, dir}, {"-C", dir, "remote", "remove", "origin"}} {
+		if out, err := exec.Command("git", append([]string{"-c", "core.hooksPath=/dev/null"}, args...)...).CombinedOutput(); err != nil {
+			log.Log("WARN light loop: no copy for the tester, so it waits for the checks: %s", firstLine(string(out)))
+			os.RemoveAll(dir)
+			return ""
+		}
+	}
+	return dir
+}
+
 // lightPlay has a fresh session use the product, and Claude look at its pictures. False: no tester got through it.
-func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, bool) {
+// join, when set, says that the tester works in sessionDir beside the checks, and waits for these.
+func lightPlay(repo string, st *lightState, join func(), log *logx.Logger) ([]lightFault, bool) {
+	dir := repo
+	if join != nil {
+		dir = sessionDir
+	}
+	settle := func() {
+		if join == nil {
+			st.settle(repo, log)
+		}
+	}
 	judged := func() {
+		if join != nil {
+			return // the copy is thrown away
+		}
 		st.Before, st.Branch, st.Judging = gitHead(repo), currentBranch(repo), true
 		st.save(repo)
 	}
@@ -591,8 +705,8 @@ func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, boo
 		}
 		earlier += "- " + firstLine(l.Text) + " (" + l.Why + ")\n"
 	}
-	os.Remove(filepath.Join(repo, lightEarlier))
-	os.WriteFile(filepath.Join(repo, lightEarlier), []byte(earlier), 0644)
+	os.Remove(filepath.Join(dir, lightEarlier))
+	os.WriteFile(filepath.Join(dir, lightEarlier), []byte(earlier), 0644)
 	rest, task, shots := "", "", "" // task: all a short play has to try
 	if st.short() {
 		task = "Someone used all of it before you. These faults were found, and a session has just repaired them:\n\n" + st.list(st.Open)
@@ -606,22 +720,37 @@ func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, boo
 		if len(st.Steps) > 0 {
 			st.Steps[len(st.Steps)-1].Pics = filepath.Join("ux", filepath.Base(shots))
 		}
-		os.Remove(repo + "/FAULTS")
+		os.Remove(dir + "/FAULTS")
 		judged()
-		name, prompt := "play", fmt.Sprintf(lightPlayPrompt, repo, st.Base, shots, lightPictures, lightEarlier)
+		pics := shots
+		if join != nil { // inside its own folder; copied from there below
+			pics = filepath.Join(dir, ".git", "openloop-pictures")
+			os.MkdirAll(pics, 0755)
+		}
+		name, prompt := "play", fmt.Sprintf(lightPlayPrompt, dir, st.Base, pics, lightPictures, lightEarlier)
 		if task != "" {
-			name, prompt = "retest", fmt.Sprintf(lightRetestPrompt, repo, task, st.Base, shots, lightPictures, lightEarlier)
+			name, prompt = "retest", fmt.Sprintf(lightRetestPrompt, dir, task, st.Base, pics, lightPictures, lightEarlier)
 		}
 		prompt += partNote(goalMode(repo).Parts, st.Part, false)
 		if task == "" && rest != "" {
 			prompt += fmt.Sprintf(lightPlayRest, rest)
 		}
+		if join != nil {
+			prompt += lightBeside
+		}
 		cut := !lightSession(repo, name, model, prompt, log)
-		if cut && !fileExists(repo+"/FAULTS") {
+		if cut && !fileExists(dir+"/FAULTS") {
 			lightVerdict(repo, model, log)
 		}
-		said := readVerdict(repo + "/FAULTS")
-		st.settle(repo, log)
+		said := readVerdict(dir + "/FAULTS")
+		settle()
+		if join != nil {
+			for _, p := range lightPics(pics) {
+				if b, ok := readRegular(p); ok {
+					os.WriteFile(filepath.Join(shots, filepath.Base(p)), b, 0644)
+				}
+			}
+		}
 		found, ok := parseFaults(said)
 		if !ok {
 			log.Log("light loop: the tester left no verdict")
@@ -641,6 +770,10 @@ func lightPlay(repo string, st *lightState, log *logx.Logger) ([]lightFault, boo
 			}
 			// a tester with the time for just this could not either: the pull request says so, and no third one tries
 			st.Untried = left
+		}
+		if join != nil { // Claude looks from the project's own folder, which the checks have to leave first
+			join()
+			join = nil
 		}
 		judged()
 		seen, looked := lightLook(repo, shots, earlier, log)
@@ -780,6 +913,9 @@ func (st *lightState) list(only []int) string {
 			continue
 		}
 		fmt.Fprintf(&b, "%d. %s\n", i+1, strings.ReplaceAll(f.Text, "\n", "\n   "))
+		if only == nil && slices.Contains(st.Later, i) {
+			b.WriteString("   (Known, and repaired later: don't try it again and don't report it.)\n")
+		}
 		if only != nil && f.Seen > 1 {
 			b.WriteString("   (This came back after an earlier fix: that fix was wrong or in the wrong place.)\n")
 		}
@@ -809,9 +945,9 @@ func lightReport(repo string) string {
 	default:
 		s += "**Not finished:** " + redact.RedactBare(st.End) + "\n"
 	}
-	if st.End != "met" && len(st.Open) > 0 {
+	if open := append(slices.Clone(st.Open), st.Later...); st.End != "met" && len(open) > 0 {
 		s += "\nStill wrong:\n"
-		for _, i := range st.Open {
+		for _, i := range open {
 			s += "- " + firstLine(redact.RedactBare(st.Faults[i].Text)) + "\n"
 		}
 	}
@@ -892,6 +1028,10 @@ const lightFaultsFile = "A fault is something a person would notice as wrong, mi
 	"Only what you saw, never a guess at the cause in the code. A fault that is on the earlier list starts with its number there: `- AGAIN 3: ...`. If you found nothing, the file holds the one word none. " +
 	"If there is something you were asked to try and did not get to, add a last line `UNTRIED: ` and what. " +
 	"Change nothing else in the project, and commit nothing."
+
+// lightBeside: every check names its ports in advance, and none of them lies in this range.
+const lightBeside = "\n\nOther work runs on this machine at the same time and has its own servers. So start every server and every browser's debugging port on a port from 21000 to 21099, " +
+	"also where README.md or TRY-IT.md name another one, and look only at what you started yourself. That something is slow is no fault now."
 
 const lightPlayRest = "\n\nA tester before you found nothing wrong but ran out of time. Begin with what it did not get to: %s"
 

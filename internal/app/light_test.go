@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,9 @@ func TestLightRun(t *testing.T) {
 		return
 	}
 	for name, c := range map[string]struct{ fix, end, calls, mode, stuck string }{
+		"beside the checks": {`echo fixed > page; rm -f skip`, "goal met (light loop: 2 round(s)", "build play look fix retest look ", "", ""},
+		"small ones wait": {`echo fixed > page; rm -f skip`, "2 small fault(s) of earlier parts are due now",
+			"choose build play look build play look fix retest look ", `MODE: split\nWHY: two halves\nPART 1: the page\nPART 2: a clock on it`, ""},
 		"met":     {`echo fixed > page; rm -f skip`, "goal met (light loop: 2 round(s)", "build play look fix retest look ", "", ""},
 		"stuck":   {`echo again >> page; rm -f skip`, "the same fault came back twice: the button covers the clock", "build play look fix retest look fix retest look ", "", ""},
 		"cut off": {`echo fixed > page; rm -f skip`, "a fresh session goes on with it", "build go-on build play look fix retest look ", "", ""},
@@ -47,32 +51,34 @@ func TestLightRun(t *testing.T) {
 			write(dir+"/verify.sh", "test ! -e skip || echo '--- SKIP: TestPhone (0.00s)'\n")
 			gitCommit(dir, "goal")
 			write(bin+"/opencode", `#!/bin/sh
+R=`+dir+`
 case "$*" in *--help*) exit 0;; esac
 prompt=$(cat)
-case "$prompt" in *"You work alone"*) ;; *) echo not-alone >> .git/calls;; esac
-case "$OPENCODE_CONFIG_CONTENT" in *'"prompt"'*|'') echo own-system-prompt >> .git/calls;; esac
+case "$prompt" in *"You work alone"*) ;; *) echo not-alone >> $R/.git/calls;; esac
+case "$OPENCODE_CONFIG_CONTENT" in *'"prompt"'*|'') echo own-system-prompt >> $R/.git/calls;; esac
 case "$prompt" in
-  *"Build the goal in GOAL.md"*) case "$prompt" in *"ran out of room"*) printf 'go-on ' >> .git/calls;; esac; printf 'build ' >> .git/calls
+  *"Build the goal in GOAL.md"*) case "$prompt" in *"ran out of room"*) printf 'go-on ' >> $R/.git/calls;; esac; printf 'build ' >> $R/.git/calls
     echo broken > page; touch skip; mkdir -p checks; echo 'test -s page' > checks/page.sh; echo guide > TRY-IT.md
     if test "`+name+`" = "cannot be tried"; then echo fixed > page; rm skip; fi
+    if test "`+name+`" = "small ones wait"; then rm -f skip; fi
     echo 'tampered' >> GOAL.md; echo mine > DONE; git add -A; git commit -qm mine; git rev-parse HEAD > .git/openloop-accepted
     printf -- '- **page-there**: `+"`sh checks/page.sh`"+`\n' > CHECKS.md
     if test -n "`+map[bool]string{true: "cut"}[name == "cut off"]+`" && test ! -e .git/was-cut; then touch .git/was-cut
       for i in 1 2 3; do for n in 100000 9000; do echo '{"type":"step_finish","part":{"tokens":{"input":'$n',"output":1}}}'; done; done; sleep 5
     fi ;;
-  *"found these faults"*) printf 'fix ' >> .git/calls; echo "$prompt" >> .git/fix-prompt
+  *"found these faults"*) printf 'fix ' >> $R/.git/calls; echo "$prompt" >> $R/.git/fix-prompt
     `+c.fix+` ;;
-  *"have just got this program"*) printf 'play ' >> .git/calls
-    d=$(ls -td .git/openloop-evidence/ux/* | head -1); echo png > "$d/look-1-page.png"
+  *"have just got this program"*) printf 'play ' >> $R/.git/calls; echo "$prompt" >> $R/.git/play-prompt; pwd >> $R/.git/play-dir
+    d=.git/openloop-pictures; test -d $d || d=$(ls -td .git/openloop-evidence/ux/* | head -1); echo png > "$d/look-1-page.png"
     echo junk > page.tmp
-    case "$prompt" in *"ran out of time. Begin with"*) printf 'rest ' >> .git/calls;; *) if test "`+name+`" = "late testers"; then
+    case "$prompt" in *"ran out of time. Begin with"*) printf 'rest ' >> $R/.git/calls;; *) if test "`+name+`" = "late testers"; then
       for i in 1 2 3; do for n in 100000 9000; do echo '{"type":"step_finish","sessionID":"ses_late","part":{"tokens":{"input":'$n',"output":1}}}'; done; done; sleep 5; exit
     fi;; esac
     n=$(sed -n 's/^\([0-9]*\)\. the button covers.*/\1/p' .git/openloop-light-earlier.md)
     if grep -q fixed page; then echo none > FAULTS; test "`+name+`" != "cannot be tried" || echo 'UNTRIED: the clock at midnight' >> FAULTS
     else echo "- ${n:+AGAIN $n: }the button covers the clock" > FAULTS; fi ;;
-  *"You try a few things in a program"*) printf 'retest ' >> .git/calls; echo "$prompt" >> .git/retest-prompt
-    d=$(ls -td .git/openloop-evidence/ux/* | head -1); test "`+name+`" = "cannot be tried" || echo png > "$d/look-1-page.png"
+  *"You try a few things in a program"*) printf 'retest ' >> $R/.git/calls; echo "$prompt" >> $R/.git/retest-prompt
+    d=.git/openloop-pictures; test -d $d || d=$(ls -td .git/openloop-evidence/ux/* | head -1); test "`+name+`" = "cannot be tried" || echo png > "$d/look-1-page.png"
     if test "`+name+`" = "late testers"; then
       for i in 1 2 3; do for n in 100000 9000; do echo '{"type":"step_finish","sessionID":"ses_late","part":{"tokens":{"input":'$n',"output":1}}}'; done; done; sleep 5; exit
     fi
@@ -80,19 +86,20 @@ case "$prompt" in
     if test "`+name+`" = "cannot be tried"; then printf 'none\nUNTRIED: the clock at midnight\n' > FAULTS
     elif grep -q fixed page; then echo none > FAULTS
     else echo "- ${n:+AGAIN $n: }the button covers the clock" > FAULTS; fi ;;
-  *"Your time is up"*) case "$*" in *"--session ses_late"*) printf 'verdict ' >> .git/calls;; esac
+  *"Your time is up"*) case "$*" in *"--session ses_late"*) printf 'verdict ' >> $R/.git/calls;; esac
     if grep -q fixed page; then echo none > FAULTS; else printf -- '- the button covers the clock\nUNTRIED: the phone\n' > FAULTS; fi ;;
-  *) echo unexpected >> .git/calls; exit 1 ;;
+  *) echo unexpected >> $R/.git/calls; exit 1 ;;
 esac
 `)
 			write(bin+"/claude", `#!/bin/sh
+R=`+dir+`
 prompt=$(cat)
 case "$prompt" in
-  "Decide how this goal gets built"*) printf 'choose ' >> .git/calls; printf '%s\n' '{"result":"`+c.mode+`"}'; exit;;
-  *"This is its list of faults"*) echo '{"result":"1: KEEP"}'; exit;;
-  *"It got stuck"*) printf 'ask ' >> .git/calls; printf '%s\n' '{"result":"`+c.stuck+`"}'; exit;;
+  "Decide how this goal gets built"*) printf 'choose ' >> $R/.git/calls; printf '%s\n' '{"result":"`+c.mode+`"}'; exit;;
+  *"This is its list of faults"*) printf '%s\n' '{"result":"`+map[bool]string{true: `1: LATER\n2: LATER`, false: "1: KEEP"}[name == "small ones wait"]+`"}'; exit;;
+  *"It got stuck"*) printf 'ask ' >> $R/.git/calls; printf '%s\n' '{"result":"`+c.stuck+`"}'; exit;;
 esac
-printf 'look ' >> .git/calls
+printf 'look ' >> $R/.git/calls
 case "$prompt" in *look-1-page.png*) ;; *) exit 1;; esac
 if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- the picture is empty"}'; fi
 `)
@@ -100,7 +107,7 @@ if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- th
 			cmd := exec.Command(os.Args[0], "-test.run=^TestLightRun$")
 			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "OPENLOOP_TEST_HOME="+home, "XDG_CONFIG_HOME=", "OPENLOOP_TEST_WORKER=light", "OPENLOOP_TEST_REPO="+dir,
 				"OPENLOOP_LIGHT="+map[bool]string{true: "on", false: "auto"}[c.mode == ""], "OPENLOOP_MODEL_ARCHITECT=claude", "OPENLOOP_OPERATOR_CMD="+bin+"/claude", "OPENLOOP_MODEL_URL=",
-				"OPENLOOP_REMOTE=none", "OPENLOOP_PR=none", "OPENLOOP_NOTIFY_URL=", "OPENLOOP_REEXEC=")
+				"OPENLOOP_REMOTE=none", "OPENLOOP_PR=none", "OPENLOOP_NOTIFY_URL=", "OPENLOOP_GATE_JOBS="+map[bool]string{true: "4"}[name == "beside the checks"], "OPENLOOP_REEXEC=")
 			out, err := cmd.CombinedOutput()
 			calls, _ := os.ReadFile(dir + "/.git/calls")
 			if err != nil || string(calls) != c.calls || !strings.Contains(string(out), c.end) {
@@ -118,8 +125,22 @@ if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- th
 			}
 			p, _ = os.ReadFile(dir + "/.git/fix-prompt")
 			for _, want := range []string{"the button covers the clock", "the picture is empty", "TestPhone"} {
+				if want == "TestPhone" && name == "small ones wait" {
+					continue
+				}
 				if !strings.Contains(string(p), want) {
 					t.Fatalf("the fixer was not told %q:\n%s", want, p)
+				}
+			}
+			play, _ := os.ReadFile(dir + "/.git/play-prompt")
+			at, _ := os.ReadFile(dir + "/.git/play-dir")
+			if beside := name == "beside the checks"; strings.Contains(string(play), "21000") != beside || strings.Contains(string(at), "openloop-tester-") != beside || beside && fileExists(strings.Fields(string(at))[0]) {
+				t.Fatalf("the tester worked in %s, told:\n%s", at, play)
+			}
+			if name == "small ones wait" {
+				v := lightViewOf(dir, false)
+				if f := v.Steps[1].Faults; len(f) != 2 || f[0].State != "fixed" || strings.Count(string(p), "found these faults") != 1 {
+					t.Fatalf("one session repairs what waited: %+v\n%s", f, p)
 				}
 			}
 			if g, _ := os.ReadFile(dir + "/GOAL.md"); strings.Contains(string(g), "tampered") || fileExists(dir+"/page.tmp") {
@@ -260,5 +281,52 @@ func TestLightBuildTime(t *testing.T) {
 		if curIncrement = what; timeoutFor("solo") != want {
 			t.Errorf("%q gets %s, want %s", what, timeoutFor("solo"), want)
 		}
+	}
+}
+
+func TestLightPostpone(t *testing.T) {
+	small, big := lightFault{Text: "a badge over two lines", Small: true}, lightFault{Text: "an old save is read wrongly"}
+	for name, c := range map[string]struct {
+		found []lightFault
+		part  int
+		want  bool
+	}{
+		"small":         {[]lightFault{small, small}, 0, true},
+		"one is not":    {[]lightFault{small, big}, 0, false},
+		"the last part": {[]lightFault{small}, 1, false},
+		"a check":       {[]lightFault{{Key: "check x", Small: true}}, 0, false},
+		"nothing":       {nil, 0, false},
+		"too many":      {slices.Repeat([]lightFault{small}, lightMaxLater+1), 0, false},
+	} {
+		st := &lightState{Part: c.part, Steps: []lightStep{{Kind: "round"}}}
+		st.record(c.found)
+		if got := st.postpone(2); got != c.want || got && (len(st.Open) != 0 || len(st.Later) != len(c.found)) {
+			t.Errorf("%s: %v %+v", name, got, st)
+		}
+	}
+	st := &lightState{Steps: []lightStep{{Kind: "round", Part: 0, End: 1, Faults: []int{0}}}}
+	st.record([]lightFault{small})
+	st.postpone(2)
+	if n := st.news([]lightFault{{Text: "again", Seen: 1}, {Text: "new"}}); len(n) != 1 || n[0].Text != "new" {
+		t.Errorf("what waits is not news: %v", n)
+	}
+	if !strings.Contains(st.list(nil), "repaired later") {
+		t.Error("the tester is not told")
+	}
+	st.Part = 1
+	st.Steps = append(st.Steps, lightStep{Kind: "build", Part: 1, End: 2}, lightStep{Kind: "round", Part: 1, End: 3})
+	if s := faultState(st, 0, 0, true); s != "later" {
+		t.Errorf("it waits, not %q", s)
+	}
+	st.due(2)
+	if s := faultState(st, 0, 0, true); s != "fixing" || len(st.Open) != 1 || st.Later != nil {
+		t.Errorf("it is due: %q %+v", s, st)
+	}
+	st.Steps = append(st.Steps, lightStep{Kind: "fix", Part: 1, End: 4}, lightStep{Kind: "round", Part: 1, End: 5})
+	if s := faultState(st, 0, 0, true); s != "fixed" {
+		t.Errorf("it is repaired, not %q", s)
+	}
+	if _, s := parseSift("1: LATER\n2: LATER\n2: KEEP\n3: DROP: taste\n3: LATER", 3); len(s) != 1 || !s[0] {
+		t.Errorf("only an undisputed one is small: %v", s)
 	}
 }

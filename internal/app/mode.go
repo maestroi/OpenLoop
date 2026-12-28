@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"openloop/internal/logx"
@@ -182,8 +183,8 @@ func lightLeft(repo string) string {
 		return ""
 	}
 	s := fmt.Sprintf("\n\nPart of this goal is built already, by quick sessions without a plan, in these files:\n%s\nPlan only what is left, and what has to be redone.", head(gitOut(repo, "diff", "--stat=120", st.Base, "HEAD"), 4000))
-	if len(st.Open) > 0 {
-		s += " What was still wrong at the end:\n" + redact.Redact(st.list(st.Open))
+	if open := append(slices.Clone(st.Open), st.Later...); len(open) > 0 {
+		s += " What was still wrong at the end:\n" + redact.Redact(st.list(open))
 	}
 	return s
 }

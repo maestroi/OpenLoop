@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,6 +28,9 @@ type liveState struct {
 	CtxCap                 int // the session's context cap (0 = none): the web service has no project env to know it
 	Calls                  []string
 }
+
+// besideSession: a session runs at the same time, and the live card shows that one, not the checks.
+var besideSession atomic.Bool
 
 var curIncrement string // the plan line being worked on (set by the loop), shown in the live card
 
@@ -376,6 +380,9 @@ func applyInbox(repo string, log *logx.Logger) (changed, replan bool) {
 // liveWork shows loop work that runs no model (the DONE gate's checks) on the live card, refreshed every minute so
 // readLive does not call it stale; the returned func clears it.
 func liveWork(repo, role, what string) func() {
+	if besideSession.Load() {
+		return func() {}
+	}
 	start := time.Now().Unix()
 	write := func() {
 		writeLive(repo, liveState{Role: role, Increment: what, Started: start, Updated: time.Now().Unix()})

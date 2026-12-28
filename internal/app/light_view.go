@@ -35,7 +35,7 @@ type lightStepView struct {
 
 type lightFaultView struct {
 	Text  string `json:"text"`
-	State string `json:"state"` // open | fixing | fixed | back
+	State string `json:"state"` // open | later | fixing | fixed | back
 }
 
 func lightViewOf(repo string, running bool) *lightView {
@@ -63,7 +63,7 @@ func lightViewOf(repo string, running bool) *lightView {
 		}
 		for k, f := range s.Faults {
 			if k < len(s.Texts) {
-				sv.Faults = append(sv.Faults, lightFaultView{redact.RedactBare(s.Texts[k]), faultState(st.Steps[i+1:], f, running)})
+				sv.Faults = append(sv.Faults, lightFaultView{redact.RedactBare(s.Texts[k]), faultState(st, i, f, running)})
 			}
 		}
 		for _, l := range s.Left {
@@ -83,8 +83,16 @@ func lightViewOf(repo string, running bool) *lightView {
 }
 
 // faultState is what became of a fault in the steps after the one that found it.
-func faultState(later []lightStep, f int, running bool) string {
-	for _, s := range later {
+func faultState(st *lightState, found, f int, running bool) string {
+	if slices.Contains(st.Later, f) {
+		return "later"
+	}
+	waited := st.Steps[found].Later // the rounds between then and its repair, in the last part, say nothing about it
+	for _, s := range st.Steps[found+1:] {
+		if waited {
+			waited = s.Kind != "fix" || s.Part != st.Part
+			continue
+		}
 		if (s.Kind == "round" || s.Kind == "checks") && s.End != 0 {
 			if slices.Contains(s.Faults, f) {
 				return "back"

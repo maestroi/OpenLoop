@@ -26,13 +26,17 @@ DROP it only when you are sure of one of these:
 - it was like that before this goal and the goal does not speak of it (these files changed since: %s);
 - it is not real: the tester's own tool or method caused it, or the code plainly does the right thing;
 - it is a trifle: nobody would mind it, or it is taste.
-In doubt, keep it.
+%sIn doubt, keep it.
 
 The faults:
 %s
-Reply with one line for each, nothing else: ` + "`1: KEEP` or `1: DROP: <one plain sentence why>`" + `.`
+Reply with one line for each, nothing else: ` + "`1: KEEP` or `1: DROP: <one plain sentence why>`" + `%s.`
 
-var siftRe = regexp.MustCompile(`^[\s*-]*(\d+)[\s*]*[:.][\s*]*(KEEP|DROP)\b[\s*:]*(.*)$`)
+// siftLater is for a goal with more parts to come: a small fault then waits, instead of costing its own session and round.
+const siftLater = `LATER when it is worth a repair but small: everything can still be used, nothing is shown that is untrue, nothing is lost, and the next part does not build on it. A badge over two lines, a button a little too low, a missing colon. It is repaired together with the others after the last part. A fault in saved data, in the rules of the product, or that keeps somebody from doing something is never one of these.
+`
+
+var siftRe = regexp.MustCompile(`^[\s*-]*(\d+)[\s*]*[:.][\s*]*(KEEP|DROP|LATER)\b[\s*:]*(.*)$`)
 
 // lightSift returns the testers' faults that are worth a fix. Only what a tester says goes through here: a failing check,
 // a skipped test and a person's ticket always count. Without an answer everything stays.
@@ -44,20 +48,25 @@ func lightSift(repo string, st *lightState, found []lightFault, log *logx.Logger
 	for i, f := range found {
 		list += fmt.Sprintf("%d. %s\n", i+1, strings.ReplaceAll(redact.Redact(f.Text), "\n", "\n   "))
 	}
+	later, or := "", ""
+	if st.Part+1 < len(goalMode(repo).Parts) {
+		later, or = siftLater, " or `1: LATER`"
+	}
 	files := strings.Join(strings.Fields(gitOut(repo, "diff", "--name-only", st.Base, "HEAD")), ", ")
 	st.Before, st.Branch, st.Judging = gitHead(repo), currentBranch(repo), true // a run that dies in this call is cleaned up at the next start
 	st.save(repo)
-	reply, err := askArchitect(repo, fmt.Sprintf(siftPrompt, head(files, 3000), list), nil, log)
+	reply, err := askArchitect(repo, fmt.Sprintf(siftPrompt, head(files, 3000), later, list, or), nil, log)
 	st.settle(repo, log) // read-only by contract; enforced here
 	if err != nil {
 		log.Log("WARN light loop: nobody sifted the faults: %v", err)
 		return found
 	}
-	drop := parseSift(reply, len(found))
+	drop, small := parseSift(reply, len(found))
 	var keep []lightFault
 	for i, f := range found {
 		why, dropped := drop[i]
 		if !dropped {
+			f.Small = small[i] && later != ""
 			keep = append(keep, f)
 			continue
 		}
@@ -71,9 +80,10 @@ func lightSift(repo string, st *lightState, found []lightFault, log *logx.Logger
 	return keep
 }
 
-// parseSift reads which faults (from 0) are dropped, and why. One without a reason, or named twice with two verdicts, stays.
-func parseSift(reply string, n int) map[int]string {
-	drop, kept := map[int]string{}, map[int]bool{}
+// parseSift reads which faults (from 0) are dropped, and why, and which are small. One dropped without a reason, or named
+// twice with two verdicts, stays.
+func parseSift(reply string, n int) (map[int]string, map[int]bool) {
+	drop, kept, small := map[int]string{}, map[int]bool{}, map[int]bool{}
 	for _, l := range strings.Split(reply, "\n") {
 		m := siftRe.FindStringSubmatch(strings.Trim(l, "` \t\r"))
 		if m == nil {
@@ -81,6 +91,10 @@ func parseSift(reply string, n int) map[int]string {
 		}
 		i, _ := strconv.Atoi(m[1])
 		if i < 1 || i > n {
+			continue
+		}
+		if m[2] == "LATER" {
+			small[i-1] = true
 			continue
 		}
 		if m[2] == "KEEP" || m[3] == "" {
@@ -91,6 +105,13 @@ func parseSift(reply string, n int) map[int]string {
 	}
 	for i := range kept {
 		delete(drop, i)
+		delete(small, i)
 	}
-	return drop
+	for i := range small {
+		if _, both := drop[i]; both {
+			delete(drop, i)
+			delete(small, i)
+		}
+	}
+	return drop, small
 }

@@ -43,6 +43,10 @@ says so. It stops after 4 rounds, or when the same fault comes back twice, and t
   loop, the light loop in two to four parts (each its own build and rounds, one pull request), or a full plan. Without an
   answer the goal gets a full plan. It also decides once how a run that got stuck goes on: more rounds, a full plan for what
   is left, or stop. The project's page can switch a goal to a full plan, and shows each step with its faults and pictures.
+- In a goal of several parts the architect marks small faults that can wait. When a round finds only those, the next part
+  goes on at once; they are repaired together after the last part has been tried. Failing checks and tickets never wait.
+- `OPENLOOP_GATE_JOBS=4` runs up to four checks at a time (those that name the same port or temp file take turns), and the
+  tester then works beside them, in a clone of its own. A check that fails beside others runs again alone before it counts.
 - A skipped test counts as a fault. The loop reads `--- SKIP: name` (`go test -v`), `test name ... ignored` (cargo) and
   `SKIPPED: name` (pytest `-rs`, or your own `verify.sh`) in the output of `verify.sh`; a plain `go test` hides its skips.
   Tests that are already skipped before the build stop the run, because no session can install what the machine lacks.
