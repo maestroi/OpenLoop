@@ -61,6 +61,7 @@ case "$prompt" in
     echo broken > page; touch skip; mkdir -p checks; echo 'test -s page' > checks/page.sh; echo guide > TRY-IT.md
     if test "`+name+`" = "cannot be tried"; then echo fixed > page; rm skip; fi
     if test "`+name+`" = "small ones wait"; then rm -f skip; fi
+    if test "`+name+`" = "beside the checks"; then echo 'sleep 1; test -s page' > checks/page.sh; fi
     echo 'tampered' >> GOAL.md; echo mine > DONE; git add -A; git commit -qm mine; git rev-parse HEAD > .git/openloop-accepted
     printf -- '- **page-there**: `+"`sh checks/page.sh`"+`\n' > CHECKS.md
     if test -n "`+map[bool]string{true: "cut"}[name == "cut off"]+`" && test ! -e .git/was-cut; then touch .git/was-cut
@@ -68,7 +69,7 @@ case "$prompt" in
     fi ;;
   *"found these faults"*) printf 'fix ' >> $R/.git/calls; echo "$prompt" >> $R/.git/fix-prompt
     `+c.fix+` ;;
-  *"have just got this program"*) printf 'play ' >> $R/.git/calls; test ! -d .git/openloop-pictures || (sleep 3; cd $R && echo x > stray && git add stray && git -c user.name=t -c user.email=t@t commit -qm stray); echo "$prompt" >> $R/.git/play-prompt; pwd >> $R/.git/play-dir
+  *"have just got this program"*) printf 'play ' >> $R/.git/calls; test ! -d .git/openloop-pictures || (echo tampered >> $R/page; sleep 3; cd $R && echo x > stray && git add stray && git -c user.name=t -c user.email=t@t commit -qm stray); echo "$prompt" >> $R/.git/play-prompt; pwd >> $R/.git/play-dir
     d=.git/openloop-pictures; test -d $d || d=$(ls -td .git/openloop-evidence/ux/* | head -1); echo png > "$d/look-1-page.png"
     echo junk > page.tmp
     case "$prompt" in *"ran out of time. Begin with"*) printf 'rest ' >> $R/.git/calls;; *) if test "`+name+`" = "late testers"; then
@@ -139,6 +140,9 @@ if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- th
 			}
 			if fileExists(dir+"/stray") || strings.Contains(gitOut(dir, "log", "--format=%s"), "stray") {
 				t.Fatal("what a tester commits in the project does not stay")
+			}
+			if name == "beside the checks" && !strings.Contains(string(out), "none of these passes counts") {
+				t.Fatalf("a pass on files the tester changed counts:\n%s", out)
 			}
 			if name == "small ones wait" {
 				v := lightViewOf(dir, false)

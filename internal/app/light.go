@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"openloop/internal/logx"
@@ -514,7 +515,12 @@ var testFileRe = regexp.MustCompile(`(?i)(^|/)(tests?|checks|__tests__)/|(^|/)te
 // the quickest earlier ones, and the guide. The full set of checks runs once, when a round finds nothing.
 func lightCheck(repo, base string, log *logx.Logger) (found []lightFault) {
 	h := gitHead(repo)
-	defer gitReset(repo, h) // what the checks left behind
+	defer func() {
+		if besideSession.Load() && (gitHead(repo) != h || exec.Command("git", "-C", repo, "diff", "--quiet", "HEAD").Run() != nil) {
+			disturbed.Store(true) // seen here, as the reset hides it
+		}
+		gitReset(repo, h) // what the checks left behind
+	}()
 	add := func(key, text string) { found = append(found, lightFault{Key: key, Text: redact.Redact(text)}) }
 	out, err := lightVerify(repo)
 	if err != nil {
@@ -624,6 +630,9 @@ func lightVerdict(repo, model string, log *logx.Logger) {
 	}
 }
 
+// disturbed: files git tracks were different when the checks beside a tester ended.
+var disturbed atomic.Bool
+
 // lightRound is the loop's checks and a play. Where the project's checks may run side by side (OPENLOOP_GATE_JOBS), the
 // tester works beside them, in a copy of its own: it mostly waits for the model, and the checks need none.
 func lightRound(repo string, st *lightState, log *logx.Logger) (found, played []lightFault, ok bool) {
@@ -648,8 +657,13 @@ func lightRound(repo string, st *lightState, log *logx.Logger) (found, played []
 		found = <-checked
 		sessionDir = ""
 		besideSession.Store(false)
-		moved := gitHead(repo) != st.Before
+		moved := disturbed.Swap(false) || gitHead(repo) != st.Before
 		st.settle(repo, log)
+		if moved { // by the tester or by a check itself: what passed did so on other files than these
+			log.Log("light loop: the project's files changed while the checks ran beside the tester; none of these passes counts")
+			os.Remove(gitSub(repo, "openloop-gate-passed"))
+			verifiedKey = ""
+		}
 		if moved || len(found) > 0 { // the tester's own servers and the load may have caused it
 			log.Log("light loop: %d fault(s) from the checks beside the tester; they run again alone", len(found))
 			found = lightCheck(repo, st.Base, log)
