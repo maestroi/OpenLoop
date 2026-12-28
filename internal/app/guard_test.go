@@ -88,6 +88,15 @@ func TestGuardChecksPicksFastPassingUnchanged(t *testing.T) {
 	if strings.Join(names, ",") != "fast" {
 		t.Fatalf("got %v, want [fast]", names)
 	}
+	appendCheckRun(repo, checkRun{Check: "slow", Pass: true, Secs: 300})
+	t.Setenv("OPENLOOP_LIGHT", "on")
+	if n := len(guardChecks(repo, base)); n != 1 {
+		t.Fatalf("one at a time: %d checks", n)
+	}
+	t.Setenv("OPENLOOP_GATE_JOBS", "4")
+	if n := len(guardChecks(repo, base)); n != 2 {
+		t.Fatalf("eight minutes, four at a time: %d checks", n)
+	}
 }
 
 // OpenGB 2026-12-23: 24 retirements under made-up names closed four items and retired nothing.

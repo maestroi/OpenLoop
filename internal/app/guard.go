@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,8 +59,15 @@ func runSuite(repo, cmd string) []string {
 }
 
 // guardChecks picks the CHECKS.md checks (every goal's) whose last run passed and whose command is unchanged since base,
-// fastest first, until their recorded durations fill guardBudget.
+// fastest first, until their recorded durations fill guardBudget. The light loop has a few rounds instead of many items, so
+// it gets two minutes for each check that may run at a time: with four, all 207 of OpenEmergence's checks of up to 10 s. A
+// repair there broke Escape in another panel; the 10 s check that sees it ran two hours later, at the end (2026-12-28).
 func guardChecks(repo, base string) []check {
+	budget := guardBudget
+	if lightMode(repo) {
+		jobs, _ := strconv.Atoi(os.Getenv("OPENLOOP_GATE_JOBS"))
+		budget *= time.Duration(2 * max(1, jobs))
+	}
 	latest := latestRuns(readCheckRuns(repo, 2000))
 	baseText := gitOut(repo, "show", base+":CHECKS.md")
 	var cand []check
@@ -73,7 +81,7 @@ func guardChecks(repo, base string) []check {
 	spent := time.Duration(0)
 	for _, c := range cand {
 		d := time.Duration(latest[c.Name].Secs) * time.Second
-		if spent+d > guardBudget && len(out) > 0 {
+		if spent+d > budget && len(out) > 0 {
 			break
 		}
 		spent += d

@@ -46,6 +46,9 @@ says so. It stops after 4 rounds, or when the same fault comes back twice, and t
   is left, or stop. The project's page can switch a goal to a full plan, and shows each step with its faults and pictures.
 - A goal of several parts is built to the end first. After every part but the last only the checks run, and what fails is
   repaired at once. After the last part one tester tries everything, in up to an hour, and one session repairs all it found.
+- Every round also runs the earlier goals' quick checks, as many as fit in two minutes for each check that may run at a time.
+- Before the rounds after the last part, the default branch is merged into the goal's branch. A conflict is a fault that the
+  next repair solves. GitHub checks no pull request that has one.
 - `OPENLOOP_GATE_JOBS=4` runs up to four checks at a time (those that name the same port or temp file take turns), and the
   tester then works beside them, in a clone of its own. A check that fails beside others runs again alone before it counts.
 - A skipped test counts as a fault. The loop reads `--- SKIP: name` (`go test -v`), `test name ... ignored` (cargo) and

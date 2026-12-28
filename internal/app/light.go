@@ -216,7 +216,7 @@ const checksOnly = "; one fault was repaired, so only the checks ran"
 // the family chooser's missing Tab stop cost 24 minutes to repair and a round after it (2026-12-28). What a person
 // reported is always tried.
 func (st *lightState) sure() bool {
-	return st.short() && len(st.Open) == 1 && st.Untried == "" && st.Faults[st.Open[0]].Seen == 1 && !slices.Contains(st.Tickets, st.Faults[st.Open[0]].Key)
+	return st.short() && len(st.Open) == 1 && st.Untried == "" && st.Faults[st.Open[0]].Seen == 1 && st.Faults[st.Open[0]].Key != mergeKey && !slices.Contains(st.Tickets, st.Faults[st.Open[0]].Key)
 }
 
 // lightLimit is the time the light loop gives the session it starts, 0 for the usual (timeoutFor).
@@ -313,6 +313,9 @@ func lightRun(repo string, log *logx.Logger) {
 			st.Built, st.Cut = true, 0
 			st.save(repo)
 		}
+		if st.Part+1 >= len(parts) {
+			lightMerge(repo, st, log)
+		}
 		if len(st.Open) > 0 && !st.Fixed { // fixed: the run stopped before the round that judges it was done
 			log.Log("light loop: one session fixes %d fault(s)", len(st.Open))
 			minutes(45+5*max(0, len(st.Open)-3), 90)
@@ -343,7 +346,7 @@ func lightRun(repo string, log *logx.Logger) {
 		if last && !only {
 			found, played, ok = lightRound(repo, st, log)
 		} else {
-			found = lightCheck(repo, st.Base, log)
+			found = lightCheck(repo, st, log)
 		}
 		if !ok {
 			stop(fmt.Sprintf("no tester got through the goal in %d tries, so nobody has used all of the result", lightMaxPlays))
@@ -392,6 +395,9 @@ func lightRun(repo string, log *logx.Logger) {
 				return
 			}
 			st.record(failed)
+			if len(st.Rounds) <= 2*lightMaxRounds+len(parts) { // a late find gets its repair, not a fresh start with a full play
+				st.Round = min(st.Round, lightMaxRounds-1)
+			}
 			st.Rounds[len(st.Rounds)-1] += fmt.Sprintf(", then %d in the full set of checks", len(st.Open))
 			st.finish(repo, true)
 		}
@@ -508,7 +514,8 @@ var testFileRe = regexp.MustCompile(`(?i)(^|/)(tests?|checks|__tests__)/|(^|/)te
 
 // lightCheck is what the loop can judge without a model: verify.sh, no skipped or removed test, this goal's own checks,
 // the quickest earlier ones, and the guide. The full set of checks runs once, when a round finds nothing.
-func lightCheck(repo, base string, log *logx.Logger) (found []lightFault) {
+func lightCheck(repo string, st *lightState, log *logx.Logger) (found []lightFault) {
+	base := st.Base
 	h := gitHead(repo)
 	defer func() {
 		if besideSession.Load() && (gitHead(repo) != h || exec.Command("git", "-C", repo, "diff", "--quiet", "HEAD").Run() != nil) {
@@ -539,7 +546,18 @@ func lightCheck(repo, base string, log *logx.Logger) (found []lightFault) {
 	}
 	if len(own) == 0 {
 		add("no checks", "this goal has no check of its own in CHECKS.md: add one per outcome under GOAL.md's \"Success looks like\", as `- **unique-name**: `sh checks/unique-name.sh``")
-	} else {
+	}
+	for _, i := range st.Open { // the repaired checks, also an earlier goal's: the guard below leaves out what failed last
+		switch n, isCheck := strings.CutPrefix(st.Faults[i].Key, "check "); {
+		case isCheck && !slices.Contains(own, n):
+			own = append(own, n)
+		case st.Faults[i].Key == mergeKey:
+			if left := gitOut(repo, "grep", "-lE", "^(<<<<<<<|>>>>>>>) "); left != "" {
+				add(mergeKey, "conflict markers are left in: "+strings.Join(strings.Fields(left), ", "))
+			}
+		}
+	}
+	if len(own) > 0 {
 		done := liveWork(repo, "checks", "light loop: running this goal's checks (no model)")
 		for _, c := range failingChecks(repo, own...) {
 			add("check "+c.Name, checkFault(repo, c))
@@ -555,6 +573,62 @@ func lightCheck(repo, base string, log *logx.Logger) (found []lightFault) {
 		add("try-it", "TRY-IT.md is missing or older than GOAL.md. Write it: "+tryItGuide)
 	}
 	return found
+}
+
+const mergeKey = "merge"
+
+// lightMerge brings the default branch into the goal's branch before its last rounds, so these judge what a person will
+// merge. On a pull request with a conflict GitHub runs no check at all: OpenEmergence's panels waited for it and then ran
+// all 270 here, half an hour (2026-12-28). A conflict becomes a fault, which the next repair solves with the others.
+func lightMerge(repo string, st *lightState, log *logx.Logger) {
+	remote := pushRemote()
+	if remote == "none" || !strings.HasPrefix(currentBranch(repo), "openloop/") || gitOut(repo, "remote", "get-url", remote) == "" {
+		return
+	}
+	name := defaultBranch(repo)
+	if name == "" {
+		return
+	}
+	if out, err := run(repo, nil, time.Minute, "git", "fetch", "-q", remote, name); err != nil {
+		log.Log("WARN light loop: could not fetch %s: %s", name, firstLines(redact.RedactBare(out), 2))
+		return
+	}
+	main, h := gitOut(repo, "rev-parse", "FETCH_HEAD"), gitHead(repo)
+	has := func() bool { return gitRun(repo, "merge-base", "--is-ancestor", main, "HEAD") == nil }
+	if main == "" || has() {
+		return
+	}
+	err := gitRun(repo, "merge", "--no-commit", "--no-ff", main)
+	files := strings.Split(gitOut(repo, "diff", "--name-only", "--diff-filter=U"), "\n")
+	files = slices.DeleteFunc(files, func(f string) bool { return f == "" || f == goalFile }) // the goal stays this branch's own
+	undo := func(why string) {
+		gitReset(repo, h)
+		log.Log("WARN light loop: %s is not merged into this branch: %s", name, why)
+	}
+	if err != nil && gitOut(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD") == "" {
+		undo(firstLines(redact.RedactBare(err.Error()), 2))
+		return
+	}
+	for _, f := range protectedFiles() {
+		if slices.Contains(files, f) {
+			undo("both changed " + f + ", which only a person may change")
+			return
+		}
+	}
+	gitRun(repo, "checkout", h, "--", goalFile)
+	os.Remove(repo + "/DONE")
+	gitCommit(repo, "openloop: merge "+name)
+	if !has() || gitOut(repo, "status", "--porcelain", "-uno") != "" {
+		undo("the merge could not be committed")
+		return
+	}
+	st.Base = main // what differs from it is this goal's work
+	log.Log("light loop: merged %s into this branch, %d file(s) in conflict", name, len(files))
+	if len(files) > 0 {
+		st.add([]lightFault{{Key: mergeKey, Text: "the " + name + " branch was merged into this one, and both had changed the same lines of: " + strings.Join(files, ", ") +
+			". Solve every conflict: keep what both sides meant, and remove the conflict markers. `git diff " + h[:7] + "..." + main[:7] + "` shows what " + name + " changed. Keep a released version's section in a changelog as " + name + " has it"}})
+	}
+	st.save(repo)
 }
 
 func checkFault(repo string, c check) string {
@@ -636,7 +710,7 @@ func lightRound(repo string, st *lightState, log *logx.Logger) (found, played []
 		copied = lightCopy(repo, log)
 	}
 	if copied == "" {
-		found = lightCheck(repo, st.Base, log)
+		found = lightCheck(repo, st, log)
 		played, ok = lightPlay(repo, st, nil, log)
 		return found, played, ok
 	}
@@ -647,7 +721,7 @@ func lightRound(repo string, st *lightState, log *logx.Logger) (found, played []
 	checked := make(chan []lightFault, 1)
 	sessionDir = copied
 	besideSession.Store(true)
-	go func() { checked <- lightCheck(repo, st.Base, log) }()
+	go func() { checked <- lightCheck(repo, st, log) }()
 	join := sync.OnceFunc(func() {
 		found = <-checked
 		sessionDir = ""
@@ -660,7 +734,7 @@ func lightRound(repo string, st *lightState, log *logx.Logger) (found, played []
 		}
 		if moved || len(found) > 0 { // the tester's own servers and the load may have caused it
 			log.Log("light loop: %d fault(s) from the checks beside the tester; they run again alone", len(found))
-			found = lightCheck(repo, st.Base, log)
+			found = lightCheck(repo, st, log)
 		}
 	})
 	played, ok = lightPlay(repo, st, join, log)

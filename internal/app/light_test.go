@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -316,6 +317,88 @@ func TestLightSure(t *testing.T) {
 		if one(change) {
 			t.Errorf("%s: a tester has to try it", name)
 		}
+	}
+}
+
+// The default branch comes into the goal's branch: cleanly, as a fault when both changed a line, or not at all when that
+// line is in a file only a person may change. The goal stays the branch's own.
+func TestLightMerge(t *testing.T) {
+	for name, c := range map[string]struct {
+		file           string
+		merged, faults bool
+	}{"clean": {"other", true, false}, "conflict": {"page", true, true}, "a person's file": {"verify.sh", false, false}, "the goal": {"GOAL.md", true, false}} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("OPENLOOP_REMOTE", "")
+			up, commit := gitRepo(t)
+			put := func(dir, file, text string) {
+				t.Helper()
+				if err := os.WriteFile(dir+"/"+file, []byte(text), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put(up, "page", "one\n")
+			put(up, "GOAL.md", "# Goal\n")
+			commit(true)
+			dir := t.TempDir()
+			if out, err := exec.Command("git", "clone", "-q", up, dir).CombinedOutput(); err != nil {
+				t.Fatal(string(out))
+			}
+			gitRun(dir, "switch", "-qc", "openloop/x")
+			for _, f := range []string{"page", "verify.sh", "GOAL.md"} {
+				put(dir, f, "ours\n")
+			}
+			gitCommit(dir, "ours")
+			put(up, c.file, "theirs\n")
+			gitCommit(up, "theirs")
+			st, log, was := &lightState{Base: "old"}, logx.NewLogger(t.TempDir()+"/log"), gitHead(dir)
+			lightMerge(dir, st, log)
+			if merged := gitRun(dir, "merge-base", "--is-ancestor", gitHead(up), "HEAD") == nil; merged != c.merged || merged != (st.Base == gitHead(up)) || !merged && gitHead(dir) != was {
+				t.Fatalf("merged %v, base %s", merged, st.Base)
+			}
+			if gitOut(dir, "status", "--porcelain") != "" || lightGoal(dir) == lightGoal(up) {
+				t.Fatalf("left over: %s", gitOut(dir, "status", "--porcelain"))
+			}
+			if (len(st.Open) == 1) != c.faults {
+				t.Fatalf("faults: %+v", st.Faults)
+			}
+			marks := func() bool {
+				return slices.ContainsFunc(lightCheck(dir, st, log), func(f lightFault) bool { return f.Key == mergeKey })
+			}
+			if c.faults {
+				if !strings.Contains(st.Faults[0].Text, "page") || !marks() {
+					t.Fatalf("a conflict stays a fault until its markers are gone: %+v", st.Faults)
+				}
+				put(dir, "page", "both\n")
+				if gitCommit(dir, "solved"); marks() {
+					t.Fatal("solved, and still a fault")
+				}
+			}
+			head := gitHead(dir)
+			if lightMerge(dir, st, log); c.merged && gitHead(dir) != head {
+				t.Fatal("merged twice")
+			}
+		})
+	}
+}
+
+// An earlier goal's check that failed at the end is not among the quick ones that passed last: the next round runs it.
+func TestLightCheckRunsWhatWasRepaired(t *testing.T) {
+	dir, commit := gitRepo(t)
+	os.WriteFile(dir+"/GOAL.md", []byte("# Goal\n"), 0644)
+	os.WriteFile(dir+"/CHECKS.md", []byte("- **late**: `false`\n"), 0644)
+	base := commit(true)
+	log := logx.NewLogger(t.TempDir() + "/log")
+	late := func(st *lightState) bool {
+		return slices.ContainsFunc(lightCheck(dir, st, log), func(f lightFault) bool { return f.Key == "check late" })
+	}
+	st := &lightState{Base: base, Faults: []lightFault{{Key: "check late"}}}
+	os.WriteFile(dir+"/GOAL.md", []byte("# Goal\nThe next.\n"), 0644)
+	gitCommit(dir, "the next goal")
+	if late(st) {
+		t.Fatal("this goal counts it as its own, so this proves nothing")
+	}
+	if st.Open = []int{0}; !late(st) {
+		t.Fatalf("the repaired check did not run: %+v", lightCheck(dir, st, log))
 	}
 }
 
