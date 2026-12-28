@@ -103,7 +103,7 @@ const (
 // noEditLimitFor is how many tool calls in a row a session may make without an edit.
 func noEditLimitFor(name string) int {
 	switch name {
-	case "analyze", "review", "qa", "play": // read-only roles: no edits is their normal state
+	case "analyze", "review", "qa", "play", "retest": // read-only roles: no edits is their normal state
 		return 1 << 30
 	case "handoff": // answer from memory: the first tool call ends it
 		return 1

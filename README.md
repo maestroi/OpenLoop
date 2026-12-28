@@ -35,7 +35,9 @@ Set `OPENLOOP_LIGHT=on` for a goal one session can build. There is no plan, lead
 goal. Then come rounds: the loop runs `verify.sh`, this goal's checks and the quickest earlier ones; a fresh session uses
 the product like a visitor; Claude (`OPENLOOP_MODEL_ARCHITECT`) looks at up to six of its pictures. One session gets all faults of the round
 together, as symptoms only. A round that finds nothing opens the draft pull request, then every check runs once, earlier
-goals' included. It stops after 4 rounds, or when the same fault comes back twice, and the pull request says what is left.
+goals' included. After a repair of at most 3 faults the next round's session tries only those and what is beside them, in 15
+minutes. What a tester did not get to goes to one more short session; if that one can't try it either, the pull request
+says so. It stops after 4 rounds, or when the same fault comes back twice, and the pull request says what is left.
 
 - `OPENLOOP_LIGHT=auto` lets the architect (`OPENLOOP_MODEL_ARCHITECT`) read the goal and the code first and pick: the light
   loop, the light loop in two to four parts (each its own build and rounds, one pull request), or a full plan. Without an

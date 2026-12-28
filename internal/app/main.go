@@ -1307,6 +1307,8 @@ func timeoutFor(name string) time.Duration {
 		return 45 * time.Minute // the fast path's cap: past it the full loop takes over
 	case "play": // the light loop's tester
 		return 30 * time.Minute
+	case "retest": // the light loop's tester with a few points only
+		return 15 * time.Minute
 	case "review":
 		return 10 * time.Minute
 	case "qa":
