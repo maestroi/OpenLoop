@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import type { LightStep, LightView, Overview } from '../types'
 import { elapsed } from '../format'
 import { post, projectPath } from '../api'
@@ -30,6 +30,18 @@ const opens = (s: LightStep) => !!(s.faults.length || s.pics.length || s.left?.l
 const faultLabel = { open: 'open', fixing: 'being fixed', fixed: 'fixed', back: 'came back' }
 const img = (f: string) => `/evidence?p=${encodeURIComponent(props.o.name)}&f=${encodeURIComponent(f)}`
 const picName = (f: string) => f.replace(/^.*\//, '').replace(/^look-\d+-/, '').replace(/\.\w+$/, '').replace(/[-_]/g, ' ')
+// a picture opens over the page; ctrl or middle click still opens a tab
+const box = ref<HTMLDialogElement | null>(null)
+const shown = ref<{ pics: string[]; at: number } | null>(null)
+async function show(pics: string[], at: number) {
+  shown.value = { pics, at }
+  await nextTick()
+  box.value?.showModal()
+}
+function turn(by: number) {
+  const s = shown.value
+  if (s) s.at = (s.at + by + s.pics.length) % s.pics.length
+}
 const newest = computed(() => props.light.steps.reduce((at, s, i) => (opens(s) ? i : at), -1))
 const canPlan = computed(() => isAdmin() && props.light.end !== 'met' && props.o.mode?.mode !== 'plan')
 
@@ -72,10 +84,23 @@ async function fullPlan() {
             <li v-for="(f, k) in s.left" :key="k"><span class="fault left">left as is</span> <span class="told">{{ f.text }} <small class="dim">Why: {{ f.why }}</small></span></li>
           </ul>
           <div v-if="s.pics.length" class="light-pics">
-            <a v-for="p in s.pics" :key="p" :href="img(p)" target="_blank" rel="noopener"><img :src="img(p)" :alt="picName(p)" loading="lazy" /><small>{{ picName(p) }}</small></a>
+            <a v-for="(p, k) in s.pics" :key="p" :href="img(p)" target="_blank" rel="noopener" aria-haspopup="dialog" @click.exact.prevent="show(s.pics, k)"><img :src="img(p)" :alt="picName(p)" loading="lazy" /><small>{{ picName(p) }}</small></a>
           </div>
         </component>
       </li>
     </ol>
+    <dialog v-if="shown" ref="box" class="pic-dlg" :aria-label="picName(shown.pics[shown.at])" @close="shown = null" @click.self="box?.close()"
+      @keydown.left.prevent="turn(-1)" @keydown.right.prevent="turn(1)">
+      <div class="pic-head">
+        <b>{{ picName(shown.pics[shown.at]) }}</b>
+        <template v-if="shown.pics.length > 1">
+          <span class="dim">{{ shown.at + 1 }} of {{ shown.pics.length }}</span>
+          <button type="button" class="btn ghost" aria-label="Previous picture" @click="turn(-1)">←</button>
+          <button type="button" class="btn ghost" aria-label="Next picture" @click="turn(1)">→</button>
+        </template>
+        <button type="button" class="btn ghost" @click="box?.close()">Close</button>
+      </div>
+      <a :href="img(shown.pics[shown.at])" target="_blank" rel="noopener" title="Open the original in a new tab"><img :src="img(shown.pics[shown.at])" :alt="picName(shown.pics[shown.at])" /></a>
+    </dialog>
   </section>
 </template>

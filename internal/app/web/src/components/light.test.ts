@@ -36,6 +36,22 @@ describe('LightCard', () => {
     expect(w.find('.light-pics img').attributes()).toMatchObject({ src: '/evidence?p=oe&f=ux%2Fa%2Flook-1-phone-open.png', alt: 'phone open' })
     w.unmount()
   })
+  it('opens a picture over the page and turns to the next', async () => {
+    const proto = HTMLDialogElement.prototype as any // jsdom has no showModal
+    proto.showModal = function () { this.open = true }
+    proto.close = function () { this.open = false; this.dispatchEvent(new Event('close')) }
+    const two = { ...light, steps: [{ ...light.steps[1], pics: ['ux/a/look-1-phone-open.png', 'ux/a/look-2-desktop-tree.png'] }] }
+    const w = mount(LightCard, { props: { o: { name: 'oe' } as any, light: two } })
+    await w.find('.light-pics a').trigger('click')
+    await flushPromises()
+    expect((w.find('.pic-dlg').element as HTMLDialogElement).open).toBe(true)
+    expect(w.find('.pic-dlg').text()).toContain('1 of 2')
+    await w.find('.pic-dlg').trigger('keydown', { key: 'ArrowRight' })
+    expect(w.find('.pic-dlg img').attributes('alt')).toBe('desktop tree')
+    await w.findAll('.pic-dlg button').find((b) => b.text() === 'Close')!.trigger('click')
+    expect(w.find('.pic-dlg').exists()).toBe(false)
+    w.unmount()
+  })
   it('switches to a full plan', async () => {
     const w = mount(LightCard, { props: { o: { name: 'oe' } as any, light } })
     await flushPromises()
