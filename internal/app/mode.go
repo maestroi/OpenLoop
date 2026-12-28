@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 
 	"openloop/internal/logx"
@@ -51,7 +50,7 @@ func setMode(repo string, c modeChoice) error {
 const modePrompt = `Decide how this goal gets built. Read GOAL.md, then enough of the code it touches to judge the size of the work; ARCHITECTURE.md and LESSONS.md, where present, help. Change nothing. A small local model does the building; it codes well and is weak at design. The ways:
 
 - light: one session of at most 90 minutes builds everything. Then come rounds: checks, a fresh session that uses the product, and one session that fixes what was found. For a goal one good programmer would do in one sitting: a page, a feature along patterns the code already has. Measured: a new page with its data, a save format and tests, about 1000 changed lines, took 25 minutes to build.
-- split: the same, in 2 to 4 parts, each its own build and rounds. For a goal too big for one session that cuts into parts which each leave a working product a person can try. Later parts may build on earlier ones.
+- split: the same, in 2 to 4 parts, each its own build; after each part only the checks run, and the rounds come once, after the last part. For a goal too big for one session that cuts into parts which each leave a working product a person can try. Later parts may build on earlier ones.
 - plan: a full plan of many small items, each reviewed. Ten times slower. Only for work where one wrong choice spoils much of what follows, or that needs hours of tuning against measurements, and that does not cut into parts.
 
 When in doubt between two, take the faster one: a run that gets stuck comes back to you.
@@ -183,7 +182,7 @@ func lightLeft(repo string) string {
 		return ""
 	}
 	s := fmt.Sprintf("\n\nPart of this goal is built already, by quick sessions without a plan, in these files:\n%s\nPlan only what is left, and what has to be redone.", head(gitOut(repo, "diff", "--stat=120", st.Base, "HEAD"), 4000))
-	if open := append(slices.Clone(st.Open), st.Later...); len(open) > 0 {
+	if open := st.Open; len(open) > 0 {
 		s += " What was still wrong at the end:\n" + redact.Redact(st.list(open))
 	}
 	return s

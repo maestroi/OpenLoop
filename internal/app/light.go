@@ -23,15 +23,16 @@ import (
 // The light loop, for a goal one session can build: OPENLOOP_LIGHT=on. One session builds it; then rounds of the loop's
 // own checks, a fresh play and a look at its pictures, with one session fixing everything a round found, until a round
 // finds nothing. No plan, lead, review or QA: the next round judges all fixes together, on the real product.
+// A goal in parts is built to the end first: after every part but the last only the checks run. Then one play tries all
+// of it and one session repairs everything. A play and a repair after each part took more time than building: 175 of the
+// 302 minutes of OpenEmergence's panels, and the faults repaired in one part came back in the next (2026-12-28).
 // OpenEmergence's Discoveries page took one session 8 minutes and 930 lines, and a play afterwards found what was left;
 // the fire goal took the normal loop 21 hours, a third of them in sessions that judged single items (2026-12-27).
 
 const (
 	lightMaxRounds = 4
-	lightMaxPlays  = 3  // testers for one round, when they run out of time
-	lightFewFaults = 3  // up to so many repaired faults, a round tries only those again
-	lightMaxSeen   = 3  // the same fault for the third time: it came back twice, so another fix is a guess
-	lightMaxLater  = 10 // so many small faults may wait for the last part: one session has to repair them all
+	lightMaxPlays  = 3 // testers for one round, when they run out of time
+	lightMaxSeen   = 3 // the same fault for the third time: it came back twice, so another fix is a guess
 	lightPictures  = 6
 	lightMaxBuilds = 3                // sessions for one build, when the first ones are cut off
 	lightBuildTime = 90 * time.Minute // the whole goal in one session; the small Discoveries page took 25 minutes
@@ -54,8 +55,6 @@ type lightFault struct {
 	Key  string `json:"key,omitempty"` // names what the loop itself found; a tester's or Claude's fault has none
 	Text string `json:"text"`
 	Seen int    `json:"seen"`
-
-	Small bool `json:"small,omitempty"` // the architect: a later part need not wait for its repair (sift.go)
 }
 
 type lightState struct {
@@ -78,7 +77,6 @@ type lightState struct {
 	Part     int         `json:"part,omitempty"`     // the part being built, from 0 (mode.go: a goal too big for one session)
 	PartBase string      `json:"partBase,omitempty"` // HEAD before that part's build
 	Left     []leftFault `json:"left,omitempty"`     // reports the architect dropped, with its reason
-	Later    []int       `json:"later,omitempty"`    // small faults of earlier parts, repaired with those of the last part
 	Cut      int         `json:"cut,omitempty"`      // build sessions of this part that ended before they were done
 	Asked    bool        `json:"asked,omitempty"`    // the architect was asked once what to do with a run that got stuck
 	Untried  string      `json:"untried,omitempty"`  // what the last round's testers could not try
@@ -96,7 +94,6 @@ type lightStep struct {
 	Texts  []string `json:"texts,omitempty"`  // as they were told here
 	Pics   string   `json:"pics,omitempty"`   // the folder of its pictures, under the evidence folder
 	Blind  bool     `json:"blind,omitempty"`
-	Later  bool     `json:"later,omitempty"` // its faults wait for the last part
 
 	Left []leftFault `json:"left,omitempty"` // reported here and dropped
 }
@@ -180,43 +177,8 @@ func (st *lightState) add(found []lightFault) {
 		}
 		st.Open = append(st.Open, i)
 		st.Faults[i].Seen++
-		st.Faults[i].Text, st.Faults[i].Small = f.Text, f.Small
+		st.Faults[i].Text = f.Text
 	}
-}
-
-// postpone lets the open faults wait for the last part, when all are small: each repair of one or two of them costs a
-// session and a round, 45 minutes, and in OpenEmergence's families 8 of the 12 hours went to those (2026-12-28).
-func (st *lightState) postpone(parts int) bool {
-	if st.Part+1 >= parts || len(st.Open) == 0 || len(st.Later)+len(st.Open) > lightMaxLater {
-		return false
-	}
-	for _, i := range st.Open {
-		if !st.Faults[i].Small || st.Faults[i].Key != "" {
-			return false
-		}
-	}
-	st.Later, st.Open = append(st.Later, st.Open...), nil
-	st.Steps[len(st.Steps)-1].Later = true
-	return true
-}
-
-// due opens what waited, once the last part has been tried: one session repairs all of it.
-func (st *lightState) due(parts int) {
-	if st.Part+1 < parts || len(st.Later) == 0 {
-		return
-	}
-	for _, i := range st.Later {
-		st.Faults[i].Seen = min(st.Faults[i].Seen, 1)
-		if !slices.Contains(st.Open, i) {
-			st.Open = append(st.Open, i)
-		}
-	}
-	st.Later, st.Fixed = nil, false
-}
-
-// news leaves out what a tester reports again although it waits already.
-func (st *lightState) news(found []lightFault) []lightFault {
-	return slices.DeleteFunc(found, func(f lightFault) bool { return slices.Contains(st.Later, f.Seen-1) })
 }
 
 // again gives the run new rounds, with the same history.
@@ -240,11 +202,21 @@ func (st *lightState) stuck() string {
 	return ""
 }
 
-// short: somebody used all of it already and few faults were left, so the round after their repair tries only those.
-// A family tree took 7 h 30: from its second round on at most 3 small faults were open, and each time a full play went
-// looking for more (2026-12-28).
+// short: somebody used all of it already, so the round after a repair tries only what was repaired, and what nobody got
+// to. A family tree took 7 h 30: from its second round on at most 3 small faults were open, and each time a full play
+// went looking for more (2026-12-28).
 func (st *lightState) short() bool {
-	return st.Fixed && st.Round > 0 && !st.Blind && len(st.Open) > 0 && len(st.Open) <= lightFewFaults
+	return st.Fixed && st.Round > 0 && !st.Blind && len(st.Open) > 0
+}
+
+// lightLimit is the time the light loop gives the session it starts, 0 for the usual (timeoutFor).
+var lightLimit time.Duration
+
+// minutes sets it and returns the minutes a prompt promises.
+func minutes(n, most int) int {
+	n = min(n, most)
+	lightLimit = time.Duration(n) * time.Minute
+	return n
 }
 
 func firstLine(s string) string {
@@ -333,6 +305,7 @@ func lightRun(repo string, log *logx.Logger) {
 		}
 		if len(st.Open) > 0 && !st.Fixed { // fixed: the run stopped before the round that judges it was done
 			log.Log("light loop: one session fixes %d fault(s)", len(st.Open))
+			minutes(45+5*max(0, len(st.Open)-3), 90)
 			if !lightWork(repo, st, "fix", lightFixPrompt(repo, st)+partNote(parts, st.Part, false), log) {
 				stop(protectedStays)
 				return
@@ -340,21 +313,32 @@ func lightRun(repo string, log *logx.Logger) {
 			st.Fixed = true
 			st.save(repo)
 		}
-		how := "a fresh play"
-		if st.short() {
+		last, how := st.Part+1 >= len(parts), "a fresh play"
+		if !last {
+			how = "the next part; one play tries all parts at the end"
+		} else if st.short() {
 			how = fmt.Sprintf("a short play of the %d repaired fault(s)", len(st.Open))
 		}
 		log.Log("light loop: round %d of at most %d: checks, then %s", st.Round+1, lightMaxRounds, how)
 		st.begin(repo, "round", st.Round+1)
-		found, played, ok := lightRound(repo, st, log)
+		var found, played []lightFault
+		ok := true
+		if last {
+			found, played, ok = lightRound(repo, st, log)
+		} else {
+			found = lightCheck(repo, st.Base, log)
+		}
 		if !ok {
 			stop(fmt.Sprintf("no tester got through the goal in %d tries, so nobody has used all of the result", lightMaxPlays))
 			return
 		}
-		found = append(append(found, lightSift(repo, st, st.news(played), log)...), lightTickets(repo, st, log)...)
+		found = append(append(found, lightSift(repo, st, played, log)...), lightTickets(repo, st, log)...)
 		st.Round++
 		st.record(found)
 		st.Rounds = append(st.Rounds, fmt.Sprintf("%d fault(s)", len(st.Open)))
+		if !last {
+			st.Rounds[len(st.Rounds)-1] += fmt.Sprintf(" in the checks of part %d", st.Part+1)
+		}
 		if st.Blind {
 			st.Rounds[len(st.Rounds)-1] += "; nobody looked at the pictures"
 		}
@@ -365,16 +349,7 @@ func lightRun(repo string, log *logx.Logger) {
 			log.Log("light loop: fault %d: %s", i+1, redact.Redact(firstLine(st.Faults[i].Text)))
 		}
 		st.finish(repo, true)
-		if n := len(st.Open); st.postpone(len(parts)) {
-			log.Log("light loop: %d small fault(s) wait for the last part; the next part goes on", n)
-			st.Rounds[len(st.Rounds)-1] += ", small enough to wait for the last part"
-		}
-		if n := len(st.Later); n > 0 && st.Part+1 >= len(parts) {
-			log.Log("light loop: %d small fault(s) of earlier parts are due now", n)
-			st.due(len(parts))
-			st.save(repo)
-		}
-		if len(st.Open) == 0 && st.Part+1 < len(parts) {
+		if len(st.Open) == 0 && !last {
 			st.again()
 			st.Part, st.Built, st.PartBase = st.Part+1, false, gitHead(repo)
 			st.save(repo)
@@ -447,6 +422,7 @@ func lightWork(repo string, st *lightState, what, prompt string, log *logx.Logge
 	st.Before, st.Branch = gitHead(repo), currentBranch(repo)
 	st.begin(repo, what, 0)
 	defer st.finish(repo, false)
+	defer func() { lightLimit = 0 }()
 	if !lightSession(repo, "solo", modelFor("increment", 0), prompt, log) {
 		log.Log("light loop: the %s session was cut off (%s); what it left stays", what, lastSessionErr)
 		if what == "build" {
@@ -737,8 +713,13 @@ func lightPlay(repo string, st *lightState, join func(), log *logx.Logger) ([]li
 	rest, task, shots := "", "", "" // task: all a short play has to try
 	if st.short() {
 		task = "Someone used all of it before you. These faults were found, and a session has just repaired them:\n\n" + st.list(st.Open)
+		if st.Untried != "" {
+			task += "\nThat tester ran out of time, so also try once what it did not get to: " + st.Untried + ". Where that is not clear, see every outcome under GOAL.md's \"Success looks like\" once."
+		}
 	}
 	st.Untried = ""
+	defer func() { lightLimit = 0 }()
+	parts := max(1, len(goalMode(repo).Parts))
 	for try := 0; try < lightMaxPlays; try++ {
 		if task == "" || try == 0 { // a short play after a full one adds its pictures to it
 			shots = filepath.Join(evidenceRoot(repo), "ux", fmt.Sprintf("%s-light-round-%d", time.Now().Format("0102-150405"), st.Round+1))
@@ -754,9 +735,17 @@ func lightPlay(repo string, st *lightState, join func(), log *logx.Logger) ([]li
 			pics = filepath.Join(dir, ".git", "openloop-pictures")
 			os.MkdirAll(pics, 0755)
 		}
-		name, prompt := "play", fmt.Sprintf(lightPlayPrompt, dir, st.Base, pics, lightPictures, lightEarlier)
-		if task != "" {
-			name, prompt = "retest", fmt.Sprintf(lightRetestPrompt, dir, task, st.Base, pics, lightPictures, lightEarlier)
+		var name, prompt string
+		if task == "" { // a goal in parts has more to try
+			m := minutes(30+15*(parts-1), 60)
+			name, prompt = "play", fmt.Sprintf(lightPlayPrompt, dir, 40+20*(parts-1), m, m-10, st.Base, pics, lightPictures, lightEarlier, 10+5*(parts-1))
+		} else {
+			m, n := 15, 15
+			if st.short() {
+				m, n = 15+3*max(0, len(st.Open)-3), 15+4*max(0, len(st.Open)-3)
+			}
+			m = minutes(m, 45)
+			name, prompt = "retest", fmt.Sprintf(lightRetestPrompt, dir, task, min(n, 60), m, m-5, st.Base, pics, lightPictures, lightEarlier, 10)
 		}
 		prompt += partNote(goalMode(repo).Parts, st.Part, false)
 		if task == "" && rest != "" {
@@ -784,7 +773,10 @@ func lightPlay(repo string, st *lightState, join func(), log *logx.Logger) ([]li
 			task = "" // not again in the same short time
 			continue
 		}
-		if left := untried(said, cut); left != "" && len(found) == 0 {
+		left := untried(said, cut)
+		if left != "" && len(found) > 0 { // the round after the repair tries it
+			st.Untried = left
+		} else if left != "" {
 			log.Log("light loop: the tester found nothing, but did not try everything: %s", redact.Redact(firstLine(left)))
 			rest = left
 			if cut { // "none" from half a play is no all-clear
@@ -940,9 +932,6 @@ func (st *lightState) list(only []int) string {
 			continue
 		}
 		fmt.Fprintf(&b, "%d. %s\n", i+1, strings.ReplaceAll(f.Text, "\n", "\n   "))
-		if only == nil && slices.Contains(st.Later, i) {
-			b.WriteString("   (Known, and repaired later: don't try it again and don't report it.)\n")
-		}
 		if only != nil && f.Seen > 1 {
 			b.WriteString("   (This came back after an earlier fix: that fix was wrong or in the wrong place.)\n")
 		}
@@ -972,7 +961,7 @@ func lightReport(repo string) string {
 	default:
 		s += "**Not finished:** " + redact.RedactBare(st.End) + "\n"
 	}
-	if open := append(slices.Clone(st.Open), st.Later...); st.End != "met" && len(open) > 0 {
+	if open := st.Open; st.End != "met" && len(open) > 0 {
 		s += "\nStill wrong:\n"
 		for _, i := range open {
 			s += "- " + firstLine(redact.RedactBare(st.Faults[i].Text)) + "\n"
@@ -984,7 +973,7 @@ func lightReport(repo string) string {
 			s += "- " + firstLine(redact.RedactBare(l.Text)) + " (" + redact.RedactBare(l.Why) + ")\n"
 		}
 	}
-	s += "\n## How it got there\nOne session built it. Each round then ran the checks and a fresh play (after a repair of at most 3 faults, a short play of just those), and one session fixed what it found:\n"
+	s += "\n## How it got there\nOne session built it. Each round then ran the checks and a fresh play (after a repair, a short play of just that; after a part that is not the last, only the checks), and one session fixed what it found:\n"
 	for _, r := range st.Rounds {
 		s += "- " + r + "\n"
 	}
@@ -1019,8 +1008,8 @@ func lightFixPrompt(repo string, st *lightState) string {
 }
 
 const lightPlayPrompt = "You have just got this program (project in %s) and want to use it. Someone says it is finished; don't believe that. Read GOAL.md, README.md, TRY-IT.md and the tool list in TOOLS.md, " +
-	"but no source, tests, NOTES.md or git log: they hold the builder's assumptions. Start the real product and use it like a visitor, for about 40 tool calls. " +
-	"Leave verify.sh, the tests and the scripts under checks/ alone: they are run apart from you. Run `date` first: you are stopped after 30 minutes, so write your findings (the file FAULTS, below) once 20 have passed, whether you are done or not. So see every outcome once before you go deep into one:\n" +
+	"but no source, tests, NOTES.md or git log: they hold the builder's assumptions. Start the real product and use it like a visitor, for about %d tool calls. " +
+	"Leave verify.sh, the tests and the scripts under checks/ alone: they are run apart from you. Run `date` first: you are stopped after %d minutes, so write your findings (the file FAULTS, below) once %d have passed, whether you are done or not. So see every outcome once before you go deep into one:\n" +
 	"- Go through every outcome under GOAL.md's \"Success looks like\" and see it happen yourself.\n" +
 	"- Press every new control, and the ones next to it. Do things in an order the builder may not have thought of: twice, halfway, back again.\n" +
 	"- Stop it and start it again, and see what it still knows. If it keeps files or saves, also try one made by the version before this goal " +
@@ -1036,12 +1025,12 @@ const lightPlayPrompt = "You have just got this program (project in %s) and want
 const lightRetestPrompt = "You try a few things in a program (project in %s), like a person who uses it. %s\n\n" +
 	"Read TRY-IT.md for how to start it, the tool list in TOOLS.md, and in GOAL.md what belongs to these points, " +
 	"but no source, tests, NOTES.md or git log: they hold the builder's assumptions. " +
-	"Start the real product and try only this, in about 15 tool calls: each point the way it is described, then the controls and texts right beside it, because a repair can break its neighbour. " +
+	"Start the real product and try only this, in about %d tool calls: each point the way it is described, then the controls and texts right beside it, because a repair can break its neighbour. " +
 	"A web page: in a real browser, at 1280x800 and at 390x844; measure whether things lie inside the window, are covered or cut off. " +
 	"Keys sent through DevTools need what a real keyboard sends: Enter without `text: \"\\r\"` clicks nothing in any page. " +
 	"A terminal program: drive it with `openloop play` as TOOLS.md shows. " +
 	"Leave verify.sh, the tests and the scripts under checks/ alone: they are run apart from you. " +
-	"Run `date` first: you are stopped after 15 minutes, so write your findings (the file FAULTS, below) once 10 have passed, whether you are done or not. " +
+	"Run `date` first: you are stopped after %d minutes, so write your findings (the file FAULTS, below) once %d have passed, whether you are done or not. " +
 	"The version before this goal is commit %.12s, for when you need to compare.\n" +
 	"Save pictures into %s : up to %d named look-1-<what>.png and so on (look-1-<what>.txt for a terminal screen), of the screens these points are about. Someone who can see looks at those afterwards.\n" +
 	lightFaultsFile
@@ -1051,7 +1040,7 @@ const lightFaultsFile = "A fault is something a person would notice as wrong, mi
 	"What was the same before this goal is not a fault of it: when in doubt, look at the version before it (the commit above). " +
 	"Make each one happen a second time before you report it.\n" +
 	"When you have finished playing, and not before, read %s: the faults found in earlier rounds, with their numbers. Try each of those once more.\n" +
-	"Then write the file FAULTS in the project's folder: one line per fault, worst first, at most 10, `- ` and then what you did, what you saw, and what you expected. " +
+	"Then write the file FAULTS in the project's folder: one line per fault, worst first, at most %d, `- ` and then what you did, what you saw, and what you expected. " +
 	"Only what you saw, never a guess at the cause in the code. A fault that is on the earlier list starts with its number there: `- AGAIN 3: ...`. If you found nothing, the file holds the one word none. " +
 	"If there is something you were asked to try and did not get to, add a last line `UNTRIED: ` and what. " +
 	"Change nothing else in the project, and commit nothing."

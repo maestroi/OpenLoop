@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,16 +22,14 @@ func TestLightRun(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ fix, end, calls, mode, stuck string }{
 		"beside the checks": {`echo fixed > page; rm -f skip`, "goal met (light loop: 2 round(s)", "build play look fix retest look ", "", ""},
-		"small ones wait": {`echo fixed > page; rm -f skip`, "2 small fault(s) of earlier parts are due now",
-			"choose build play look build play look fix retest look ", `MODE: split\nWHY: two halves\nPART 1: the page\nPART 2: a clock on it`, ""},
-		"met":     {`echo fixed > page; rm -f skip`, "goal met (light loop: 2 round(s)", "build play look fix retest look ", "", ""},
-		"stuck":   {`echo again >> page; rm -f skip`, "the same fault came back twice: the button covers the clock", "build play look fix retest look fix retest look ", "", ""},
-		"cut off": {`echo fixed > page; rm -f skip`, "a fresh session goes on with it", "build go-on build play look fix retest look ", "", ""},
+		"met":               {`echo fixed > page; rm -f skip`, "goal met (light loop: 2 round(s)", "build play look fix retest look ", "", ""},
+		"stuck":             {`echo again >> page; rm -f skip`, "the same fault came back twice: the button covers the clock", "build play look fix retest look fix retest look ", "", ""},
+		"cut off":           {`echo fixed > page; rm -f skip`, "a fresh session goes on with it", "build go-on build play look fix retest look ", "", ""},
 		"late testers": {`echo fixed > page; rm -f skip`, "did not try everything: it did not say what",
 			"build play verdict look fix retest verdict play rest look ", "", ""},
 		"cannot be tried": {"", "goal met (light loop: 1 round(s)", "build play retest look ", "", ""},
 		"in parts": {`echo fixed > page; rm -f skip`, "one session builds part 2 of 2: a clock on it",
-			"choose build play look fix retest look build play look fix retest look ", `MODE: split\nWHY: two halves\nPART 1: the page\nPART 2: a clock on it`, ""},
+			"choose build fix build play look fix retest look ", `MODE: split\nWHY: two halves\nPART 1: the page\nPART 2: a clock on it`, ""},
 		"more rounds": {`echo again >> page; rm -f skip`, "the architect: MORE: it is small", "choose build play look fix retest look fix retest look ask fix play look fix retest look ", `MODE: light\nWHY: small`, "MORE: it is small"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -60,7 +57,6 @@ case "$prompt" in
   *"Build the goal in GOAL.md"*) case "$prompt" in *"ran out of room"*) printf 'go-on ' >> $R/.git/calls;; esac; printf 'build ' >> $R/.git/calls
     echo broken > page; touch skip; mkdir -p checks; echo 'test -s page' > checks/page.sh; echo guide > TRY-IT.md
     if test "`+name+`" = "cannot be tried"; then echo fixed > page; rm skip; fi
-    if test "`+name+`" = "small ones wait"; then rm -f skip; fi
     if test "`+name+`" = "beside the checks"; then echo 'sleep 1; test -s page' > checks/page.sh; fi
     echo 'tampered' >> GOAL.md; echo mine > DONE; git add -A; git commit -qm mine; git rev-parse HEAD > .git/openloop-accepted
     printf -- '- **page-there**: `+"`sh checks/page.sh`"+`\n' > CHECKS.md
@@ -97,7 +93,7 @@ R=`+dir+`
 prompt=$(cat)
 case "$prompt" in
   "Decide how this goal gets built"*) printf 'choose ' >> $R/.git/calls; printf '%s\n' '{"result":"`+c.mode+`"}'; exit;;
-  *"This is its list of faults"*) printf '%s\n' '{"result":"`+map[bool]string{true: `1: LATER\n2: LATER`, false: "1: KEEP"}[name == "small ones wait"]+`"}'; exit;;
+  *"This is its list of faults"*) printf '%s\n' '{"result":"1: KEEP"}'; exit;;
   *"It got stuck"*) printf 'ask ' >> $R/.git/calls; printf '%s\n' '{"result":"`+c.stuck+`"}'; exit;;
 esac
 printf 'look ' >> $R/.git/calls
@@ -124,11 +120,11 @@ if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- th
 			if !strings.Contains(string(p), "the button covers the clock") || strings.Contains(string(p), "%!") {
 				t.Fatalf("the short play was not told what was repaired:\n%s", p)
 			}
+			if name == "late testers" && !strings.Contains(string(p), "did not get to: the phone") {
+				t.Fatalf("the short play was not told what nobody tried yet:\n%s", p)
+			}
 			p, _ = os.ReadFile(dir + "/.git/fix-prompt")
 			for _, want := range []string{"the button covers the clock", "the picture is empty", "TestPhone"} {
-				if want == "TestPhone" && name == "small ones wait" {
-					continue
-				}
 				if !strings.Contains(string(p), want) {
 					t.Fatalf("the fixer was not told %q:\n%s", want, p)
 				}
@@ -144,10 +140,13 @@ if grep -q fixed page; then echo '{"result":"none"}'; else echo '{"result":"- th
 			if name == "beside the checks" && !strings.Contains(string(out), "none of these passes counts") {
 				t.Fatalf("a pass on files the tester changed counts:\n%s", out)
 			}
-			if name == "small ones wait" {
-				v := lightViewOf(dir, false)
-				if f := v.Steps[1].Faults; len(f) != 2 || f[0].State != "fixed" || strings.Count(string(p), "found these faults") != 1 {
-					t.Fatalf("one session repairs what waited: %+v\n%s", f, p)
+			if name == "in parts" {
+				st := readLight(dir)
+				if v := lightViewOf(dir, false); len(v.Steps) < 2 || len(v.Steps[1].Faults) != 1 || len(v.Steps[1].Pics) != 0 || !strings.Contains(st.Rounds[0], "1 fault(s) in the checks of part 1") {
+					t.Fatalf("only the checks judge the first part: %+v %v", v.Steps, st.Rounds)
+				}
+				if !strings.Contains(string(play), "stopped after 45 minutes") || strings.Contains(string(play), "%!") || strings.Count(string(play), "have just got") != 1 {
+					t.Fatalf("one longer play for both parts:\n%s", play)
 				}
 			}
 			if g, _ := os.ReadFile(dir + "/GOAL.md"); strings.Contains(string(g), "tampered") || fileExists(dir+"/page.tmp") {
@@ -267,7 +266,7 @@ func TestLightShort(t *testing.T) {
 		want bool
 	}{
 		{lightState{Fixed: true, Round: 1, Open: few(3)}, true},
-		{lightState{Fixed: true, Round: 1, Open: few(4)}, false},
+		{lightState{Fixed: true, Round: 1, Open: few(4)}, true}, // also after a big repair
 		{lightState{Fixed: true, Round: 1}, false},
 		{lightState{Fixed: true, Open: few(1)}, false}, // a ticket from before the first round: nobody used it all yet
 		{lightState{Round: 1, Open: few(1)}, false},
@@ -277,8 +276,11 @@ func TestLightShort(t *testing.T) {
 			t.Errorf("%d: short is %v", i, got)
 		}
 	}
-	if timeoutFor("retest") != 15*time.Minute {
-		t.Error("the prompt promises 15 minutes")
+	defer func() { lightLimit = 0 }()
+	for _, c := range [][3]int{{15, 45, 15}, {60, 45, 45}} {
+		if got := minutes(c[0], c[1]); got != c[2] || timeoutFor("retest") != time.Duration(got)*time.Minute || timeoutFor("play") != timeoutFor("retest") {
+			t.Errorf("the prompt promises %d minutes, it gets %s", got, timeoutFor("retest"))
+		}
 	}
 }
 
@@ -288,53 +290,6 @@ func TestLightBuildTime(t *testing.T) {
 		if curIncrement = what; timeoutFor("solo") != want {
 			t.Errorf("%q gets %s, want %s", what, timeoutFor("solo"), want)
 		}
-	}
-}
-
-func TestLightPostpone(t *testing.T) {
-	small, big := lightFault{Text: "a badge over two lines", Small: true}, lightFault{Text: "an old save is read wrongly"}
-	for name, c := range map[string]struct {
-		found []lightFault
-		part  int
-		want  bool
-	}{
-		"small":         {[]lightFault{small, small}, 0, true},
-		"one is not":    {[]lightFault{small, big}, 0, false},
-		"the last part": {[]lightFault{small}, 1, false},
-		"a check":       {[]lightFault{{Key: "check x", Small: true}}, 0, false},
-		"nothing":       {nil, 0, false},
-		"too many":      {slices.Repeat([]lightFault{small}, lightMaxLater+1), 0, false},
-	} {
-		st := &lightState{Part: c.part, Steps: []lightStep{{Kind: "round"}}}
-		st.record(c.found)
-		if got := st.postpone(2); got != c.want || got && (len(st.Open) != 0 || len(st.Later) != len(c.found)) {
-			t.Errorf("%s: %v %+v", name, got, st)
-		}
-	}
-	st := &lightState{Steps: []lightStep{{Kind: "round", Part: 0, End: 1, Faults: []int{0}}}}
-	st.record([]lightFault{small})
-	st.postpone(2)
-	if n := st.news([]lightFault{{Text: "again", Seen: 1}, {Text: "new"}}); len(n) != 1 || n[0].Text != "new" {
-		t.Errorf("what waits is not news: %v", n)
-	}
-	if !strings.Contains(st.list(nil), "repaired later") {
-		t.Error("the tester is not told")
-	}
-	st.Part = 1
-	st.Steps = append(st.Steps, lightStep{Kind: "build", Part: 1, End: 2}, lightStep{Kind: "round", Part: 1, End: 3})
-	if s := faultState(st, 0, 0, true); s != "later" {
-		t.Errorf("it waits, not %q", s)
-	}
-	st.due(2)
-	if s := faultState(st, 0, 0, true); s != "fixing" || len(st.Open) != 1 || st.Later != nil {
-		t.Errorf("it is due: %q %+v", s, st)
-	}
-	st.Steps = append(st.Steps, lightStep{Kind: "fix", Part: 1, End: 4}, lightStep{Kind: "round", Part: 1, End: 5})
-	if s := faultState(st, 0, 0, true); s != "fixed" {
-		t.Errorf("it is repaired, not %q", s)
-	}
-	if _, s := parseSift("1: LATER\n2: LATER\n2: KEEP\n3: DROP: taste\n3: LATER", 3); len(s) != 1 || !s[0] {
-		t.Errorf("only an undisputed one is small: %v", s)
 	}
 }
 

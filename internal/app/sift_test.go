@@ -10,7 +10,7 @@ import (
 )
 
 func TestParseSift(t *testing.T) {
-	got, _ := parseSift("1: KEEP\n**2: DROP**: the same before\n3. DROP\n- 4: DROP: taste\n4: KEEP\n9: DROP: no such fault\nI would drop 1: DROP it", 5)
+	got := parseSift("1: KEEP\n**2: DROP**: the same before\n3. DROP\n- 4: DROP: taste\n4: KEEP\n9: DROP: no such fault\nI would drop 1: DROP it", 5)
 	if want := map[int]string{1: "the same before"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

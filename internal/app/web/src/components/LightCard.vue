@@ -27,7 +27,7 @@ function result(s: LightStep, i: number): string {
 // the step whose faults a fix works on
 const last = (i: number) => props.light.steps.slice(0, i).reverse().find((s) => s.kind === 'round' || s.kind === 'checks')
 const opens = (s: LightStep) => !!(s.faults.length || s.pics.length || s.left?.length)
-const faultLabel = { open: 'open', later: 'waits for the last part', fixing: 'being fixed', fixed: 'fixed', back: 'came back' }
+const faultLabel = { open: 'open', fixing: 'being fixed', fixed: 'fixed', back: 'came back' }
 const img = (f: string) => `/evidence?p=${encodeURIComponent(props.o.name)}&f=${encodeURIComponent(f)}`
 const picName = (f: string) => f.replace(/^.*\//, '').replace(/^look-\d+-/, '').replace(/\.\w+$/, '').replace(/[-_]/g, ' ')
 // a picture opens over the page; ctrl or middle click still opens a tab

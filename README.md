@@ -35,16 +35,16 @@ Set `OPENLOOP_LIGHT=on` for a goal one session can build. There is no plan, lead
 goal. Then come rounds: the loop runs `verify.sh`, this goal's checks and the quickest earlier ones; a fresh session uses
 the product like a visitor; Claude (`OPENLOOP_MODEL_ARCHITECT`) looks at up to six of its pictures. One session gets all faults of the round
 together, as symptoms only. A round that finds nothing opens the draft pull request, then every check runs once, earlier
-goals' included. After a repair of at most 3 faults the next round's session tries only those and what is beside them, in 15
-minutes. What a tester did not get to goes to one more short session; if that one can't try it either, the pull request
+goals' included. After a repair the next round's session tries only what was repaired, what is beside it and what the last
+tester did not get to, in 15 to 45 minutes. What a tester did not get to goes to one more short session; if that one can't try it either, the pull request
 says so. It stops after 4 rounds, or when the same fault comes back twice, and the pull request says what is left.
 
 - `OPENLOOP_LIGHT=auto` lets the architect (`OPENLOOP_MODEL_ARCHITECT`) read the goal and the code first and pick: the light
-  loop, the light loop in two to four parts (each its own build and rounds, one pull request), or a full plan. Without an
+  loop, the light loop in two to four parts (one pull request), or a full plan. Without an
   answer the goal gets a full plan. It also decides once how a run that got stuck goes on: more rounds, a full plan for what
   is left, or stop. The project's page can switch a goal to a full plan, and shows each step with its faults and pictures.
-- In a goal of several parts the architect marks small faults that can wait. When a round finds only those, the next part
-  goes on at once; they are repaired together after the last part has been tried. Failing checks and tickets never wait.
+- A goal of several parts is built to the end first. After every part but the last only the checks run, and what fails is
+  repaired at once. After the last part one tester tries everything, in up to an hour, and one session repairs all it found.
 - `OPENLOOP_GATE_JOBS=4` runs up to four checks at a time (those that name the same port or temp file take turns), and the
   tester then works beside them, in a clone of its own. A check that fails beside others runs again alone before it counts.
 - A skipped test counts as a fault. The loop reads `--- SKIP: name` (`go test -v`), `test name ... ignored` (cargo) and

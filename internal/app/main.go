@@ -1304,11 +1304,15 @@ func timeoutFor(name string) time.Duration {
 		if curIncrement == "light loop: build" {
 			return lightBuildTime
 		}
+		if lightLimit > 0 { // a repair of many faults
+			return lightLimit
+		}
 		return 45 * time.Minute // the fast path's cap: past it the full loop takes over
-	case "play": // the light loop's tester
+	case "play", "retest": // the light loop's testers: everything, or a few points only. Their prompts name the time.
+		if lightLimit > 0 {
+			return lightLimit
+		}
 		return 30 * time.Minute
-	case "retest": // the light loop's tester with a few points only
-		return 15 * time.Minute
 	case "review":
 		return 10 * time.Minute
 	case "qa":

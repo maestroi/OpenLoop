@@ -84,15 +84,7 @@ func lightViewOf(repo string, running bool) *lightView {
 
 // faultState is what became of a fault in the steps after the one that found it.
 func faultState(st *lightState, found, f int, running bool) string {
-	if slices.Contains(st.Later, f) {
-		return "later"
-	}
-	waited := st.Steps[found].Later // the rounds between then and its repair, in the last part, say nothing about it
 	for _, s := range st.Steps[found+1:] {
-		if waited {
-			waited = s.Kind != "fix" || s.Part != st.Part
-			continue
-		}
 		if (s.Kind == "round" || s.Kind == "checks") && s.End != 0 {
 			if slices.Contains(s.Faults, f) {
 				return "back"
