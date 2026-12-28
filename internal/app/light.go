@@ -657,12 +657,11 @@ func lightRound(repo string, st *lightState, log *logx.Logger) (found, played []
 		found = <-checked
 		sessionDir = ""
 		besideSession.Store(false)
+		verifiedKey = "" // nor does it rely on this verify.sh
 		moved := disturbed.Swap(false) || gitHead(repo) != st.Before
 		st.settle(repo, log)
 		if moved { // by the tester or by a check itself: what passed did so on other files than these
 			log.Log("light loop: the project's files changed while the checks ran beside the tester; none of these passes counts")
-			os.Remove(gitSub(repo, "openloop-gate-passed"))
-			verifiedKey = ""
 		}
 		if moved || len(found) > 0 { // the tester's own servers and the load may have caused it
 			log.Log("light loop: %d fault(s) from the checks beside the tester; they run again alone", len(found))

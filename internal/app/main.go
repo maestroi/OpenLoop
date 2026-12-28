@@ -1965,7 +1965,7 @@ func failingChecks(repo string, only ...string) []check {
 		line := key + " " + c.Cmd + "\n"
 		if !passedTogether[c.Name+"\x00"+c.Cmd] && !gateCheck(repo, head, c, taggedFirst) {
 			failed = append(failed, c)
-		} else if key != "" {
+		} else if key != "" && !besideSession.Load() { // a tester at work could change the files unseen: no later gate relies on this pass
 			if len(seen) > 1<<20 { // ponytail: keep it small; only the current tree's passes matter
 				seen = nil
 				os.Remove(passed)

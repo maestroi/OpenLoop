@@ -337,3 +337,20 @@ func TestLightPostpone(t *testing.T) {
 		t.Errorf("only an undisputed one is small: %v", s)
 	}
 }
+
+// What passed beside a tester is not remembered: it could have changed the files and put them back, or the run died.
+func TestLightBesideRemembersNothing(t *testing.T) {
+	dir, commit := gitRepo(t)
+	os.WriteFile(dir+"/CHECKS.md", []byte("- **there**: `test -s CHECKS.md`\n"), 0644)
+	commit(true)
+	defer besideSession.Store(false)
+	for _, beside := range []bool{true, false} {
+		besideSession.Store(beside)
+		if red := failingChecks(dir, "there"); len(red) != 0 {
+			t.Fatal(red)
+		}
+		if got := fileExists(gitSub(dir, "openloop-gate-passed")); got == beside {
+			t.Errorf("beside a tester %v: remembered %v", beside, got)
+		}
+	}
+}
