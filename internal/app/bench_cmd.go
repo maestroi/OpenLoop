@@ -252,10 +252,10 @@ func (c *controller) benchScoreMain(env map[string]string) benchScore {
 	}
 	os.Remove(wt)
 	defer func() {
-		run(repo, nil, time.Minute, "git", "-c", "core.hooksPath=/dev/null", "worktree", "remove", "--force", wt)
+		worktreeGit(repo, "remove", "--force", wt)
 		os.RemoveAll(wt)
 	}()
-	if _, err := run(repo, nil, time.Minute, "git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "--detach", wt, "origin/main"); err != nil {
+	if err := worktreeGit(repo, "add", "-q", "--detach", wt, "origin/main"); err != nil {
 		return benchScore{}
 	}
 	bin, err := buildQwenban(wt)

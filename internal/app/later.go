@@ -168,7 +168,7 @@ func setAside(repo, planPath, line, why string, log *logx.Logger) bool {
 		return false
 	}
 	log.Log("set aside for later: %s", firstLines(line, 1))
-	appendNote(repo, fmt.Sprintf("- [later] %q is in LATER.md, off this goal's plan (%s). Lead: do not plan it again. Take it out of DIRECTION.md and out of any open [ux] re-check, and drop a re-check that has nothing else left to judge. If a CHECKS.md check demands this repair, let it ask only what GOAL.md asks.", firstLines(line, 1), why))
+	appendNote(repo, fmt.Sprintf("- [later] %q is in LATER.md, off this goal's plan (%s). Lead: do not plan it again. Take it out of DIRECTION.md and out of any open [ux] re-check, and drop a re-check that has nothing else left to judge. If a CHECKS.md check demands this repair, let it ask only what GOAL.md asks.", redact.RedactBare(firstLines(line, 1)), why))
 	return true
 }
 

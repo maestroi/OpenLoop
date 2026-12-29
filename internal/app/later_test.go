@@ -31,7 +31,7 @@ func TestOlderFaultGoesToLater(t *testing.T) {
 	repo, commit := gitRepo(t)
 	log := logx.NewLogger(filepath.Join(t.TempDir(), "l"))
 	plan := filepath.Join(repo, "PLAN.md")
-	const hunger, asleep, ticket = "fix: hunger passes 90 beside a full store", "fix: a pupil sleeps in class", "fix: the page freezes (T3)"
+	const hunger, asleep, ticket = "fix: hunger passes 90 beside a full store ghp_zyxwvutsrqponmlkjihgfedcba9876543210", "fix: a pupil sleeps in class", "fix: the page freezes (T3)"
 	os.WriteFile(plan, []byte("- [x] M1 done\n- [ ] "+hunger+"\n  over two lines (check: `false`)\n- [ ] "+asleep+"\n- [ ] "+ticket+"\n- [ ] M2 next\n"), 0644)
 	commit(true)
 	asked := 0
@@ -61,8 +61,11 @@ func TestOlderFaultGoesToLater(t *testing.T) {
 		t.Fatalf("plan:\n%s", b)
 	}
 	b, _ = os.ReadFile(filepath.Join(repo, laterFile))
-	if !strings.Contains(string(b), hunger+" over two lines") || !strings.Contains(string(b), "16 of 50") || strings.Contains(string(b), "ghp_") {
+	if !strings.Contains(string(b), "over two lines") || !strings.Contains(string(b), "16 of 50") || strings.Contains(string(b), "ghp_") {
 		t.Fatalf("LATER.md:\n%s", b)
+	}
+	if strings.Contains(readFirst(repo, "NOTES.md"), "ghp_") {
+		t.Fatal("a token went into NOTES.md")
 	}
 	if gitDirty(repo) || !strings.Contains(laterNote(repo), laterFile) {
 		t.Fatal("LATER.md is not committed, or nobody is told")
