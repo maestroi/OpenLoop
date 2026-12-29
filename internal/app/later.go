@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"openloop/internal/logx"
+	"openloop/internal/redact"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,6 +78,14 @@ Use at most about 15 tool calls. Then end your answer with exactly these two lin
 SEEN: <one plain sentence: what you ran on the old version and what it showed, with its numbers, or the words of the goal>
 VERDICT: before|asked|new`
 
+// worktreeGit runs `git worktree` without the repo's hooks and without the loop's secrets: a session can write
+// .git/hooks/post-checkout, and `worktree add` would run it with everything the loop's own environment holds.
+func worktreeGit(repo string, args ...string) error {
+	c := exec.Command("git", append([]string{"-C", repo, "-c", "core.hooksPath=/dev/null", "worktree"}, args...)...)
+	c.Env = childEnv(os.Environ())
+	return c.Run()
+}
+
 // judgeFault is a var so tests can answer without a model. "" = the session did not end properly: asked again next time.
 var judgeFault = func(repo, line string, log *logx.Logger) (verdict, seen string) {
 	base := beforeGoal(repo)
@@ -89,10 +98,10 @@ var judgeFault = func(repo, line string, log *logx.Logger) (verdict, seen string
 		return "", ""
 	}
 	defer os.RemoveAll(wt)
-	if exec.Command("git", "-C", repo, "worktree", "add", "--detach", "-f", wt, base).Run() != nil {
+	if worktreeGit(repo, "add", "--detach", "-f", wt, base) != nil {
 		return "", ""
 	}
-	defer exec.Command("git", "-C", repo, "worktree", "remove", "--force", wt).Run()
+	defer worktreeGit(repo, "remove", "--force", wt)
 	h := gitHead(repo)
 	ok := runSession(repo, "fault", modelFor("fault", 0), fmt.Sprintf(faultPrompt, repo, line, wt), log)
 	said := lastSessionText
@@ -145,7 +154,8 @@ func setAside(repo, planPath, line, why string, log *logx.Logger) bool {
 		}
 		end++
 	}
-	item, why := blockAt(lines, i), strings.Join(strings.Fields(why), " ")
+	// a model wrote both and the file is pushed: no secret in it
+	item, why := redact.RedactBare(blockAt(lines, i)), redact.RedactBare(strings.Join(strings.Fields(why), " "))
 	path := filepath.Join(repo, laterFile)
 	entry := item + "\n  Set aside: " + why + "\n"
 	if _, err := os.Lstat(path); err != nil {

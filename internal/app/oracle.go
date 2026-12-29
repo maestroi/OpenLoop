@@ -679,10 +679,10 @@ func passesAt(repo, commit, cmd string, prep ...func(wt string)) bool {
 		return true
 	}
 	defer os.RemoveAll(wt)
-	if exec.Command("git", "-C", repo, "worktree", "add", "--detach", "-f", wt, commit).Run() != nil {
+	if worktreeGit(repo, "add", "--detach", "-f", wt, commit) != nil {
 		return true
 	}
-	defer exec.Command("git", "-C", repo, "worktree", "remove", "--force", wt).Run()
+	defer worktreeGit(repo, "remove", "--force", wt)
 	for _, p := range prep {
 		p(wt)
 	}

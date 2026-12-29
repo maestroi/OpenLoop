@@ -2416,11 +2416,12 @@ func fastPlan(missing []string) string {
 
 // changedProtected lists the changed files no builder may change: the repo's goal file (any spelling or case) and
 // verify.sh, which only a person changes, and ACCEPTANCE.md, the contract the lead keeps (the solo path once committed
-// builder edits to it unchecked: engineering review OL-09), and DIRECTION.md, whose rulings can excuse a changed check.
+// builder edits to it unchecked: engineering review OL-09), DIRECTION.md, whose rulings can excuse a changed check, and
+// LATER.md, which tells QA what not to reject for.
 func changedProtected(repo, base string) []string {
 	var out []string
 	for _, c := range changedFiles(repo, base) {
-		if strings.EqualFold(c, goalFile) || strings.EqualFold(c, "GOAL.md") || c == "verify.sh" || strings.EqualFold(c, "ACCEPTANCE.md") || strings.EqualFold(c, "DIRECTION.md") {
+		if strings.EqualFold(c, goalFile) || strings.EqualFold(c, "GOAL.md") || c == "verify.sh" || strings.EqualFold(c, "ACCEPTANCE.md") || strings.EqualFold(c, "DIRECTION.md") || strings.EqualFold(c, laterFile) {
 			out = append(out, c)
 		}
 	}
@@ -2442,7 +2443,7 @@ func changedProtected(repo, base string) []string {
 
 // protectedFiles: what builders, and the checks they write, may not change.
 func protectedFiles() []string {
-	return []string{goalFile, "GOAL.md", "verify.sh", "ACCEPTANCE.md", "DIRECTION.md"}
+	return []string{goalFile, "GOAL.md", "verify.sh", "ACCEPTANCE.md", "DIRECTION.md", laterFile}
 }
 
 // guardProtected notes the committed protected files before a check runs; the returned func puts back those the check

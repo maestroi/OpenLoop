@@ -78,19 +78,18 @@ func tdd(repo, head, line string, log *logx.Logger) string {
 		log.Log("tdd: UNAVAILABLE: no single test command for this project (none or several kinds); set OPENLOOP_TDD_CMD (accepting unproven)")
 		return ""
 	}
-	git := func(args ...string) error { return exec.Command("git", append([]string{"-C", repo}, args...)...).Run() }
 	worktree := func(at string) string {
 		wt, err := os.MkdirTemp("", "openloop-red-")
 		if err != nil {
 			return ""
 		}
-		if git("worktree", "add", "--detach", "-f", wt, at) != nil {
+		if worktreeGit(repo, "add", "--detach", "-f", wt, at) != nil {
 			os.RemoveAll(wt)
 			return ""
 		}
 		return wt
 	}
-	drop := func(wt string) { git("worktree", "remove", "--force", wt); os.RemoveAll(wt) }
+	drop := func(wt string) { worktreeGit(repo, "remove", "--force", wt); os.RemoveAll(wt) }
 	// run: the command's output, whether it passed, and whether it ran out of time (a kill is no verdict)
 	run := func(wt string) (string, bool, bool) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)

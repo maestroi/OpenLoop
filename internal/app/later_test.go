@@ -13,7 +13,7 @@ import (
 func TestParseFault(t *testing.T) {
 	for said, want := range map[string]string{
 		"I ran it.\nSEEN: 16 of 50 villagers were over 90\nVERDICT: before": "before",
-		"**SEEN:** the goal says \"at most 5\"\n**VERDICT:** asked":          "asked",
+		"**SEEN:** the goal says \"at most 5\"\n**VERDICT:** asked":         "asked",
 		"VERDICT: before\nno, I looked at the wrong build\nVERDICT: new":    "new",
 		"it could be before or new, VERDICT unclear":                        "new",
 	} {
@@ -40,7 +40,7 @@ func TestOlderFaultGoesToLater(t *testing.T) {
 	judgeFault = func(_, line string, _ *logx.Logger) (string, string) {
 		asked++
 		if line == hunger {
-			return faultBefore, "16 of 50 villagers were over 90"
+			return faultBefore, "16 of 50 villagers were over 90, token ghp_abcdefghijklmnopqrstuvwxyz0123456789"
 		}
 		return faultNew, "not there"
 	}
@@ -61,12 +61,18 @@ func TestOlderFaultGoesToLater(t *testing.T) {
 		t.Fatalf("plan:\n%s", b)
 	}
 	b, _ = os.ReadFile(filepath.Join(repo, laterFile))
-	if !strings.Contains(string(b), hunger+" over two lines") || !strings.Contains(string(b), "16 of 50") {
+	if !strings.Contains(string(b), hunger+" over two lines") || !strings.Contains(string(b), "16 of 50") || strings.Contains(string(b), "ghp_") {
 		t.Fatalf("LATER.md:\n%s", b)
 	}
 	if gitDirty(repo) || !strings.Contains(laterNote(repo), laterFile) {
 		t.Fatal("LATER.md is not committed, or nobody is told")
 	}
+	head := gitHead(repo)
+	os.WriteFile(filepath.Join(repo, laterFile), []byte("- [ ] anything\n"), 0644)
+	if !contains(changedProtected(repo, head), laterFile) {
+		t.Fatal("a builder may write its own excuse into LATER.md")
+	}
+	gitReset(repo, head)
 	if olderFault(repo, plan, "", asleep, log) || olderFault(repo, plan, "", asleep, log) || asked != 2 {
 		t.Fatalf("a new fault is repaired now and asked about once (asked %d)", asked)
 	}
@@ -102,9 +108,14 @@ echo stray > `+repo+`/stray
 printf '{"type":"text","part":{"text":"SEEN: the game says %s\\nVERDICT: before"}}\n' "$(cat $wt/game)"
 echo '{"type":"step_finish","part":{"reason":"stop"}}'
 `), 0755)
+	os.MkdirAll(repo+"/.git/hooks", 0755)
+	os.WriteFile(repo+"/.git/hooks/post-checkout", []byte("#!/bin/sh\ntouch "+bin+"/hooked\n"), 0755)
 	v, seen := judgeFault(repo, "fix: x", logx.NewLogger(filepath.Join(t.TempDir(), "l")))
 	if v != faultBefore || seen != "the game says old" {
 		t.Fatalf("verdict %q, seen %q", v, seen)
+	}
+	if fileExists(bin + "/hooked") {
+		t.Fatal("a planted git hook ran")
 	}
 	if fileExists(repo+"/stray") || strings.Count(gitOut(repo, "worktree", "list"), "\n") != 0 {
 		t.Fatal("the session's file or its checkout stayed behind")
