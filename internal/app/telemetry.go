@@ -229,7 +229,7 @@ func recordPlayable(repo string, events []metricEvent) error {
 
 func metricMilestone(role, line string) string {
 	switch role {
-	case "increment", "qa", "review", "handoff", "analyze", "split", "rethink":
+	case "increment", "qa", "review", "handoff", "analyze", "split", "rethink", "fault":
 		return redact.Redact(line)
 	}
 	return ""

@@ -317,6 +317,8 @@ func parseTimeline(logTail string, n int) []timelineEvent {
 			add("regression", msg, "")
 		case strings.HasPrefix(msg, "inbox: applied"):
 			add("ticket", msg, "")
+		case strings.HasPrefix(msg, "set aside for later: "):
+			add("blocked", msg, "")
 		case strings.HasPrefix(msg, "lead: "):
 			add("lead", msg[6:], "")
 		case lightEventRe.MatchString(msg):

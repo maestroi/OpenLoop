@@ -614,6 +614,7 @@ func qa(repo, head, line string, log *logx.Logger) string {
 		prompt = fmt.Sprintf(unbuiltPrompt, repo, line, loopCheck.cmd)
 	}
 	prompt += claimNote
+	prompt += laterNote(repo)
 	// QA re-runs the work, so it needs time for this project's verify.sh and the slow item check it may repeat: a fixed 10 minutes killed QA three times
 	// on an item whose check alone took ~9 (qwen8080 sp07 2026-12-20), and the loop reopened a met item for it
 	qaExtra = 2 * lastVerifyTook // QA runs ./verify.sh itself: a project whose verify takes 5 minutes needs that twice over
@@ -783,6 +784,7 @@ func maybeTriage(repo string, greens *int, log *logx.Logger) {
 		prompt += "\n\nThe loop parked these plan lineages after too many attempts without closing them: " + strings.Join(p, ", ") + ". While other unchecked work remains, add no increments for them and do not reorder their blocked lines above other work."
 	}
 	prompt += leadStateNote(repo)
+	prompt += laterNote(repo)
 	prompt += waitNote()
 	ok := runSession(repo, "lead", modelFor("lead", 0), prompt, log)
 	if !ok && lastSessionTimedOut { // its ruling is asked for once: OpenGB's was lost, and the item ran on as it was (2026-12-23)

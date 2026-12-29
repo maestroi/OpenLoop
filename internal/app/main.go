@@ -225,6 +225,7 @@ func Main() {
 	}
 	var fb feedback
 	bad, idle, blockStreak := 0, 0, 0
+	fixMisses := 0 // failed sessions on filed fixes since the last close, over a split's pieces too (later.go)
 	exe := stampExe()
 	for {
 		// publish between items only: a failed attempt is reset by now, so no unverified wip, no solo work before its
@@ -306,8 +307,12 @@ func Main() {
 		if role == "" { // only builders read LESSONS.md; keep recent evidence intact for the judges
 			maybeCurate(repo, &notesSeen, log)
 		}
-		log.Log("increment: %s", line)
 		curIncrement = line
+		if olderFault(repo, planPath, role, line, log) {
+			greens = triageEvery // the lead takes it out of its direction and the re-check
+			continue
+		}
+		log.Log("increment: %s", line)
 		untrackClaim(repo) // before headBefore, so its removal is no part of the session's change
 		headBefore := gitHead(repo)
 		sessionNote := milestoneSessionNote + fmt.Sprintf(checkLimitNote, checkTimeout)
@@ -325,7 +330,7 @@ func Main() {
 		planItem := itemBlock(planPath, idx) // read before the session can edit PLAN.md
 		openBefore := openCount(planPath)    // a [ux] session that adds items filed fixes plus a re-check
 		if role != "" {
-			prompt = rolePrompt(role, repo, line, fb.forItem(planPath, line))
+			prompt = rolePrompt(role, repo, line, fb.forItem(planPath, line)+laterNote(repo))
 		}
 		start := time.Now()
 		check := itemCheck(role, planItem) // often on a wrapped line
@@ -410,7 +415,7 @@ func Main() {
 			}
 			log.Log("green: %s", line)
 			fb.closed(planPath, line)
-			idle, blockStreak, splitsSinceGreen = 0, 0, 0
+			idle, blockStreak, splitsSinceGreen, fixMisses = 0, 0, 0, 0
 			if planMilestoneRe.MatchString(line) {
 				if leadIdle && !leadSkipped {
 					// qwen8080: 105 of 145 lead runs only reworded DIRECTION.md; skip every other close while that holds
@@ -626,6 +631,12 @@ func Main() {
 			if contradictionRe.MatchString(reason) {
 				greens = triageEvery // the project files disagree: the lead rules on it before the next attempt
 			}
+			if filedFault(repo, role, line) && faultVerdict(repo, line) != faultAsked {
+				if fixMisses++; fixMisses >= laterMisses && setAside(repo, planPath, line, fmt.Sprintf("%d sessions could not repair it and the goal does not ask for it; last: %s", fixMisses, firstLines(reason, 2)), log) {
+					fixMisses, fb, greens = 0, feedback{}, triageEvery
+					continue
+				}
+			}
 			act := decide(attempts[key], len(ladder), tooBig, split[key], canSplit(line))
 			if act == doSplit && splitsSinceGreen >= maxSplitsWithoutGreen {
 				// qwen8080 ZX: four splits in a row each re-filed one boot/IRQ fix "as one whole area", ~25 min apiece,
@@ -639,7 +650,7 @@ func Main() {
 				// too big for any rung (or every rung failed): split once; pieces start back at the first rung
 				split[key] = true
 				splitsSinceGreen++
-				if !oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read the last 60 lines of NOTES.md for why (never the whole file). FIRST decide whether it failed because a prerequisite is missing (code not wired up, a feature an earlier increment only stubbed, a tool that does not exist yet): if so, do NOT split it, insert 1-3 `- [ ]` prerequisite increments directly ABOVE it (name the exact file/function) and leave the line itself unchanged. You are PLANNING: at most 10 tool calls, no debugging, never repeat a command. If NOTES.md shows the same area already took several fix items, do NOT split it smaller: the problem is wider than its pieces, so replace the line with ONE milestone that reworks that area as a whole (name the module and the behaviour it must have, with one `(check: ...)`). Otherwise replace that line with 2-4 smaller milestones, each still something a user can see or run and each with its own `(check: ...)` command, that together reach the original one. Put investigation in its own first increment only if NOTES.md does not already record the diagnosis; never repeat an investigation that is already in NOTES.md. Do not add a trailing verify-only item."+noMergeRule+" Never plan an increment that ends with a failing test (a 'red' step): verify.sh must pass after every increment, so a new test and the fix that makes it pass belong in one increment. Never plan an increment that only edits NOTES.md or PLAN.md (recording a result belongs to the increment that produced it). Edit PLAN.md only, then stop.", line, repo)) {
+				if !oneShot(repo, log, "split", "openloop: split increment", fmt.Sprintf("Increment %q in PLAN.md of %s failed; read the last 60 lines of NOTES.md for why (never the whole file). FIRST decide whether it failed because a prerequisite is missing (code not wired up, a feature an earlier increment only stubbed, a tool that does not exist yet): if so, do NOT split it, insert 1-3 `- [ ]` prerequisite increments directly ABOVE it (name the exact file/function) and leave the line itself unchanged. You are PLANNING: at most 10 tool calls, no debugging, never repeat a command. If NOTES.md shows the same area already took several fix items, do NOT split it smaller: the problem is wider than its pieces, so replace the line with ONE milestone that reworks that area as a whole (name the module and the behaviour it must have, with one `(check: ...)`). Otherwise replace that line with 2-4 smaller milestones, each still something a user can see or run and each with its own `(check: ...)` command, that together reach the original one. Put investigation in its own first increment only if NOTES.md does not already record the diagnosis; never repeat an investigation that is already in NOTES.md. Do not add a trailing verify-only item."+noMergeRule+" Never plan an increment that ends with a failing test (a 'red' step): verify.sh must pass after every increment, so a new test and the fix that makes it pass belong in one increment. Never plan an increment that only edits NOTES.md or PLAN.md (recording a result belongs to the increment that produced it). Edit PLAN.md only, then stop.", line, repo)+laterNote(repo)) {
 					// a split that itself failed would just reload the same failing line: park it so the loop moves on
 					log.Log("blocked (split failed): %s", line)
 					markBlocked(planPath, idx)
@@ -1286,7 +1297,7 @@ const stallLimit = 6 * time.Minute
 
 // capped roles never get the top-rung x3 time: research and the QA roles are short by design.
 func capped(name string) bool {
-	return name == "qa" || name == "review" || name == "split" || name == "handoff" || name == "verdict" || name == "lead" || strings.HasPrefix(name, "bootstrap ACCEPTANCE") || strings.HasPrefix(name, "bootstrap ARCHITECTURE")
+	return name == "qa" || name == "review" || name == "split" || name == "handoff" || name == "verdict" || name == "fault" || name == "lead" || strings.HasPrefix(name, "bootstrap ACCEPTANCE") || strings.HasPrefix(name, "bootstrap ARCHITECTURE")
 }
 
 var leadTimeout = 25 * time.Minute // a var so tests can shorten it
@@ -1323,7 +1334,7 @@ func timeoutFor(name string) time.Duration {
 		return 10*time.Minute + qaExtra
 	case "handoff", "verdict":
 		return 5 * time.Minute
-	case "curate":
+	case "curate", "fault":
 		return 10 * time.Minute
 	case "analyze":
 		return 30 * time.Minute // x3 on the top rung: investigators think long
