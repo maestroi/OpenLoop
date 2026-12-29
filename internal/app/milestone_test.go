@@ -179,7 +179,7 @@ func TestNoMicroSizingInPrompts(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(milestoneRule, "(check:") || !strings.Contains(milestoneSessionNote, "MILESTONE-MET") {
+	if !strings.Contains(milestoneRule, "(check:") || !strings.Contains(milestoneRule, "No item may need a change to verify.sh") || !strings.Contains(milestoneSessionNote, "MILESTONE-MET") {
 		t.Fatal("rule constants missing their key parts")
 	}
 }
