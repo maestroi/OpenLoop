@@ -258,6 +258,9 @@ type timelineEvent struct {
 
 var sessLineRe = regexp.MustCompile(`^\[([^\]]+)\] ([a-z][a-z-]*) \[[^\]]+\] (\S+) \| `)
 
+// lightEventRe: what the light loop did, so a night of it is not an empty timeline (OpenEmergence 2026-12-29).
+var lightEventRe = regexp.MustCompile(`^light loop(: (one session (builds|fixes)|fault \d+:|this goal goes on with a full plan)| got stuck)`)
+
 // parseTimeline turns log lines into events, newest first (at most n). A green or failed attempt links to the increment
 // session that produced it; handoff, lead and curate link to their own session.
 func parseTimeline(logTail string, n int) []timelineEvent {
@@ -289,6 +292,10 @@ func parseTimeline(logTail string, n int) []timelineEvent {
 				pendingAbort = nil
 			case "handoff", "lead", "curate":
 				add(m[2], m[2]+" "+m[3], sess)
+			case "solo": // the light loop's sessions
+				add("build", "built or repaired for "+m[3], sess)
+			case "play", "retest":
+				add("play", "tried it out for "+m[3], sess)
 			}
 			continue
 		}
@@ -312,6 +319,8 @@ func parseTimeline(logTail string, n int) []timelineEvent {
 			add("ticket", msg, "")
 		case strings.HasPrefix(msg, "lead: "):
 			add("lead", msg[6:], "")
+		case lightEventRe.MatchString(msg):
+			add("light", head(strings.TrimPrefix(msg, "light loop: "), 200), "")
 		case strings.HasPrefix(msg, "playbook updated"):
 			add("curate", msg, "")
 		}

@@ -95,6 +95,46 @@ func TestParseTimeline(t *testing.T) {
 	}
 }
 
+func TestParseTimelineLight(t *testing.T) {
+	got := parseTimeline(strings.Join([]string{
+		"[2026-12-29T01:20:18] light loop: one session builds part 1 of 3: learning",
+		"[2026-12-29T01:51:08] solo [glimmer15] 30m40s | 95 steps, 152 tools (1 err) | session ses_a",
+		"[2026-12-29T01:51:08] light loop: round 1 of at most 4: checks, then a fresh play",
+		"[2026-12-29T02:10:48] play [glimmer15] 19m40s | 79 steps, 81 tools (1 err) | session ses_b",
+		"[2026-12-29T04:22:51] light loop: fault 1: the roof floats",
+		"[2026-12-29T06:54:01] light loop got stuck (4 rounds and still 5 fault(s)); the architect: PLAN",
+	}, "\n"), 20)
+	var kinds []string
+	for _, e := range got {
+		kinds = append(kinds, e.Kind)
+	}
+	if strings.Join(kinds, ",") != "light,light,play,build,light" || got[2].Session != "ses_b" || got[1].Text != "fault 1: the roof floats" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A long command gives no events; the card must not call its session over. A session that has ended stays ended.
+func TestTouchLive(t *testing.T) {
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	old := time.Now().Add(-time.Hour).Unix()
+	writeLive(repo, liveState{Role: "increment", Started: old, Updated: old, Steps: 49})
+	if _, on := readLive(repo); on {
+		t.Fatal("an hour without news still counts as running")
+	}
+	touchLive(repo)
+	if ls, on := readLive(repo); !on || ls.Steps != 49 || ls.Started != old {
+		t.Fatalf("on=%v %+v", on, ls)
+	}
+	os.Remove(gitSub(repo, "openloop-live.json"))
+	touchLive(repo)
+	if _, on := readLive(repo); on {
+		t.Fatal("an ended session came back")
+	}
+}
+
 func TestReadTailBounded(t *testing.T) {
 	p := t.TempDir() + "/big.log"
 	var b strings.Builder

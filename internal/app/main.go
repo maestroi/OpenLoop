@@ -1574,6 +1574,7 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 			case <-ctx.Done():
 				return
 			case <-time.After(every):
+				touchLive(repo)
 				// the log gets a line only when a session ends, and an increment runs up to an hour: say it is alive
 				// (qwen8080 2026-12-20: an hour of real fixes looked like a stuck loop)
 				if time.Now().After(nextBeat) {
@@ -1611,7 +1612,9 @@ func runSession(repo, name, model, prompt string, log *logx.Logger, extra ...str
 		opts = append(opts, func(s *stats) { s.onTool = trackMetricEdits(repo, base) })
 	}
 	st := readEvents(out, log, cancel, opts...)
+	liveMu.Lock()
 	os.Remove(gitSub(repo, "openloop-live.json"))
+	liveMu.Unlock()
 	lastSessionErr, lastSessionID, lastSessionText, lastSessionCtx = st.lastErr, st.sessionID, st.text, st.lastCtx
 	if stalled.Load() {
 		lastSessionErr = stallErr(st.pendingRetry)

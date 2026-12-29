@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -34,7 +35,26 @@ var besideSession atomic.Bool
 
 var curIncrement string // the plan line being worked on (set by the loop), shown in the live card
 
+var liveMu sync.Mutex // the session's events and its watcher write the same file
+
 func writeLive(repo string, ls liveState) {
+	liveMu.Lock()
+	defer liveMu.Unlock()
+	putLive(repo, ls)
+}
+
+// touchLive keeps a session on the card while one long command gives no events: OpenEmergence's page said "between
+// sessions" during each test run of more than three minutes (2026-12-29).
+func touchLive(repo string) {
+	liveMu.Lock()
+	defer liveMu.Unlock()
+	if ls, _ := readLive(repo); ls.Started > 0 {
+		ls.Updated = time.Now().Unix()
+		putLive(repo, ls)
+	}
+}
+
+func putLive(repo string, ls liveState) {
 	b, _ := json.Marshal(ls)
 	tmp := gitSub(repo, "openloop-live.tmp")
 	if os.WriteFile(tmp, b, 0644) == nil {
