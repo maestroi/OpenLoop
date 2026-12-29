@@ -188,11 +188,12 @@ func Main() {
 			os.Exit(1)
 		}
 	}
+	checkGreens := startCheckGreens() // before startGreens, which clears the mark of a restart onto a new binary
 	greens := startGreens()
 	if planBootstrapped {
 		greens = 0
 	}
-	checkGreens := triageEvery
+	closed := false // a milestone closed since the pull request was last described
 	if maybeRegress(repo, planPath, &checkGreens, log) {
 		greens = triageEvery
 	}
@@ -248,7 +249,8 @@ func Main() {
 			log.Log("ticket(s) %s closed: every plan item filed for them is done", strings.Join(c, ", "))
 		}
 		fileUpstream(repo, log)
-		ciDue := checkGreens >= triageEvery // once per closed milestone, with CHECKS.md
+		ciDue := closed || checkGreens >= triageEvery
+		closed = false
 		if maybeRegress(repo, planPath, &checkGreens, log) {
 			greens = triageEvery // a regression is the lead's cue to re-plan
 		}
@@ -417,7 +419,9 @@ func Main() {
 				} else {
 					greens = triageEvery // the lead judges the checks once per closed milestone (not after every small fix)
 				}
-				checkGreens = triageEvery // and CHECKS.md runs, so the Proof page shows the close, not a run from hours ago
+				// CHECKS.md waits for triageEvery greens or the DONE gate. A round after every close cost OpenEmergence's
+				// school 58 minutes in three hours with the model idle, and found nothing (2026-12-29).
+				closed = true
 			} else {
 				greens++
 			}
@@ -2197,6 +2201,15 @@ func stampExe() exeStamp {
 	p := selfExe()
 	fi, _ := os.Stat(p)
 	return exeStamp{p, fi}
+}
+
+// startCheckGreens: the checks run at startup, except on a restart onto a new binary between items: the running count
+// is lost there, but a deploy is no reason for a whole round.
+func startCheckGreens() int {
+	if os.Getenv("OPENLOOP_REEXEC") != "" {
+		return 0
+	}
+	return triageEvery
 }
 
 // startGreens: the lead (checks, re-plan, DIRECTION.md) is the first job at startup, then every triageEvery greens. A

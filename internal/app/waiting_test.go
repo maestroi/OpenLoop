@@ -199,9 +199,46 @@ esac
 	}
 }
 
+// OpenEmergence's school lost 58 minutes in three hours to a round of all its checks after every finished part (2026-12-29).
+func TestFinishedPartsDoNotRunEveryCheckAgain(t *testing.T) {
+	if os.Getenv("OPENLOOP_TEST_WORKER") == "1" {
+		os.Args = []string{"openloop", os.Getenv("OPENLOOP_TEST_REPO")}
+		Main()
+		return
+	}
+	dir, commit := gitRepo(t)
+	bin := t.TempDir()
+	for name, text := range map[string]string{"GOAL.md": "x\n", "TOOLS.md": "x\n", "ACCEPTANCE.md": "x\n", "ARCHITECTURE.md": "x\n", "TRY-IT.md": "x\n", "LESSONS.md": "x\n",
+		"PLAN.md": "- [ ] M1 a (check: test -f 1.go)\n- [ ] M2 b (check: test -f 2.go)\n- [ ] M3 c (check: test -f 3.go)\n"} {
+		os.WriteFile(dir+"/"+name, []byte(text), 0644)
+	}
+	commit(true)
+	os.WriteFile(bin+"/opencode", []byte(`#!/bin/sh
+case "$*" in *--help*) exit 0;; esac
+prompt=$(cat)
+case "$prompt" in
+  *"Do the first unchecked increment"*) echo build >> .git/calls; echo '- **round**: `+"`echo round >> .git/calls`"+`' > CHECKS.md; n=1; while [ -f $n.go ]; do n=$((n+1)); done; echo "package x" > $n.go; git add -A; git -c user.name=t -c user.email=t@t commit -qm x ;;
+esac
+`), 0755)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestFinishedPartsDoNotRunEveryCheckAgain$")
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "OPENLOOP_TEST_WORKER=1", "OPENLOOP_TEST_REPO="+dir,
+		"OPENLOOP_MODEL_URL=", "OPENLOOP_REMOTE=none", "OPENLOOP_PR=none", "OPENLOOP_NOTIFY_URL=", "OPENLOOP_REEXEC=",
+		"OPENLOOP_GUARD=off", "OPENLOOP_REVIEW=off", "OPENLOOP_TDD=off", "OPENLOOP_QA=off", "OPENLOOP_CURATE=off", "OPENLOOP_TRIAGE=off")
+	out, _ := cmd.CombinedOutput()
+	calls, _ := os.ReadFile(dir + "/.git/calls")
+	if !strings.HasPrefix(string(calls), "build\nround\nbuild\nbuild\n") {
+		t.Fatalf("want this goal's new check run once and no round after every part; calls %q\n%s", calls, out)
+	}
+}
+
 func TestLeadStaysDueAcrossADeploy(t *testing.T) {
 	for v, want := range map[string]int{"": triageEvery, "0": 0, strconv.Itoa(triageEvery): triageEvery} {
 		t.Setenv("OPENLOOP_REEXEC", v)
+		if got := startCheckGreens(); (got == 0) != (v != "") {
+			t.Errorf("%q: a deploy is no reason for a round of checks, a start is: got %d", v, got)
+		}
 		if got := startGreens(); got != want || os.Getenv("OPENLOOP_REEXEC") != "" {
 			t.Errorf("%q: got %d, want %d", v, got, want)
 		}
