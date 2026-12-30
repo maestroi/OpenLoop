@@ -28,16 +28,21 @@ import (
 // (ZEXALL) are left to CI, whose red run queues a regression item that the suite guard then keeps from reverting a fix.
 var guardBudget = time.Minute
 
-// guardDiff is a git diff of files a session may have changed. A session can also write .git/config, which can name programs
-// for git to run: the ones a diff does not need stay off, and a clean filter, which it does need, gets no secrets.
-func guardDiff(repo string, args ...string) *exec.Cmd {
-	c := exec.Command("git", append([]string{"-C", repo, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "diff", "--no-ext-diff", "--no-textconv"}, args...)...)
+// guardGit is a git command for the guard on a repository a session can write to. .git/config can name programs for git to
+// run and places to fetch a missing object from: those stay off, and what a diff does need (a clean filter) gets no secrets.
+func guardGit(repo string, args ...string) *exec.Cmd {
+	c := exec.Command("git", append([]string{"-C", repo, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
 	for _, kv := range childEnv(os.Environ()) {
 		if !strings.HasPrefix(kv, "GIT_CONFIG_") { // childEnv drops the KEY ones, and git refuses a COUNT without them
 			c.Env = append(c.Env, kv)
 		}
 	}
+	c.Env = append(c.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
 	return c
+}
+
+func guardDiff(repo string, args ...string) *exec.Cmd {
+	return guardGit(repo, append([]string{"diff", "--no-ext-diff", "--no-textconv"}, args...)...)
 }
 
 // codeChanged reports whether the work since base (commits and the working tree) touches anything but documentation.
@@ -86,10 +91,10 @@ func guardChecks(repo, base string) []check {
 		budget *= time.Duration(2 * max(1, jobs))
 	}
 	latest := latestRuns(readCheckRuns(repo, 5000))
-	baseText := gitOut(repo, "show", base+":CHECKS.md")
+	was, err := checksAt(repo, base)
 	var cand []check
 	for _, c := range readChecks(repo) {
-		if r, ok := latest[c.Name]; ok && r.Pass && strings.Contains(baseText, c.Cmd) {
+		if r, ok := latest[c.Name]; ok && r.Pass && (err != nil || strings.Contains(was, c.Cmd)) {
 			cand = append(cand, c)
 		}
 	}
@@ -117,7 +122,8 @@ const touchedMax = 20 * time.Second
 func guardTouched(repo, base string) []check {
 	jobs, _ := strconv.Atoi(os.Getenv("OPENLOOP_GATE_JOBS"))
 	budget := guardBudget * time.Duration(2*max(1, jobs))
-	latest, was := latestRuns(readCheckRuns(repo, 5000)), checksAt(repo, base)
+	latest := latestRuns(readCheckRuns(repo, 5000))
+	was, unread := checksAt(repo, base)
 	code, changed := codeChanged(repo, base), []string(nil)
 	if out, err := guardDiff(repo, "--name-only", base).Output(); err == nil {
 		changed = strings.Split(strings.TrimSpace(string(out)), "\n")
@@ -125,7 +131,7 @@ func guardTouched(repo, base string) []check {
 	var cand []check
 	for _, c := range acceptanceChecks(repo) {
 		r, ok := latest[c.Name]
-		if !ok || !r.Pass || time.Duration(r.Secs)*time.Second > touchedMax || !strings.Contains(was, c.Cmd) {
+		if !ok || !r.Pass || time.Duration(r.Secs)*time.Second > touchedMax || unread == nil && !strings.Contains(was, c.Cmd) {
 			continue
 		}
 		if text := checkText(repo, c.Cmd); code || slices.ContainsFunc(changed, func(f string) bool {
@@ -144,15 +150,25 @@ func guardTouched(repo, base string) []check {
 	return out
 }
 
-// checksAt is the text of every file that holds checks, as of base.
-func checksAt(repo, base string) string {
-	text := gitOut(repo, "show", base+":CHECKS.md") + gitOut(repo, "show", base+":PLAN.md") + gitOut(repo, "show", base+":PLAN-archive.md")
-	for _, d := range goalDirs(repo) {
-		if rel, err := filepath.Rel(repo, d); err == nil {
-			text += gitOut(repo, "show", base+":"+filepath.ToSlash(rel)+"/PLAN.md")
+var checkFilesRe = regexp.MustCompile(`^(CHECKS|PLAN|PLAN-archive|goals/[^/]+/PLAN)\.md$`)
+
+// checksAt is the text of every file that holds checks, as of base; an error when one that is there cannot be read.
+func checksAt(repo, base string) (string, error) {
+	names, err := guardGit(repo, "ls-tree", "-r", "-z", "--name-only", base+"^{commit}").Output()
+	if err != nil {
+		return "", fmt.Errorf("git cannot read the commit %s: %w", base, err)
+	}
+	text := ""
+	for _, f := range strings.Split(string(names), "\x00") {
+		if checkFilesRe.MatchString(f) {
+			b, err := guardGit(repo, "cat-file", "blob", base+":"+f).Output() // not `show`, which runs a textconv
+			if err != nil {
+				return "", fmt.Errorf("git cannot read %s as of %s: %w", f, base, err)
+			}
+			text += string(b) + "\n"
 		}
 	}
-	return text
+	return text, nil
 }
 
 var changedLineRe = regexp.MustCompile(`(?m)^@@ `)
@@ -220,7 +236,7 @@ func touchedChecks(repo, base string, cs []check) []check {
 // that section by hand, and the next goal, which asks for it, was blamed twice (2026-12-27). It runs in a clone, which
 // lacks what git does not track; a failure for that reason reads differently, so it excuses nothing. Can't tell: false.
 func failedBefore(repo, base string, c check, out string) bool {
-	if base == "" || !strings.Contains(checksAt(repo, base), c.Cmd) {
+	if was, err := checksAt(repo, base); base == "" || err != nil || !strings.Contains(was, c.Cmd) {
 		return false
 	}
 	for _, r := range readCheckRuns(repo, 5000) {
@@ -358,11 +374,13 @@ func guardRegressions(repo, base string, log *logx.Logger) string {
 	if os.Getenv("OPENLOOP_GUARD") == "off" || base == "" {
 		return ""
 	}
-	// what was there before is read from base (checksAt, guardChecks): unreadable, it would look like no checks at all
-	if out, err := exec.Command("git", "-C", repo, "ls-tree", "--name-only", base+"^{commit}").CombinedOutput(); err != nil {
-		log.Log("guard: git cannot read %s, the item stays open: %s", base, firstLines(string(out), 2))
-		return "Before this item could close, the loop wanted to re-run what passed before it, but git cannot read the commit it started from (" + base +
-			"):\n" + tail(string(out), 400) + "\nRepair the repository (is .git/config still valid?) without changing its history."
+	_, err := checksAt(repo, base) // unreadable, it would look as if there were no checks before
+	if err == nil {
+		err = guardDiff(repo, "--name-only", base).Run()
+	}
+	if err != nil {
+		log.Log("guard: the item stays open: %v", err)
+		return fmt.Sprintf("Before this item could close, the loop wanted to re-run what passed before it, but could not compare: %v.\nRepair the repository (is .git/config still valid?) without changing its history.", err)
 	}
 	code, cs := codeChanged(repo, base), guardTouched(repo, base)
 	if !code && len(cs) == 0 {

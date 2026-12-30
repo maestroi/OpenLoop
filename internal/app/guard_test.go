@@ -406,4 +406,13 @@ func TestGuardKeepsTheItemOpenWhenGitFails(t *testing.T) {
 	if why := guardRegressions(repo, base, log); !strings.Contains(why, "git cannot read") {
 		t.Fatalf("closed unguarded: %q", why)
 	}
+	os.Remove(filepath.Join(repo, ".git", "config")) // git reads on, but the file with the checks is gone
+	exec.Command("git", "-C", repo, "config", "user.name", "t").Run()
+	blob := gitOut(repo, "rev-parse", base+":CHECKS.md")
+	if err := os.Remove(filepath.Join(repo, ".git", "objects", blob[:2], blob[2:])); err != nil {
+		t.Fatal(err)
+	}
+	if why := guardRegressions(repo, base, log); !strings.Contains(why, "git cannot read CHECKS.md") {
+		t.Fatalf("closed unguarded: %q", why)
+	}
 }
