@@ -141,7 +141,7 @@ func Main() {
 	} else {
 		checkoutLock = f
 	}
-	pinSlug(repo) // before preflight, which can start a session
+	pinRemote(repo) // before preflight, which can start a session
 	excludeLog(repo)
 	log := logx.NewLogger(repo + "/openloop.log")
 	defer log.Close()
@@ -247,10 +247,10 @@ func Main() {
 			log.Log("a new openloop binary was deployed; restarting onto it between items")
 			os.Remove(runMarker(repo))
 			os.Setenv("OPENLOOP_REEXEC", strconv.Itoa(greens)) // see startGreens
-			os.Setenv("OPENLOOP_CI_SLUG", ciPin.slug)          // see pinSlug
+			os.Setenv("OPENLOOP_PUSH_URL", ciPin.url)          // see pinRemote
 			if err := syscall.Exec(exe.path, os.Args, os.Environ()); err != nil {
 				os.Unsetenv("OPENLOOP_REEXEC")
-				os.Unsetenv("OPENLOOP_CI_SLUG")
+				os.Unsetenv("OPENLOOP_PUSH_URL")
 				log.Log("could not restart onto the new binary: %v", err)
 				exe = stampExe()
 			}
@@ -1867,6 +1867,13 @@ func pushNow(repo string) {
 	remote := pushRemote()
 	if !strings.HasPrefix(branch, "openloop/") || remote == "none" ||
 		exec.Command("git", "-C", repo, "remote", "get-url", remote).Run() != nil {
+		return
+	}
+	if remoteMoved(repo) {
+		if !pushWarned {
+			pushWarned = true
+			fmt.Fprintln(os.Stderr, "WARN not pushing: the push remote in .git/config is not the one the loop started with")
+		}
 		return
 	}
 	if bad, err := outgoingSecrets(repo, remote); err != nil || len(bad) > 0 {

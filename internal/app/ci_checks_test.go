@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"openloop/internal/logx"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -105,23 +106,39 @@ func TestCIAsOnDefaultAsksGitHub(t *testing.T) {
 	}
 }
 
-// A session that points the push remote elsewhere changes nobody's idea of the project, and CI is red until it is back.
-func TestSlugIsPinnedAtTheStart(t *testing.T) {
+// A session that points the push elsewhere changes nobody's idea of the project: nothing is pushed there, and CI is red
+// until it is set back.
+func TestPushRemoteIsPinnedAtTheStart(t *testing.T) {
 	repo, _, _ := nextGoalFixture(t, "", false)
 	t.Setenv("OPENLOOP_REMOTE", "origin")
-	defer func() { ciPin.repo, ciPin.slug = "", "" }()
-	gitRun(repo, "remote", "set-url", "origin", "git@github.com:me/real.git")
-	pinSlug(repo)
-	gitRun(repo, "remote", "set-url", "origin", "git@github.com:other/fake.git")
-	if got := ghSlug(repo); got != "me/real" {
-		t.Fatal(got)
-	}
-	if v := ciWait(repo); !ciRed(v) || !strings.Contains(v, "other/fake") {
-		t.Fatalf("verdict %q", v)
+	defer func() { ciPin.repo, ciPin.url = "", "" }()
+	real, fake := "git@github.com:me/real.git", filepath.Join(t.TempDir(), "fake.git")
+	exec.Command("git", "init", "-q", "--bare", fake).Run()
+	gitRun(repo, "remote", "set-url", "origin", real)
+	pinRemote(repo)
+	for _, how := range [][]string{{"remote", "set-url", "--push", "origin", fake}, {"config", "url." + fake + ".insteadOf", real}} {
+		gitRun(repo, how...)
+		if got := ghSlug(repo); got != "me/real" {
+			t.Fatal(got)
+		}
+		if v := ciWait(repo); !ciRed(v) {
+			t.Fatalf("%v: verdict %q", how, v)
+		}
+		pushNow(repo)
+		if out, _ := exec.Command("git", "-C", fake, "branch", "-a").Output(); len(out) > 0 {
+			t.Fatalf("%v: pushed to it: %s", how, out)
+		}
+		gitRun(repo, "config", "--unset-all", "remote.origin.pushurl")
 	}
 	t.Setenv("OPENLOOP_REEXEC", "0")
-	t.Setenv("OPENLOOP_CI_SLUG", "me/real")
-	if pinSlug(repo); ghSlug(repo) != "me/real" || os.Getenv("OPENLOOP_CI_SLUG") != "" {
+	t.Setenv("OPENLOOP_PUSH_URL", real)
+	if pinRemote(repo); ghSlug(repo) != "me/real" || os.Getenv("OPENLOOP_PUSH_URL") != "" {
 		t.Fatal("a restart onto a new deploy keeps the first one")
+	}
+	for url, want := range map[string]string{"https://github.com/a/b.git": "a/b", "https://tok@github.com/a/b": "a/b", "ssh://git@github.com/a/b.git": "a/b",
+		"https://evil.example/github.com/a/b": "", "/tmp/github.com/a/b": "", real + "\n" + fake: ""} {
+		if ciPin.url = url; ghSlug(repo) != want {
+			t.Errorf("%q: %q", url, ghSlug(repo))
+		}
 	}
 }

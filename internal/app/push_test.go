@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,8 @@ func TestPrivateRepoPushesSeldom(t *testing.T) {
 	exec.Command("git", "-C", repo, "remote", "add", "origin", bare).Run()
 	exec.Command("git", "-C", repo, "checkout", "-qb", "openloop/x").Run()
 	t.Setenv("OPENLOOP_REMOTE", "origin")
+	defer func(re *regexp.Regexp) { ghSlugRe = re }(ghSlugRe) // the folder stands in for GitHub, whose address is checked strictly
+	ghSlugRe = regexp.MustCompile(`/github\.com/(.+)\.git$`)
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	private := func(v string) {

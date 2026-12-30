@@ -18,21 +18,35 @@ import (
 	"time"
 )
 
-var ghSlugRe = regexp.MustCompile(`github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$`)
+var ghSlugRe = regexp.MustCompile(`^(?:https://(?:[^/@\s]+@)?|ssh://git@|git@)github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$`)
 
-// ciPin is the owner/name the loop process took for its project before any session ran: a session can write .git/config,
-// and the verdict, the proofs and the default branch must all come from the project's own place on GitHub.
-var ciPin struct{ repo, slug string }
+// ciPin is where the loop process pushes its project, taken before any session ran: a session can write .git/config, and
+// the push, the verdict, the proofs and the default branch must all be the project's own place.
+// ponytail: a start takes what .git/config says then, and a session's own `openloop ci` has no pin (the DONE gate judges
+// again with it); keep the address in the project's settings if that bites.
+var ciPin struct{ repo, url string }
 
-// pinSlug sets ciPin. A restart onto a new deploy comes after sessions, so it carries the first one on.
-func pinSlug(repo string) {
-	ciPin.repo, ciPin.slug = "", ""
-	slug := remoteSlug(repo)
-	if was, ok := os.LookupEnv("OPENLOOP_CI_SLUG"); ok && os.Getenv("OPENLOOP_REEXEC") != "" {
-		slug = was
+// pinRemote sets ciPin. A restart onto a new deploy comes after sessions, so it carries the first one on.
+func pinRemote(repo string) {
+	url := pushURL(repo)
+	if was, ok := os.LookupEnv("OPENLOOP_PUSH_URL"); ok && os.Getenv("OPENLOOP_REEXEC") != "" {
+		url = was
 	}
-	os.Unsetenv("OPENLOOP_CI_SLUG")
-	ciPin.repo, ciPin.slug = repo, slug
+	os.Unsetenv("OPENLOOP_PUSH_URL")
+	ciPin.repo, ciPin.url = repo, url
+}
+
+// remoteMoved: the push remote is not the one the loop started with.
+func remoteMoved(repo string) bool {
+	return repo != "" && ciPin.repo == repo && pushURL(repo) != ciPin.url
+}
+
+// pushURL is every address a push goes to, as git resolves them now (pushurl and insteadOf included), or "".
+func pushURL(repo string) string {
+	if pushRemote() == "none" {
+		return ""
+	}
+	return gitOut(repo, "remote", "get-url", "--push", "--all", pushRemote())
 }
 
 // ghSlug is owner/name of the project on GitHub, or "".
@@ -40,19 +54,11 @@ func ghSlug(repo string) string {
 	if pushRemote() == "none" {
 		return ""
 	}
-	if ciPin.repo == repo && repo != "" {
-		return ciPin.slug
+	url := ciPin.url
+	if ciPin.repo != repo || repo == "" {
+		url = pushURL(repo)
 	}
-	return remoteSlug(repo)
-}
-
-// remoteSlug is owner/name of the push remote as .git/config has it now, or "".
-func remoteSlug(repo string) string {
-	if pushRemote() == "none" {
-		return ""
-	}
-	out, _ := exec.Command("git", "-C", repo, "remote", "get-url", pushRemote()).Output()
-	if m := ghSlugRe.FindStringSubmatch(strings.TrimSpace(string(out))); m != nil {
+	if m := ghSlugRe.FindStringSubmatch(url); m != nil {
 		return m[1]
 	}
 	return ""
@@ -247,11 +253,10 @@ func ciLatest(repo string) string {
 // within 3 minutes, unreadable), "green", or the failure. Runs still going when the wait ends give "pending", never "":
 // qwen8080's CI takes ~10 min, the old 8-minute wait passed as "no CI", and a CI fix item closed with nothing fixed.
 func ciWait(repo string) string {
-	slug := ghSlug(repo)
-	if live := remoteSlug(repo); live != slug {
-		return fmt.Sprintf("the push remote in .git/config is %q now and was %q when the loop started: set it back", live, slug)
+	if remoteMoved(repo) {
+		return "the push remote in .git/config is not the one the loop started with: set it back"
 	}
-	if slug == "" {
+	if ghSlug(repo) == "" {
 		return ""
 	}
 	pushNow(repo)
