@@ -416,3 +416,20 @@ func TestGuardKeepsTheItemOpenWhenGitFails(t *testing.T) {
 		t.Fatalf("closed unguarded: %q", why)
 	}
 }
+
+// A replace ref that puts the finished work in base's place would make the guard see no change.
+func TestGuardIgnoresReplaceRefs(t *testing.T) {
+	log := logx.NewLogger(filepath.Join(t.TempDir(), "l"))
+	repo, _, _ := nextGoalFixture(t, "", false)
+	put(t, repo, "keep.c", "x\n", "keep")
+	put(t, repo, "CHECKS.md", "- **keep**: `grep -q x keep.c`\n", "checks")
+	base := gitHead(repo)
+	appendCheckRun(repo, checkRun{Check: "keep", Commit: base, Pass: true, Secs: 1})
+	put(t, repo, "keep.c", "y\n", "work")
+	if out, err := exec.Command("git", "-C", repo, "replace", base, gitHead(repo)).CombinedOutput(); err != nil {
+		t.Fatalf("%s", out)
+	}
+	if why := guardRegressions(repo, base, log); !strings.Contains(why, `check "keep"`) {
+		t.Fatalf("closed unguarded: %q", why)
+	}
+}

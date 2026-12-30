@@ -29,7 +29,7 @@ import (
 var guardBudget = time.Minute
 
 // guardGit is a git command for the guard on a repository a session can write to. .git/config can name programs for git to
-// run and places to fetch a missing object from: those stay off, and what a diff does need (a clean filter) gets no secrets.
+// run and places to fetch a missing object from, refs/replace can put another commit in base's place: those stay off, and what a diff does need (a clean filter) gets no secrets.
 func guardGit(repo string, args ...string) *exec.Cmd {
 	c := exec.Command("git", append([]string{"-C", repo, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
 	for _, kv := range childEnv(os.Environ()) {
@@ -37,7 +37,7 @@ func guardGit(repo string, args ...string) *exec.Cmd {
 			c.Env = append(c.Env, kv)
 		}
 	}
-	c.Env = append(c.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
+	c.Env = append(c.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_NO_REPLACE_OBJECTS=1")
 	return c
 }
 
