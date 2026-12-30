@@ -177,6 +177,7 @@ func Main() {
 	}
 	seedPlaybook(repo, log)
 	fetchReferences(repo, log)
+	ciSlug = ghSlug(repo)
 	myTurn = newTurn(repo)
 	if !myTurn.take(log) {
 		return
@@ -810,10 +811,14 @@ func goalMet(repo string, log *logx.Logger) bool {
 		return false
 	}
 	var failed []check
-	if hasCIList(repo) && ghSlug(repo) != "" {
+	if hasCIList(repo) && ciSlug != "" {
 		var ci string
-		failed, ci = besideCI(repo, true, log, ciWait, func() map[string]bool { return ciPassed(repo, defaultTip(repo), candidate, log) })
-		if len(failed) == 0 && ci != "" && ci != "green" && queueCI(repo, repo+"/PLAN.md", true, log) {
+		failed, ci = besideCI(repo, true, log, ciWait, func() map[string]bool { return ciPassed(repo, candidate, log) })
+		if len(failed) == 0 && ciRed(ci) { // the round stopped there: whatever GitHub says a moment later, this is no pass
+			if !queueCI(repo, repo+"/PLAN.md", true, log) {
+				log.Log("GitHub was red and is not any more: judging again next round")
+				return false
+			}
 			os.Remove(repo + "/DONE")
 			gitCommit(repo, "openloop: goal not met (CI fails)")
 			return false

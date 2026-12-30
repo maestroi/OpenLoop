@@ -2,6 +2,7 @@ package app
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"openloop/internal/logx"
 	"os"
@@ -67,5 +68,39 @@ func TestBesideCIRunsOnlyWhatGitHubDidNotProve(t *testing.T) {
 	}
 	if got := round("workflow failure"); got != "here" {
 		t.Fatalf("red: ran %q", got)
+	}
+}
+
+// GitHub's word counts only when it runs the checks as the default branch does, by GitHub's own account of that branch.
+func TestCIAsOnDefaultAsksGitHub(t *testing.T) {
+	repo, _, _ := nextGoalFixture(t, "", false)
+	os.MkdirAll(filepath.Join(repo, "checks"), 0755)
+	os.MkdirAll(filepath.Join(repo, ".github/workflows"), 0755)
+	put(t, repo, ciRunner, "print()\n", "runner")
+	put(t, repo, ciWorkflow, "on: push\n", "workflow")
+	there := map[string]string{ciRunner: gitOut(repo, "rev-parse", "HEAD:"+ciRunner), ciWorkflow: gitOut(repo, "rev-parse", "HEAD:"+ciWorkflow)}
+	get := func(url string, v any) error {
+		for f, sha := range there {
+			if url == "https://api.github.com/repos/a/b/contents/"+f {
+				return json.Unmarshal([]byte(`{"sha":"`+sha+`"}`), v)
+			}
+		}
+		return fmt.Errorf("not found")
+	}
+	if !ciAsOnDefault(repo, "a/b", gitHead(repo), get) {
+		t.Fatal("the same files")
+	}
+	put(t, repo, ciRunner, "print('ok')\n", "a session's runner")
+	gitRun(repo, "update-ref", "refs/remotes/origin/main", "HEAD") // what is written here does not count
+	if ciAsOnDefault(repo, "a/b", gitHead(repo), get) {
+		t.Fatal("another runner than the default branch has")
+	}
+	if delete(there, ciWorkflow); ciAsOnDefault(repo, "a/b", "HEAD~1", get) {
+		t.Fatal("nobody can tell")
+	}
+	for v, red := range map[string]bool{"": false, "none": false, "pending": false, "green": false, "workflow failure": true} {
+		if ciRed(v) != red {
+			t.Fatal(v)
+		}
 	}
 }

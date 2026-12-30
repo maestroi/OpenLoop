@@ -67,13 +67,13 @@ var ciPassRe = regexp.MustCompile(`(?m)^[^\t\n]*\tPart \d+ of \d+\t\S+Z OPENLOOP
 
 // ciPassed are the commands (as sha256) that passed on GitHub for this commit, by the logs of its finished runs. Any
 // doubt gives fewer of them, never more: what is missing here runs on this machine.
-func ciPassed(repo, base, sha string, log *logx.Logger) map[string]bool {
-	slug := ghSlug(repo)
+func ciPassed(repo, sha string, log *logx.Logger) map[string]bool {
+	slug := ciSlug
 	if _, ok := readRegular(filepath.Join(repo, ciListName)); !ok || slug == "" {
 		return nil
 	}
-	if base == "" || guardDiff(repo, "--quiet", base, sha, "--", ciRunner, ciWorkflow).Run() != nil {
-		log.Log("this goal changed how GitHub runs the checks (or nobody can tell), so its word for them does not count")
+	if !ciAsOnDefault(repo, slug, sha, ghGet) {
+		log.Log("GitHub does not run this commit's checks the way the default branch does (or nobody can tell), so its word for them does not count")
 		return nil
 	}
 	var r struct {
@@ -129,7 +129,7 @@ func notOnCI(repo string, passed map[string]bool) (names []string) {
 
 // besideCI is the DONE gate's round for a project whose workflow runs its checks: this machine runs those only it can run
 // while GitHub works, and afterwards what GitHub did not prove. It returns what fails and CI's verdict. With stopAtRed a
-// red verdict ends the round: the goal cannot pass then. The normal loop first ran all 301 checks of OpenEmergence's
+// red verdict ends the round with nothing more run: the caller must not count that as a pass. The normal loop first ran all 301 checks of OpenEmergence's
 // school itself, for an hour, and only then had GitHub run the same ones for half an hour more (2026-12-30).
 func besideCI(repo string, stopAtRed bool, log *logx.Logger, wait func(string) string, proven func() map[string]bool) (failed []check, ci string) {
 	log.Log("waiting for GitHub, which runs the project's checks on several machines")
@@ -139,7 +139,7 @@ func besideCI(repo string, stopAtRed bool, log *logx.Logger, wait func(string) s
 		failed = failingChecks(repo, slices.Clone(here)...)
 	}
 	ci = wait(repo)
-	if stopAtRed && len(failed) == 0 && !slices.Contains([]string{"", "green", "none", "pending"}, ci) {
+	if stopAtRed && len(failed) == 0 && ciRed(ci) {
 		return nil, ci
 	}
 	only := notOnCI(repo, proven())
@@ -151,13 +151,27 @@ func besideCI(repo string, stopAtRed bool, log *logx.Logger, wait func(string) s
 	return failed, ci
 }
 
-// defaultTip is the default branch's commit on the remote, fetched now; "" when it cannot be told.
-func defaultTip(repo string) string {
-	remote, def := pushRemote(), defaultBranch(repo)
-	if remote == "none" || def == "" || netGit(repo, "-c", "core.hooksPath=/dev/null", "fetch", "-q", remote, "refs/heads/"+def).Run() != nil {
-		return ""
+// ciRed: some run failed. None yet, unreadable or still going is not red.
+func ciRed(verdict string) bool {
+	return !slices.Contains([]string{"", "green", "none", "pending"}, verdict)
+}
+
+// ciSlug is the project's owner/name on GitHub, read before any session of this run: a session can write .git/config.
+var ciSlug string
+
+// ciAsOnDefault: GitHub runs this commit's checks the way the default branch does. That is asked from GitHub itself, by
+// each file's blob: what the repository here says about the default branch, a session could have written.
+func ciAsOnDefault(repo, slug, sha string, get func(url string, v any) error) bool {
+	for _, f := range []string{ciRunner, ciWorkflow} {
+		var there struct {
+			SHA string `json:"sha"`
+		}
+		out, err := guardGit(repo, "rev-parse", "--verify", "-q", sha+":"+f).Output()
+		if err != nil || get("https://api.github.com/repos/"+slug+"/contents/"+f, &there) != nil || there.SHA == "" || there.SHA != strings.TrimSpace(string(out)) {
+			return false
+		}
 	}
-	return gitOut(repo, "rev-parse", "--verify", "-q", "FETCH_HEAD^{commit}")
+	return true
 }
 
 func hasCIList(repo string) bool {

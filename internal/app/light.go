@@ -970,7 +970,7 @@ func lightDone(repo string, st *lightState, log *logx.Logger) (failed []lightFau
 	ci := ""
 	var red []check
 	if hasCIList(repo) { // GitHub runs them side by side: only what it did not prove is left for this machine
-		red, ci = besideCI(repo, false, log, ciWait, func() map[string]bool { return ciPassed(repo, st.Base, candidate, log) })
+		red, ci = besideCI(repo, false, log, ciWait, func() map[string]bool { return ciPassed(repo, candidate, log) })
 	} else {
 		red = failingChecks(repo)
 	}
