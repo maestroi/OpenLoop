@@ -3,13 +3,24 @@ package app
 import (
 	"openloop/internal/logx"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
+// steadyPath: a changed folder on PATH ends every pass (toolchainKey), and pyenv touches its own at any moment.
+func steadyPath(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git")
+	}
+	t.Setenv("PATH", filepath.Dir(git)+":/usr/bin:/bin")
+}
+
 // Which change ends a check's pass: the product always, a text or a check script only when the check uses it.
 func TestCheckKeysFollowWhatACheckUses(t *testing.T) {
+	steadyPath(t)
 	repo, _, _ := nextGoalFixture(t, "", false)
 	for f, s := range map[string]string{
 		"game.go": "package game // no files named\n", "page_test.go": "package game // not OTHER.md\nvar guide = \"GUIDE.md\" // nor README.md\n",
@@ -98,6 +109,7 @@ func TestCheckKeysFollowWhatACheckUses(t *testing.T) {
 
 // The DONE gate after a repair of one text: the check that reads it runs, the others keep their pass.
 func TestGateRepeatsOnlyWhatChanged(t *testing.T) {
+	steadyPath(t)
 	repo, _, _ := nextGoalFixture(t, "", false)
 	runs := filepath.Join(t.TempDir(), "runs")
 	put(t, repo, "verify.sh", "echo verify >> "+runs+"\n", "verify")

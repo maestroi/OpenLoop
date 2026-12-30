@@ -37,25 +37,36 @@ func promotePath(repo string) string { return gitSub(repo, "openloop-promote") }
 func aheadMark(repo string) string   { return gitSub(repo, "openloop-ahead") }
 func unionPath(repo string) string   { return filepath.Join(repo, ".git", "info", "attributes") }
 
-// writeInside writes path, which must lie in root: through no link, not in a folder on the way nor in its place, since a
-// session can plant one in its checkout. The file is swapped in from its own folder, so one in .git never shows in the tree.
+// writeInside writes path, which must lie in root, through a handle on root: a link a session planted, also one it swaps in
+// at that moment, cannot lead the write outside. The file is swapped in from its own folder, so one in .git never shows
+// in the tree, and a link in its place is replaced.
 func writeInside(root, path string, data []byte) error {
-	dir := filepath.Dir(path)
-	rel, err := filepath.Rel(root, dir)
+	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		return err
 	}
-	realRoot, err := filepath.EvalSymlinks(root)
+	r, err := os.OpenRoot(root)
 	if err != nil {
 		return err
 	}
-	if realDir, err := filepath.EvalSymlinks(dir); err != nil || !filepath.IsLocal(rel) || realDir != filepath.Join(realRoot, rel) {
-		return fmt.Errorf("%s is not a plain folder of %s", dir, root)
+	defer r.Close()
+	tmp := fmt.Sprintf("%s.%d.tmp", rel, os.Getpid())
+	r.Remove(tmp) // left by a run that died
+	f, err := r.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
 	}
-	if !replaceFile(dir, path, data) {
-		return fmt.Errorf("%s could not be written", path)
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	return nil
+	if err == nil {
+		err = r.Rename(tmp, rel)
+	}
+	if err != nil {
+		r.Remove(tmp)
+	}
+	return err
 }
 func aheadCheckout(rep string) string { return rep + aheadSuffix }
 
