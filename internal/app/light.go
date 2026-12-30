@@ -967,22 +967,12 @@ func lightDone(repo string, st *lightState, log *logx.Logger) (failed []lightFau
 	done := liveWork(repo, "done gate", "light loop: running every check, earlier goals' included (no model; this can take a while)")
 	defer done()
 	st.Old = nil
-	ci, only := "", []string(nil)
+	ci := ""
 	var red []check
 	if hasCIList(repo) { // GitHub runs them side by side: only what it did not prove is left for this machine
-		log.Log("light loop: waiting for GitHub, which runs the project's checks on several machines")
-		pushNow(repo)
-		here := onlyHere(repo)
-		if len(here) > 0 { // GitHub works meanwhile
-			red = failingChecks(repo, here...)
-		}
-		ci = ciWait(repo)
-		only = notOnCI(repo, ciPassed(repo, st.Base, candidate, log))
-		log.Log("light loop: %d of %d checks passed on GitHub; the other %d run here", len(acceptanceChecks(repo))-len(only), len(acceptanceChecks(repo)), len(only))
-		only = slices.DeleteFunc(only, func(n string) bool { return slices.Contains(here, n) })
-	}
-	if !hasCIList(repo) || len(only) > 0 { // no names at all would mean every check
-		red = append(red, failingChecks(repo, only...)...)
+		red, ci = besideCI(repo, false, log, ciWait, func() map[string]bool { return ciPassed(repo, st.Base, candidate, log) })
+	} else {
+		red = failingChecks(repo)
 	}
 	if ci == "" {
 		ci = ciWait(repo)

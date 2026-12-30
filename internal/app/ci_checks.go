@@ -11,9 +11,9 @@ import (
 	"fmt"
 	"openloop/internal/logx"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -72,8 +72,8 @@ func ciPassed(repo, base, sha string, log *logx.Logger) map[string]bool {
 	if _, ok := readRegular(filepath.Join(repo, ciListName)); !ok || slug == "" {
 		return nil
 	}
-	if base == "" || exec.Command("git", "-C", repo, "diff", "--quiet", base, sha, "--", ciRunner, ciWorkflow).Run() != nil {
-		log.Log("light loop: this goal changed how GitHub runs the checks, so its word for them does not count")
+	if base == "" || guardDiff(repo, "--quiet", base, sha, "--", ciRunner, ciWorkflow).Run() != nil {
+		log.Log("this goal changed how GitHub runs the checks (or nobody can tell), so its word for them does not count")
 		return nil
 	}
 	var r struct {
@@ -125,6 +125,39 @@ func notOnCI(repo string, passed map[string]bool) (names []string) {
 		}
 	}
 	return names
+}
+
+// besideCI is the DONE gate's round for a project whose workflow runs its checks: this machine runs those only it can run
+// while GitHub works, and afterwards what GitHub did not prove. It returns what fails and CI's verdict. With stopAtRed a
+// red verdict ends the round: the goal cannot pass then. The normal loop first ran all 301 checks of OpenEmergence's
+// school itself, for an hour, and only then had GitHub run the same ones for half an hour more (2026-12-30).
+func besideCI(repo string, stopAtRed bool, log *logx.Logger, wait func(string) string, proven func() map[string]bool) (failed []check, ci string) {
+	log.Log("waiting for GitHub, which runs the project's checks on several machines")
+	pushNow(repo)
+	here := onlyHere(repo)
+	if len(here) > 0 { // GitHub works meanwhile
+		failed = failingChecks(repo, slices.Clone(here)...)
+	}
+	ci = wait(repo)
+	if stopAtRed && len(failed) == 0 && !slices.Contains([]string{"", "green", "none", "pending"}, ci) {
+		return nil, ci
+	}
+	only := notOnCI(repo, proven())
+	log.Log("%d of %d checks passed on GitHub; the other %d run here", len(acceptanceChecks(repo))-len(only), len(acceptanceChecks(repo)), len(only))
+	only = slices.DeleteFunc(only, func(n string) bool { return slices.Contains(here, n) })
+	if len(only) > 0 { // no names at all would mean every check
+		failed = append(failed, failingChecks(repo, only...)...)
+	}
+	return failed, ci
+}
+
+// defaultTip is the default branch's commit on the remote, fetched now; "" when it cannot be told.
+func defaultTip(repo string) string {
+	remote, def := pushRemote(), defaultBranch(repo)
+	if remote == "none" || def == "" || netGit(repo, "-c", "core.hooksPath=/dev/null", "fetch", "-q", remote, "refs/heads/"+def).Run() != nil {
+		return ""
+	}
+	return gitOut(repo, "rev-parse", "--verify", "-q", "FETCH_HEAD^{commit}")
 }
 
 func hasCIList(repo string) bool {

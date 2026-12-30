@@ -786,6 +786,7 @@ func goalMet(repo string, log *logx.Logger) bool {
 		gitCommit(repo, "openloop: goal not met (blocked milestones)")
 		return false
 	}
+	writeCIList(repo)
 	if gitDirty(repo) { // judge the committed candidate, not a half-written tree
 		gitCommit(repo, "openloop: commit the DONE candidate")
 	}
@@ -808,7 +809,18 @@ func goalMet(repo string, log *logx.Logger) bool {
 		gitCommit(repo, "openloop: goal not met")
 		return false
 	}
-	failed := failingChecks(repo)
+	var failed []check
+	if hasCIList(repo) && ghSlug(repo) != "" {
+		var ci string
+		failed, ci = besideCI(repo, true, log, ciWait, func() map[string]bool { return ciPassed(repo, defaultTip(repo), candidate, log) })
+		if len(failed) == 0 && ci != "" && ci != "green" && queueCI(repo, repo+"/PLAN.md", true, log) {
+			os.Remove(repo + "/DONE")
+			gitCommit(repo, "openloop: goal not met (CI fails)")
+			return false
+		}
+	} else {
+		failed = failingChecks(repo)
+	}
 	if gateKept > 0 {
 		log.Log("%d check(s) kept their pass: nothing they use has changed since", gateKept)
 	}
