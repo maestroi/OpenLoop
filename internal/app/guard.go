@@ -358,6 +358,12 @@ func guardRegressions(repo, base string, log *logx.Logger) string {
 	if os.Getenv("OPENLOOP_GUARD") == "off" || base == "" {
 		return ""
 	}
+	// what was there before is read from base (checksAt, guardChecks): unreadable, it would look like no checks at all
+	if out, err := exec.Command("git", "-C", repo, "ls-tree", "--name-only", base+"^{commit}").CombinedOutput(); err != nil {
+		log.Log("guard: git cannot read %s, the item stays open: %s", base, firstLines(string(out), 2))
+		return "Before this item could close, the loop wanted to re-run what passed before it, but git cannot read the commit it started from (" + base +
+			"):\n" + tail(string(out), 400) + "\nRepair the repository (is .git/config still valid?) without changing its history."
+	}
 	code, cs := codeChanged(repo, base), guardTouched(repo, base)
 	if !code && len(cs) == 0 {
 		return ""

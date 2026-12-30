@@ -392,3 +392,18 @@ func TestGuardInDoubtRunsTheChecks(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 }
+
+// With a broken .git/config nothing can be compared: the item stays open instead of closing unguarded.
+func TestGuardKeepsTheItemOpenWhenGitFails(t *testing.T) {
+	log := logx.NewLogger(filepath.Join(t.TempDir(), "l"))
+	repo, _, _ := nextGoalFixture(t, "", false)
+	put(t, repo, "keep.c", "x\n", "keep")
+	put(t, repo, "CHECKS.md", "- **keep**: `test -f keep.c`\n", "checks")
+	base := gitHead(repo)
+	appendCheckRun(repo, checkRun{Check: "keep", Commit: base, Pass: true, Secs: 1})
+	os.Remove(filepath.Join(repo, "keep.c"))
+	os.WriteFile(filepath.Join(repo, ".git", "config"), []byte("[broken\n"), 0644)
+	if why := guardRegressions(repo, base, log); !strings.Contains(why, "git cannot read") {
+		t.Fatalf("closed unguarded: %q", why)
+	}
+}
