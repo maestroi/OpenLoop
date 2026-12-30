@@ -31,11 +31,32 @@ func aheadOf() string { return os.Getenv("OPENLOOP_AHEAD_OF") }
 
 var aheadPoll = 30 * time.Second // var so tests can shorten it
 
-func turnPath(first string) string    { return gitSub(first, "openloop-turn") }
-func wantedPath(first string) string  { return gitSub(first, "openloop-turn-wanted") }
-func promotePath(repo string) string  { return gitSub(repo, "openloop-promote") }
-func aheadMark(repo string) string    { return gitSub(repo, "openloop-ahead") }
-func unionPath(repo string) string    { return filepath.Join(repo, ".git", "info", "attributes") }
+func turnPath(first string) string   { return gitSub(first, "openloop-turn") }
+func wantedPath(first string) string { return gitSub(first, "openloop-turn-wanted") }
+func promotePath(repo string) string { return gitSub(repo, "openloop-promote") }
+func aheadMark(repo string) string   { return gitSub(repo, "openloop-ahead") }
+func unionPath(repo string) string   { return filepath.Join(repo, ".git", "info", "attributes") }
+
+// writeInside writes path, which must lie in root: through no link, not in a folder on the way nor in its place, since a
+// session can plant one in its checkout. The file is swapped in from its own folder, so one in .git never shows in the tree.
+func writeInside(root, path string, data []byte) error {
+	dir := filepath.Dir(path)
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return err
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	if realDir, err := filepath.EvalSymlinks(dir); err != nil || !filepath.IsLocal(rel) || realDir != filepath.Join(realRoot, rel) {
+		return fmt.Errorf("%s is not a plain folder of %s", dir, root)
+	}
+	if !replaceFile(dir, path, data) {
+		return fmt.Errorf("%s could not be written", path)
+	}
+	return nil
+}
 func aheadCheckout(rep string) string { return rep + aheadSuffix }
 
 // firstTesting: the first loop is in its DONE gate, or its goal is accepted and waits for the merge.
@@ -91,7 +112,7 @@ func (t *turn) take(log *logx.Logger) bool {
 	ahead, said := t.first != t.repo, false
 	may := func() bool { return !ahead || !fileExists(wantedPath(t.first)) && firstTesting(t.first) }
 	if !ahead && t.f == nil {
-		os.WriteFile(wantedPath(t.first), nil, 0644)
+		writeInside(t.first, wantedPath(t.first), nil)
 		defer os.Remove(wantedPath(t.first))
 	}
 	for {
@@ -209,7 +230,7 @@ func takeOver(repo, first string, log *logx.Logger) bool {
 				b = append(show("PLAN-archive.md"), b...)
 			}
 			if len(b) > 0 && f != "PLAN-archive.md" {
-				os.WriteFile(filepath.Join(folder, f), b, 0644)
+				writeInside(repo, filepath.Join(folder, f), b)
 			}
 		}
 		gitRun(repo, "add", "--", folder)
@@ -293,7 +314,7 @@ func (c *controller) startAhead(name string, env map[string]string, dir string) 
 	if err := os.MkdirAll(filepath.Join(dst, ".git"), 0755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(aheadMark(dst), []byte(head+"\n"), 0644); err != nil {
+	if err := writeInside(dst, aheadMark(dst), []byte(head+"\n")); err != nil {
 		return err
 	}
 	out, _ := exec.Command("cp", "-a", repo+"/.", dst+"/").CombinedOutput() // a running check may take a file away under it
@@ -313,7 +334,7 @@ func (c *controller) startAhead(name string, env map[string]string, dir string) 
 		return err
 	}
 	os.MkdirAll(filepath.Dir(unionPath(dst)), 0755)
-	os.WriteFile(unionPath(dst), []byte(strings.Join(journals, " merge=union\n")+" merge=union\n"), 0644)
+	writeInside(dst, unionPath(dst), []byte(strings.Join(journals, " merge=union\n")+" merge=union\n"))
 	data, err := os.ReadFile(c.envPath(name))
 	if err != nil {
 		return err
@@ -350,7 +371,7 @@ func (c *controller) promote(name string, env map[string]string) (bool, error) {
 		return false, fmt.Errorf("%s is not a copy OpenLoop made", dst)
 	}
 	if c.isActive(next) {
-		return false, os.WriteFile(promotePath(dst), nil, 0644)
+		return false, writeInside(dst, promotePath(dst), nil)
 	}
 	goalStart.Lock()
 	run := true // a copy somebody stopped by hand stays stopped
@@ -367,7 +388,7 @@ func (c *controller) promote(name string, env map[string]string) (bool, error) {
 				}
 				os.RemoveAll(old)
 			}
-			os.WriteFile(aheadMark(repo), nil, 0644)
+			writeInside(repo, aheadMark(repo), nil)
 			if err := os.Rename(repo, old); err != nil {
 				goalStart.Unlock()
 				return false, err

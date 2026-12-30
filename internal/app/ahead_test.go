@@ -269,3 +269,28 @@ func TestGateChecksRunApart(t *testing.T) {
 		t.Fatal("files made by a check belong to the loop's user")
 	}
 }
+
+// A session can plant links in its checkout: what the loop writes there never lands outside.
+func TestWriteInsideFollowsNoLink(t *testing.T) {
+	root, out := t.TempDir(), t.TempDir()
+	victim := filepath.Join(out, "victim")
+	os.WriteFile(victim, []byte("mine"), 0644)
+	os.MkdirAll(filepath.Join(root, "goals", "1"), 0755)
+	os.Symlink(victim, filepath.Join(root, "goals", "1", "PLAN.md"))
+	os.Symlink(out, filepath.Join(root, "linked"))
+	if err := writeInside(root, filepath.Join(root, "goals", "1", "PLAN.md"), []byte("plan")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeInside(root, filepath.Join(root, "linked", "victim"), []byte("x")); err == nil {
+		t.Fatal("a linked folder")
+	}
+	if err := writeInside(root, victim, nil); err == nil {
+		t.Fatal("outside")
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "mine" {
+		t.Fatalf("written through a link: %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "goals", "1", "PLAN.md")); string(b) != "plan" {
+		t.Fatalf("got %q", b)
+	}
+}
