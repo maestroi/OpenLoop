@@ -28,9 +28,17 @@ import (
 // (ZEXALL) are left to CI, whose red run queues a regression item that the suite guard then keeps from reverting a fix.
 var guardBudget = time.Minute
 
+// guardDiff is a git diff of files a session may have changed. A session can also write .git/config, which can name programs
+// for git to run: the ones a diff does not need stay off, and a clean filter, which it does need, gets no secrets.
+func guardDiff(repo string, args ...string) *exec.Cmd {
+	c := exec.Command("git", append([]string{"-C", repo, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "diff", "--no-ext-diff", "--no-textconv"}, args...)...)
+	c.Env = childEnv(os.Environ())
+	return c
+}
+
 // codeChanged reports whether the work since base (commits and the working tree) touches anything but documentation.
 func codeChanged(repo, base string) bool {
-	out, _ := exec.Command("git", "-C", repo, "diff", "--name-only", base).Output()
+	out, _ := guardDiff(repo, "--name-only", base).Output()
 	for _, f := range strings.Fields(string(out)) {
 		if !docPath(f) {
 			return true
@@ -103,7 +111,10 @@ func guardTouched(repo, base string) []check {
 	jobs, _ := strconv.Atoi(os.Getenv("OPENLOOP_GATE_JOBS"))
 	budget := guardBudget * time.Duration(2*max(1, jobs))
 	latest, was := latestRuns(readCheckRuns(repo, 5000)), checksAt(repo, base)
-	code, changed := codeChanged(repo, base), strings.Split(gitOut(repo, "diff", "--name-only", base), "\n")
+	code, changed := codeChanged(repo, base), []string(nil)
+	if out, err := guardDiff(repo, "--name-only", base).Output(); err == nil {
+		changed = strings.Split(strings.TrimSpace(string(out)), "\n")
+	}
 	var cand []check
 	for _, c := range acceptanceChecks(repo) {
 		r, ok := latest[c.Name]
@@ -144,7 +155,7 @@ var diffWordRe = regexp.MustCompile(`[\p{L}_][\p{L}\p{N}_]{2,}`)
 // there: on the panel change that made four of OpenEmergence's checks outdated (ddb6a1a) all four speak of it, a day
 // before a DONE gate met them (2026-12-30).
 func touchedChecks(repo, base string, cs []check) []check {
-	diff, err := exec.Command("git", "-C", repo, "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", ".", ":!checks/", ":!wiki/", ":!goals/",
+	diff, err := guardDiff(repo, "-U0", "--no-color", base, "--", ".", ":!checks/", ":!wiki/", ":!goals/",
 		":!CHECKS.md", ":!PLAN*.md", ":!NOTES*.md", ":!LESSONS*.md", ":!DIRECTION*.md", ":!CHANGELOG.md", ":!TICKETS.md", ":!DONE").Output()
 	if err != nil {
 		return nil
@@ -206,7 +217,7 @@ func failedBefore(repo, base string, c check, out string) bool {
 		}
 	}
 	for _, f := range strings.Fields(c.Cmd) { // a changed script is another check
-		if f = strings.Trim(f, `"'();&|`); fileExists(filepath.Join(repo, f)) && exec.Command("git", "-C", repo, "diff", "--quiet", base, "--", f).Run() != nil {
+		if f = strings.Trim(f, `"'();&|`); fileExists(filepath.Join(repo, f)) && guardDiff(repo, "--quiet", base, "--", f).Run() != nil {
 			return false
 		}
 	}

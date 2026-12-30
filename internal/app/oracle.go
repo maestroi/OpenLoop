@@ -892,6 +892,8 @@ var (
 	checkServes = regexp.MustCompile(`(?i)\b(?:serve|server|listen|port)\b`)
 )
 
+const checkTextMax = 4 << 20
+
 // checkText is a check's command with the scripts of the repo it runs, and those they run.
 func checkText(repo, cmd string) string {
 	text, read := cmd, map[string]bool{}
@@ -902,8 +904,10 @@ func checkText(repo, cmd string) string {
 				continue
 			}
 			read[f] = true
-			b, _ := os.ReadFile(filepath.Join(repo, f))
-			next += string(b) + "\n"
+			// a session writes these files: no link or FIFO is followed, and the whole stays small
+			if b, ok := readRegularIn(repo, filepath.Dir(f), filepath.Base(f)); ok && len(text)+len(next)+len(b) <= checkTextMax {
+				next += string(b) + "\n"
+			}
 		}
 		text, more = text+"\n"+next, next
 	}

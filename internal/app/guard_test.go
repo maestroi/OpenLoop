@@ -321,3 +321,53 @@ func TestGuardMeetsTheOldChecksAChangeTouches(t *testing.T) {
 		t.Fatalf("a changed text meets the checks that read it, and only those: %s", why)
 	}
 }
+
+// A session can write .git/config: what it names there must not run in the guard with the loop's secrets.
+func TestGuardDiffRunsNoPlantedProgram(t *testing.T) {
+	repo, _, _ := nextGoalFixture(t, "", false)
+	t.Setenv("GITHUB_TOKEN", "sekret-value")
+	seen := filepath.Join(t.TempDir(), "seen")
+	put(t, repo, "a.c", "one two\n", "a")
+	put(t, repo, ".gitattributes", "*.c diff=x filter=y\n", "attributes")
+	base := gitHead(repo)
+	plant := func(key, name string) {
+		sh := filepath.Join(filepath.Dir(seen), name)
+		os.WriteFile(sh, []byte("#!/bin/sh\necho "+name+" $GITHUB_TOKEN >> "+seen+"\n[ -n \"$1\" ] && cat \"$1\" || cat\n"), 0755)
+		if out, err := exec.Command("git", "-C", repo, "config", key, sh).CombinedOutput(); err != nil {
+			t.Fatalf("%s", out)
+		}
+	}
+	plant("diff.x.textconv", "textconv")
+	plant("diff.x.command", "extdiff")
+	plant("core.fsmonitor", "fsmonitor")
+	plant("filter.y.clean", "clean")
+	os.WriteFile(filepath.Join(repo, "a.c"), []byte("three\n"), 0644)
+	guardTouched(repo, base)
+	touchedChecks(repo, base, []check{{Name: "c", Cmd: "grep two a.c"}})
+	b, _ := os.ReadFile(seen)
+	if got := string(b); strings.Contains(got, "sekret") || strings.Contains(got, "textconv") || strings.Contains(got, "extdiff") || strings.Contains(got, "fsmonitor") {
+		t.Fatalf("planted programs ran: %s", got)
+	}
+}
+
+// A FIFO or a link in place of a check's script neither hangs the loop nor leads out of the project.
+func TestCheckTextReadsOnlyRegularFiles(t *testing.T) {
+	repo, out := t.TempDir(), filepath.Join(t.TempDir(), "out.sh")
+	os.WriteFile(out, []byte("outside"), 0644)
+	os.WriteFile(filepath.Join(repo, "a.sh"), []byte("sh b.sh; sh link.sh; sh pipe.sh"), 0644)
+	os.WriteFile(filepath.Join(repo, "b.sh"), []byte("inside"), 0644)
+	os.Symlink(out, filepath.Join(repo, "link.sh"))
+	if err := exec.Command("mkfifo", filepath.Join(repo, "pipe.sh")).Run(); err != nil {
+		t.Skip("no mkfifo")
+	}
+	got := make(chan string, 1)
+	go func() { got <- checkText(repo, "sh a.sh") }()
+	select {
+	case s := <-got:
+		if !strings.Contains(s, "inside") || strings.Contains(s, "outside") {
+			t.Fatalf("got %q", s)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("hangs on the FIFO")
+	}
+}
