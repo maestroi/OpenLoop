@@ -3,10 +3,12 @@ package app
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,7 +70,7 @@ func guardChecks(repo, base string) []check {
 		jobs, _ := strconv.Atoi(os.Getenv("OPENLOOP_GATE_JOBS"))
 		budget *= time.Duration(2 * max(1, jobs))
 	}
-	latest := latestRuns(readCheckRuns(repo, 2000))
+	latest := latestRuns(readCheckRuns(repo, 5000))
 	baseText := gitOut(repo, "show", base+":CHECKS.md")
 	var cand []check
 	for _, c := range readChecks(repo) {
@@ -90,12 +92,112 @@ func guardChecks(repo, base string) []check {
 	return out
 }
 
+// touchedMax: a check that takes longer waits for the DONE gate. With 20 s, all that OpenEmergence's panel change touched
+// took under two minutes, four at a time, with three of the four it had made outdated among them (2026-12-30).
+const touchedMax = 20 * time.Second
+
+// guardTouched picks, from every check that passed when last run, finished items' included, the short ones that speak of
+// what the work changed, in two minutes for each that may run at a time. After a change of texts alone: only those that
+// name a changed file.
+func guardTouched(repo, base string) []check {
+	jobs, _ := strconv.Atoi(os.Getenv("OPENLOOP_GATE_JOBS"))
+	budget := guardBudget * time.Duration(2*max(1, jobs))
+	latest, was := latestRuns(readCheckRuns(repo, 5000)), checksAt(repo, base)
+	code, changed := codeChanged(repo, base), strings.Split(gitOut(repo, "diff", "--name-only", base), "\n")
+	var cand []check
+	for _, c := range acceptanceChecks(repo) {
+		r, ok := latest[c.Name]
+		if !ok || !r.Pass || time.Duration(r.Secs)*time.Second > touchedMax || !strings.Contains(was, c.Cmd) {
+			continue
+		}
+		if text := checkText(repo, c.Cmd); code || slices.ContainsFunc(changed, func(f string) bool {
+			return f != "" && !journalCheckRe.MatchString(f) && strings.Contains(text, filepath.Base(f))
+		}) {
+			cand = append(cand, c)
+		}
+	}
+	var out []check
+	for _, c := range touchedChecks(repo, base, cand) {
+		if budget -= time.Duration(latest[c.Name].Secs) * time.Second; budget < 0 {
+			break
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// checksAt is the text of every file that holds checks, as of base.
+func checksAt(repo, base string) string {
+	text := gitOut(repo, "show", base+":CHECKS.md") + gitOut(repo, "show", base+":PLAN.md") + gitOut(repo, "show", base+":PLAN-archive.md")
+	for _, d := range goalDirs(repo) {
+		if rel, err := filepath.Rel(repo, d); err == nil {
+			text += gitOut(repo, "show", base+":"+filepath.ToSlash(rel)+"/PLAN.md")
+		}
+	}
+	return text
+}
+
+var diffWordRe = regexp.MustCompile(`[\p{L}_][\p{L}\p{N}_]{2,}`)
+
+// touchedChecks orders cs by how much each speaks of what the work since base took away or changed, best first; those
+// that speak of none of it are left out. A word counts for less the more checks have it. An old check asks for what was
+// there: on the panel change that made four of OpenEmergence's checks outdated (ddb6a1a) all four speak of it, a day
+// before a DONE gate met them (2026-12-30).
+func touchedChecks(repo, base string, cs []check) []check {
+	diff, err := exec.Command("git", "-C", repo, "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", ".", ":!checks/", ":!wiki/", ":!goals/",
+		":!CHECKS.md", ":!PLAN*.md", ":!NOTES*.md", ":!LESSONS*.md", ":!DIRECTION*.md", ":!CHANGELOG.md", ":!TICKETS.md", ":!DONE").Output()
+	if err != nil {
+		return nil
+	}
+	gone := map[string]int{}
+	for _, l := range strings.Split(string(diff), "\n") {
+		by := 0
+		switch {
+		case strings.HasPrefix(l, "---"), strings.HasPrefix(l, "+++"):
+		case strings.HasPrefix(l, "-"):
+			by = 1
+		case strings.HasPrefix(l, "+"):
+			by = -1
+		}
+		if by != 0 {
+			for _, w := range diffWordRe.FindAllString(l[1:], -1) {
+				gone[w] += by
+			}
+		}
+	}
+	has, in, size := make([]map[string]bool, len(cs)), map[string]int{}, make([]float64, len(cs))
+	for i, c := range cs {
+		has[i] = map[string]bool{}
+		all := map[string]bool{}
+		for _, w := range diffWordRe.FindAllString(checkText(repo, c.Cmd), -1) {
+			all[w] = true
+			if gone[w] > 0 && !has[i][w] {
+				has[i][w] = true
+				in[w]++
+			}
+		}
+		size[i] = math.Sqrt(float64(len(all))) // a long script has some of any words
+	}
+	score := map[string]float64{}
+	var out []check
+	for i, c := range cs {
+		for w := range has[i] {
+			score[c.Cmd] += 1 / float64(in[w]) / size[i]
+		}
+		if score[c.Cmd] > 0 {
+			out = append(out, c)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return score[out[i].Cmd] > score[out[j].Cmd] })
+	return out
+}
+
 // failedBefore: the check, itself unchanged since, failed at base already and with the same output. Its last recorded pass
 // can be from an older commit: OpenEmergence's release check "no Unreleased section" had passed at the release, main got
 // that section by hand, and the next goal, which asks for it, was blamed twice (2026-12-27). It runs in a clone, which
 // lacks what git does not track; a failure for that reason reads differently, so it excuses nothing. Can't tell: false.
 func failedBefore(repo, base string, c check, out string) bool {
-	if base == "" || !strings.Contains(gitOut(repo, "show", base+":CHECKS.md"), c.Cmd) {
+	if base == "" || !strings.Contains(checksAt(repo, base), c.Cmd) {
 		return false
 	}
 	for _, r := range readCheckRuns(repo, 5000) {
@@ -226,15 +328,19 @@ func badRetirements(repo, baseText string) string {
 		"\nCorrect or remove each retirement listed first. The form is one line, `- **<old>** retired (superseded by <new>): <why>`: <old> is the check's exact name (cut-off end and `plan ` in front included), <new> the exact name of ONE active check, and nothing else stands between the brackets."
 }
 
-// guardRegressions returns why the item may not close ("" when nothing that passed before fails now). It runs only when
-// the work touches code: the reference suite (every file that passed in the loop's last run must still pass) and
-// guardChecks (a failing one gets a second run, so a flaky check does not hold an item).
+// guardRegressions returns why the item may not close ("" when nothing that passed before fails now): guardTouched, and
+// when the work touches code also the reference suite (every file that passed in the loop's last run must still pass) and
+// guardChecks. A failing check gets a second run, so a flaky one does not hold an item.
 func guardRegressions(repo, base string, log *logx.Logger) string {
-	if os.Getenv("OPENLOOP_GUARD") == "off" || base == "" || !codeChanged(repo, base) {
+	if os.Getenv("OPENLOOP_GUARD") == "off" || base == "" {
+		return ""
+	}
+	code, cs := codeChanged(repo, base), guardTouched(repo, base)
+	if !code && len(cs) == 0 {
 		return ""
 	}
 	var broke []string
-	if cmd := suiteCommand(repo); cmd != "" {
+	if cmd := suiteCommand(repo); code && cmd != "" {
 		oldHead, oldLines := bestSuite(repo)
 		if len(oldLines) == 0 {
 			oldHead, oldLines = cachedSuite(repo)
@@ -259,7 +365,13 @@ func guardRegressions(repo, base string, log *logx.Logger) string {
 		}
 	}
 	head := gitHead(repo)
-	cs := guardChecks(repo, base)
+	if code {
+		for _, c := range guardChecks(repo, base) {
+			if !slices.ContainsFunc(cs, func(t check) bool { return t.Cmd == c.Cmd }) {
+				cs = append(cs, c)
+			}
+		}
+	}
 	together := parallelPasses(repo, head, cs, nil)
 	for _, c := range cs {
 		if together[c.Name+"\x00"+c.Cmd] {
@@ -285,5 +397,6 @@ func guardRegressions(repo, base string, log *logx.Logger) string {
 	}
 	log.Log("guard: the item broke %d thing(s) that passed before it; it stays open", len(broke))
 	return "Before this item could close, the loop re-ran what passed before it, and your change breaks it:\n- " + strings.Join(broke, "\n- ") +
-		"\nBoth this item's check and these are true at once: find the change that satisfies all of them. Do not edit, skip or loosen any of these, and do not undo another item's fix to pass this one; a reference-suite file is outside ground truth, never a wrong golden."
+		"\nFor each, first compare what it demands with GOAL.md and the goal changes in TICKETS.md. Unless they ask for the opposite, it still holds: find the change that satisfies it and this item's check together. Do not edit, skip or loosen it, and do not undo another item's fix to pass this one; a reference-suite file is outside ground truth, never a wrong golden." +
+		"\nOnly a check that demands what they have since changed (an old text, default, count or limit) is outdated. Settle it now, in this item, not at the end of the goal: make it ask for what holds today and just as strictly, or add `- **<old>** retired (superseded by <new>): <why, quoting GOAL.md>` to CHECKS.md, with <old> the exact name above and <new> an active CHECKS.md check of what is asked now. Say which in NOTES.md, with the quote."
 }

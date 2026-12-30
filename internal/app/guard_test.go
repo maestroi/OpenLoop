@@ -282,3 +282,42 @@ func TestARetirementOfABlockedItemHoldsNoOtherItemOpen(t *testing.T) {
 		t.Fatal("a blocked item's check is not run by the gate")
 	}
 }
+
+// An old check that asks for what the item took away is met when the item closes, not at the DONE gate: the slow budget of
+// guardChecks is spent on others, and a finished item's check is not in CHECKS.md at all (OpenEmergence 2026-12-30).
+func TestGuardMeetsTheOldChecksAChangeTouches(t *testing.T) {
+	log := logx.NewLogger(filepath.Join(t.TempDir(), "l"))
+	repo, _, _ := nextGoalFixture(t, "", false)
+	defer func(d time.Duration) { guardBudget = d }(guardBudget)
+	guardBudget = 10 * time.Second
+	put(t, repo, "panel.txt", "Sleeps outside\nName\n", "panel")
+	put(t, repo, "README.md", "The model panel shows tokens.\n", "readme")
+	put(t, repo, "checks/readme.sh", "grep -q 'model panel' README.md\n", "check")
+	put(t, repo, "PLAN.md", "- [x] M1 The panel says where one sleeps (check: `grep -q Sleeps panel.txt`)\n", "plan")
+	put(t, repo, "CHECKS.md", "- **quick**: `true`\n- **readme**: `sh checks/readme.sh`\n- **name**: `grep -q Name panel.txt`\n- **long**: `grep -q outside panel.txt`\n", "checks")
+	base := gitHead(repo)
+	secs := map[string]int64{"quick": 8, "readme": 9, "name": 9, "long": 60}
+	for _, c := range acceptanceChecks(repo) {
+		n, ok := secs[c.Name]
+		if !ok {
+			n = 9
+		}
+		appendCheckRun(repo, checkRun{Check: c.Name, Commit: base, Pass: true, Secs: n})
+	}
+	put(t, repo, "NOTES.md", "the model panel\n", "journal")
+	if why := guardRegressions(repo, base, log); why != "" {
+		t.Fatalf("a journal: %s", why)
+	}
+	put(t, repo, "panel.txt", "Home: house 3\nName\n", "home")
+	os.Rename(filepath.Join(repo, "panel.txt"), filepath.Join(repo, "panel.c")) // .txt is documentation
+	put(t, repo, "PLAN.md", "- [x] M1 The panel says where one sleeps (check: `grep -q Sleeps panel.txt`)\n- [x] M2 Home\n", "plan")
+	why := guardRegressions(repo, base, log)
+	if !strings.Contains(why, "grep -q Sleeps panel.txt") || strings.Contains(why, `"long"`) || !strings.Contains(why, "retired (superseded by") {
+		t.Fatalf("the finished item's check must be met, the long one waits: %s", why)
+	}
+	base = gitHead(repo)
+	put(t, repo, "README.md", "The brain panel shows tokens.\n", "readme alone")
+	if why := guardRegressions(repo, base, log); !strings.Contains(why, `check "readme"`) || strings.Contains(why, "Sleeps") {
+		t.Fatalf("a changed text meets the checks that read it, and only those: %s", why)
+	}
+}

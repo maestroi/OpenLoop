@@ -892,9 +892,8 @@ var (
 	checkServes = regexp.MustCompile(`(?i)\b(?:serve|server|listen|port)\b`)
 )
 
-// sharedThings: the ports and temp files a check names, in its command and in the scripts of the repo it runs, sorted.
-// One that seems to start a server but names no port takes turns with others like it.
-func sharedThings(repo, cmd string) []string {
+// checkText is a check's command with the scripts of the repo it runs, and those they run.
+func checkText(repo, cmd string) string {
 	text, read := cmd, map[string]bool{}
 	for more := cmd; more != ""; {
 		next := ""
@@ -908,6 +907,13 @@ func sharedThings(repo, cmd string) []string {
 		}
 		text, more = text+"\n"+next, next
 	}
+	return text
+}
+
+// sharedThings: the ports and temp files a check names, in its command and in the scripts of the repo it runs, sorted.
+// One that seems to start a server but names no port takes turns with others like it.
+func sharedThings(repo, cmd string) []string {
+	text := checkText(repo, cmd)
 	var ports []int
 	for _, m := range checkPortRe.FindAllStringSubmatch(text, -1) {
 		n, _ := strconv.Atoi(m[1])

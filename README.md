@@ -52,6 +52,8 @@ says so. It stops after 4 rounds, or when the same fault comes back twice, and t
 - A check that passed in the DONE gate is not repeated until something it can see changes: any product file, or a text
   (`*.md`) or `checks/` script it uses. So a repair of one text or one check costs a few checks, not the whole round.
   `verify.sh` runs on every DONE claim.
+- Before an item closes, the loop runs the short checks (up to 20 s) that speak of what the item changed, earlier goals'
+  too. One that GOAL.md has made outdated is updated or retired in that item, not at the end of the goal.
 - `OPENLOOP_AHEAD=1` builds the next queued goal while this one is in its DONE gate or waits for your merge, so the model
   does not stand idle. It runs as project `<name>-next` in a copy of the checkout, on top of this goal's branch, and only
   one of the two uses the model at a time. Repairs of the first are merged into the copy. When you merge the first pull
