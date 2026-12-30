@@ -12,7 +12,7 @@ import (
 func TestCheckKeysFollowWhatACheckUses(t *testing.T) {
 	repo, _, _ := nextGoalFixture(t, "", false)
 	for f, s := range map[string]string{
-		"game.go": "package game // no files named\n", "page_test.go": "package game // reads GUIDE.md\n",
+		"game.go": "package game // no files named\n", "page_test.go": "package game // not OTHER.md\nvar guide = \"GUIDE.md\" // nor README.md\n",
 		"README.md": "r\n", "GUIDE.md": "g\n", "OTHER.md": "o\n", "wiki/Big map.md": "w\n",
 		"checks/a.sh": "go build ./...\n", "checks/b.sh": "grep -q x README.md\n", "checks/c.sh": "sh checks/b.sh\n",
 		"checks/all.sh": "for f in checks/*.sh; do sh -n $f; done\n",
@@ -55,10 +55,40 @@ func TestCheckKeysFollowWhatACheckUses(t *testing.T) {
 		t.Error("nobody else runs the tests: they must meet the new text")
 	}
 	put(t, repo, "verify.sh", "go vet ./...\ngo test ./...\n", "tests in verify.sh")
+	defer func(k string) { verifiedKey = k }(verifiedKey)
 	was = keys()
 	put(t, repo, "GUIDE.md", "v2\n", "change")
+	if keys()["go test ./..."] == was["go test ./..."] {
+		t.Error("verify.sh did not pass on this text")
+	}
+	verifiedKey = sourceKey(repo)
+	was = keys()
+	put(t, repo, "GUIDE.md", "v3\n", "change")
+	verifiedKey = sourceKey(repo)
 	if keys()["go test ./..."] != was["go test ./..."] {
 		t.Error("verify.sh ran the tests on the new text already")
+	}
+	if k := newCheckKeys(repo); k.of("X=1 go test ./...") == k.of("go test ./...") {
+		t.Error("a test run in another way is not the one verify.sh did")
+	}
+	put(t, repo, "build.sh", "cat OTHER.md > out\n", "a product script reads a text")
+	if a := newCheckKeys(repo); true {
+		put(t, repo, "OTHER.md", "v1\n", "change")
+		if b := newCheckKeys(repo); a.of("sh build.sh") == b.of("sh build.sh") || a.of("sh checks/a.sh") != b.of("sh checks/a.sh") {
+			t.Error("only who runs the script uses what it reads")
+		}
+	}
+	put(t, repo, "start.go", "package game\nvar run = `sh build.sh`\n", "the product runs the script")
+	was = keys()
+	put(t, repo, "OTHER.md", "v2\n", "change")
+	if keys()["sh checks/a.sh"] == was["sh checks/a.sh"] {
+		t.Error("any check may run the product's script")
+	}
+	put(t, repo, "checks/a.sh", "go build ./...\nx=$((2\n* 3)); cat \\\n  README.md\n", "looks like a comment")
+	was = keys()
+	put(t, repo, "README.md", "v2\n", "change")
+	if keys()["sh checks/a.sh"] == was["sh checks/a.sh"] {
+		t.Error("only # starts a comment in a shell script")
 	}
 	os.WriteFile(filepath.Join(repo, "game.go"), []byte("dirty"), 0644)
 	if newCheckKeys(repo).of("true") != "" {
