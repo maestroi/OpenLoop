@@ -177,6 +177,10 @@ func Main() {
 	}
 	seedPlaybook(repo, log)
 	fetchReferences(repo, log)
+	myTurn = newTurn(repo)
+	if !myTurn.take(log) {
+		return
+	}
 	if lightMode(repo) {
 		for lightRun(repo, log); goalAccepted(repo) && inboxCount(repo) > 0; { // a ticket arrived during the last checks
 			lightRun(repo, log)
@@ -232,6 +236,12 @@ func Main() {
 		// protected files are put back, and no checker's edits ever reach the remote (they did when every commit pushed)
 		saveCounts(repo, counts)
 		gitPush(repo)
+		if !myTurn.take(log) {
+			return
+		}
+		if aheadOf() != "" && takeOver(repo, aheadOf(), log) {
+			greens = triageEvery
+		}
 		if exe.changed() { // between items: nothing is mid-attempt, so moving onto a new deploy loses nothing
 			log.Log("a new openloop binary was deployed; restarting onto it between items")
 			os.Remove(runMarker(repo))
@@ -279,6 +289,9 @@ func Main() {
 			}
 			if l, _, _ := nextIncrement(planPath); l != "" {
 				continue
+			}
+			if !myTurn.take(log) { // the gate gave it up
+				return
 			}
 			before := gitHead(repo) // the lead added nothing: bug-hunt, and count it idle if it commits nothing
 			if !oneShot(repo, log, "bug-hunt", "openloop: bug-hunt", fmt.Sprintf("Read GOAL.md and NOTES.md in %s. Run ./verify.sh and any checks GOAL.md names. Fix failures and commit. If everything passes and the goal is met, create a file named DONE containing the evidence. Then stop.", repo)) {
@@ -779,8 +792,13 @@ func goalMet(repo string, log *logx.Logger) bool {
 	candidate := gitHead(repo)
 	log.Log("DONE claimed: running verify.sh and every acceptance check, earlier goals' included, before the goal counts as met (this can take a while)")
 	defer liveWork(repo, "done gate", "DONE claimed: running verify.sh and every acceptance check (no model; this can take a while)")()
+	defer shareGate(repo, log)()
 	verifiedKey = ""
 	out, err := verify(repo)
+	if err != nil && gateTmp != "" {
+		inTheOpen()
+		out, err = verify(repo)
+	}
 	if err == nil {
 		verifiedKey = sourceKey(repo)
 	}
@@ -1027,6 +1045,9 @@ func verify(repo string) (string, error) {
 	cmd.Dir, cmd.Env = repo, childEnv(os.Environ())
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	killGroup(cmd)
+	if gateTmp != "" {
+		isolate(cmd, "sh verify.sh", gateTmp)
+	}
 	t0 := time.Now()
 	err := cmd.Run()
 	endGroup(cmd)
@@ -1983,6 +2004,9 @@ func failingChecks(repo string, only ...string) []check {
 		}
 	}
 	passedTogether := parallelPasses(repo, head, todo, taggedFirst)
+	if len(passedTogether) < len(todo) {
+		inTheOpen()
+	}
 	for _, c := range todo {
 		line := key + " " + c.Cmd + "\n"
 		if !passedTogether[c.Name+"\x00"+c.Cmd] && !gateCheck(repo, head, c, taggedFirst) {

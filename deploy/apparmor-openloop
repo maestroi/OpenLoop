@@ -1,0 +1,9 @@
+# Lets OpenLoop give a project's checks their own network and /tmp (OPENLOOP_AHEAD=1). Ubuntu 24.04 forbids that to every
+# program without a profile. It gives no other right. Change the path if the binary is elsewhere, then, as an administrator:
+#   sudo cp apparmor-openloop /etc/apparmor.d/openloop && sudo apparmor_parser -r /etc/apparmor.d/openloop
+abi <abi/4.0>,
+include <tunables/global>
+
+profile openloop /home/*/.local/bin/openloop flags=(unconfined) {
+  userns,
+}

@@ -244,6 +244,9 @@ func finish(repo string, log *logx.Logger) {
 	if l := lightReport(repo); l != "" {
 		body = prIntro + " Review before merging; nothing is merged automatically.\n\n" + l
 	}
+	if first := aheadOf(); first != "" {
+		body = strings.Replace(body, prIntro, prIntro+" It is built on top of `"+currentBranch(first)+"`: merge that one first.", 1)
+	}
 	// readRegular refuses a symlink (a session could point TRY-IT.md at a secrets file and publish it in the PR)
 	if try, ok := readRegular(repo + "/TRY-IT.md"); ok && tryItCurrent(repo) {
 		body += "\n\n## Try it yourself\n" + redact.RedactBare(strings.TrimSpace(strings.ToValidUTF8(string(try[:min(len(try), 20000)]), "")))

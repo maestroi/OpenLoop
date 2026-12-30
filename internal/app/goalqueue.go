@@ -53,11 +53,11 @@ var prMerged = func(repo, ghRepo, branch string) bool {
 // request merged: the merge is the person's go-ahead. The started folder is removed from the queue.
 func (c *controller) advanceQueue() {
 	for _, p := range loadProjects(c.projDir()) {
-		if c.isActive(p.Name) {
+		env, err := c.readEnv(p.Name)
+		if err != nil || env["OPENLOOP_AHEAD_OF"] != "" { // a copy is looked after through its first goal
 			continue
 		}
-		env, err := c.readEnv(p.Name)
-		if err != nil {
+		if c.advanceAhead(p.Name, env, queuedGoals(c.projDir(), p.Name)) || c.isActive(p.Name) {
 			continue
 		}
 		c.benchMerge(p.Name, env) // a bench project merges its own finished goal; the check below then sees it merged

@@ -49,6 +49,12 @@ says so. It stops after 4 rounds, or when the same fault comes back twice, and t
 - Every round also runs the earlier goals' quick checks, as many as fit in two minutes for each check that may run at a time.
 - Before the rounds after the last part, the default branch is merged into the goal's branch. A conflict is a fault that the
   next repair solves. GitHub checks no pull request that has one.
+- `OPENLOOP_AHEAD=1` builds the next queued goal while this one is in its DONE gate or waits for your merge, so the model
+  does not stand idle. It runs as project `<name>-next` in a copy of the checkout, on top of this goal's branch, and only
+  one of the two uses the model at a time. Repairs of the first are merged into the copy. When you merge the first pull
+  request, the copy takes its place. Merge the pull requests in order. Building during the gate needs checks with their own
+  network and `/tmp`: on Ubuntu 24.04 install `deploy/apparmor-openloop` (see the top of that file) and set
+  `OPENLOOP_GATE_JOBS` to 2 or more. Without it, the next goal starts when the first waits for your merge.
 - `OPENLOOP_GATE_JOBS=4` runs up to four checks at a time (those that name the same port or temp file take turns), and the
   tester then works beside them, in a clone of its own. A check that fails beside others runs again alone before it counts.
 - A skipped test counts as a fault. The loop reads `--- SKIP: name` (`go test -v`), `test name ... ignored` (cargo) and

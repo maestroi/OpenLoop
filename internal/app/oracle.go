@@ -634,6 +634,9 @@ func runCheckOut(dir, cmd string) (bool, string) {
 		c.Env = append(c.Env, "OPENLOOP_CI_WAIT="+ciWaitMax().String())
 	}
 	killGroup(c) // with WaitDelay: a background child holding the pipe cannot hang the loop
+	if gateTmp != "" {
+		isolate(c, cmd, gateTmp)
+	}
 	buf := tailBuf{max: 2048}
 	c.Stdout, c.Stderr = &buf, &buf
 	putBack := guardProtected(dir)
