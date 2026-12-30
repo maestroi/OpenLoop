@@ -68,7 +68,7 @@ var ciPassRe = regexp.MustCompile(`(?m)^[^\t\n]*\tPart \d+ of \d+\t\S+Z OPENLOOP
 // ciPassed are the commands (as sha256) that passed on GitHub for this commit, by the logs of its finished runs. Any
 // doubt gives fewer of them, never more: what is missing here runs on this machine.
 func ciPassed(repo, sha string, log *logx.Logger) map[string]bool {
-	slug := ciSlug
+	slug := ghSlug(repo)
 	if _, ok := readRegular(filepath.Join(repo, ciListName)); !ok || slug == "" {
 		return nil
 	}
@@ -155,9 +155,6 @@ func besideCI(repo string, stopAtRed bool, log *logx.Logger, wait func(string) s
 func ciRed(verdict string) bool {
 	return !slices.Contains([]string{"", "green", "none", "pending"}, verdict)
 }
-
-// ciSlug is the project's owner/name on GitHub, read before any session of this run: a session can write .git/config.
-var ciSlug string
 
 // ciAsOnDefault: GitHub runs this commit's checks the way the default branch does. That is asked from GitHub itself, by
 // each file's blob: what the repository here says about the default branch, a session could have written.

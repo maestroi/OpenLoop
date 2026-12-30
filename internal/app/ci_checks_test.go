@@ -104,3 +104,24 @@ func TestCIAsOnDefaultAsksGitHub(t *testing.T) {
 		}
 	}
 }
+
+// A session that points the push remote elsewhere changes nobody's idea of the project, and CI is red until it is back.
+func TestSlugIsPinnedAtTheStart(t *testing.T) {
+	repo, _, _ := nextGoalFixture(t, "", false)
+	t.Setenv("OPENLOOP_REMOTE", "origin")
+	defer func() { ciPin.repo, ciPin.slug = "", "" }()
+	gitRun(repo, "remote", "set-url", "origin", "git@github.com:me/real.git")
+	pinSlug(repo)
+	gitRun(repo, "remote", "set-url", "origin", "git@github.com:other/fake.git")
+	if got := ghSlug(repo); got != "me/real" {
+		t.Fatal(got)
+	}
+	if v := ciWait(repo); !ciRed(v) || !strings.Contains(v, "other/fake") {
+		t.Fatalf("verdict %q", v)
+	}
+	t.Setenv("OPENLOOP_REEXEC", "0")
+	t.Setenv("OPENLOOP_CI_SLUG", "me/real")
+	if pinSlug(repo); ghSlug(repo) != "me/real" || os.Getenv("OPENLOOP_CI_SLUG") != "" {
+		t.Fatal("a restart onto a new deploy keeps the first one")
+	}
+}

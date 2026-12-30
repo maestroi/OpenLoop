@@ -20,8 +20,34 @@ import (
 
 var ghSlugRe = regexp.MustCompile(`github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$`)
 
-// ghSlug is owner/name of the push remote on GitHub, or "".
+// ciPin is the owner/name the loop process took for its project before any session ran: a session can write .git/config,
+// and the verdict, the proofs and the default branch must all come from the project's own place on GitHub.
+var ciPin struct{ repo, slug string }
+
+// pinSlug sets ciPin. A restart onto a new deploy comes after sessions, so it carries the first one on.
+func pinSlug(repo string) {
+	ciPin.repo, ciPin.slug = "", ""
+	slug := remoteSlug(repo)
+	if was, ok := os.LookupEnv("OPENLOOP_CI_SLUG"); ok && os.Getenv("OPENLOOP_REEXEC") != "" {
+		slug = was
+	}
+	os.Unsetenv("OPENLOOP_CI_SLUG")
+	ciPin.repo, ciPin.slug = repo, slug
+}
+
+// ghSlug is owner/name of the project on GitHub, or "".
 func ghSlug(repo string) string {
+	if pushRemote() == "none" {
+		return ""
+	}
+	if ciPin.repo == repo && repo != "" {
+		return ciPin.slug
+	}
+	return remoteSlug(repo)
+}
+
+// remoteSlug is owner/name of the push remote as .git/config has it now, or "".
+func remoteSlug(repo string) string {
 	if pushRemote() == "none" {
 		return ""
 	}
@@ -221,7 +247,11 @@ func ciLatest(repo string) string {
 // within 3 minutes, unreadable), "green", or the failure. Runs still going when the wait ends give "pending", never "":
 // qwen8080's CI takes ~10 min, the old 8-minute wait passed as "no CI", and a CI fix item closed with nothing fixed.
 func ciWait(repo string) string {
-	if ghSlug(repo) == "" {
+	slug := ghSlug(repo)
+	if live := remoteSlug(repo); live != slug {
+		return fmt.Sprintf("the push remote in .git/config is %q now and was %q when the loop started: set it back", live, slug)
+	}
+	if slug == "" {
 		return ""
 	}
 	pushNow(repo)

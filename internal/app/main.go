@@ -141,6 +141,7 @@ func Main() {
 	} else {
 		checkoutLock = f
 	}
+	pinSlug(repo) // before preflight, which can start a session
 	excludeLog(repo)
 	log := logx.NewLogger(repo + "/openloop.log")
 	defer log.Close()
@@ -177,7 +178,6 @@ func Main() {
 	}
 	seedPlaybook(repo, log)
 	fetchReferences(repo, log)
-	ciSlug = ghSlug(repo)
 	myTurn = newTurn(repo)
 	if !myTurn.take(log) {
 		return
@@ -247,8 +247,10 @@ func Main() {
 			log.Log("a new openloop binary was deployed; restarting onto it between items")
 			os.Remove(runMarker(repo))
 			os.Setenv("OPENLOOP_REEXEC", strconv.Itoa(greens)) // see startGreens
+			os.Setenv("OPENLOOP_CI_SLUG", ciPin.slug)          // see pinSlug
 			if err := syscall.Exec(exe.path, os.Args, os.Environ()); err != nil {
 				os.Unsetenv("OPENLOOP_REEXEC")
+				os.Unsetenv("OPENLOOP_CI_SLUG")
 				log.Log("could not restart onto the new binary: %v", err)
 				exe = stampExe()
 			}
@@ -811,7 +813,7 @@ func goalMet(repo string, log *logx.Logger) bool {
 		return false
 	}
 	var failed []check
-	if hasCIList(repo) && ciSlug != "" {
+	if hasCIList(repo) && ghSlug(repo) != "" {
 		var ci string
 		failed, ci = besideCI(repo, true, log, ciWait, func() map[string]bool { return ciPassed(repo, candidate, log) })
 		if len(failed) == 0 && ciRed(ci) { // the round stopped there: whatever GitHub says a moment later, this is no pass
