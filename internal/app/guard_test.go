@@ -371,3 +371,24 @@ func TestCheckTextReadsOnlyRegularFiles(t *testing.T) {
 		t.Fatal("hangs on the FIFO")
 	}
 }
+
+// When the guard cannot tell what changed it runs the checks.
+func TestGuardInDoubtRunsTheChecks(t *testing.T) {
+	repo, _, _ := nextGoalFixture(t, "", false)
+	put(t, repo, "a.c", "sleeps\n", "a")
+	base, cs := gitHead(repo), []check{{Name: "c", Cmd: "grep sleeps a.c"}, {Name: "d", Cmd: "grep other b.c"}}
+	put(t, repo, ".gitattributes", "*.c binary\n", "hide")
+	put(t, repo, "a.c", "home\n", "change")
+	if got := touchedChecks(repo, base, cs); len(got) != 1 || got[0].Name != "c" {
+		t.Fatalf("attributes hide the change: %v", got)
+	}
+	if !codeChanged(repo, "nosuchcommit") || len(touchedChecks(repo, "nosuchcommit", cs)) != 2 {
+		t.Fatal("git failed: guard all")
+	}
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "color.ui")
+	t.Setenv("GIT_CONFIG_VALUE_0", "never")
+	if out, err := guardDiff(repo, "--name-only", base).Output(); err != nil || !strings.Contains(string(out), "a.c") {
+		t.Fatalf("%v %s", err, out)
+	}
+}

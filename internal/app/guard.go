@@ -32,13 +32,20 @@ var guardBudget = time.Minute
 // for git to run: the ones a diff does not need stay off, and a clean filter, which it does need, gets no secrets.
 func guardDiff(repo string, args ...string) *exec.Cmd {
 	c := exec.Command("git", append([]string{"-C", repo, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "diff", "--no-ext-diff", "--no-textconv"}, args...)...)
-	c.Env = childEnv(os.Environ())
+	for _, kv := range childEnv(os.Environ()) {
+		if !strings.HasPrefix(kv, "GIT_CONFIG_") { // childEnv drops the KEY ones, and git refuses a COUNT without them
+			c.Env = append(c.Env, kv)
+		}
+	}
 	return c
 }
 
 // codeChanged reports whether the work since base (commits and the working tree) touches anything but documentation.
 func codeChanged(repo, base string) bool {
-	out, _ := guardDiff(repo, "--name-only", base).Output()
+	out, err := guardDiff(repo, "--name-only", base).Output()
+	if err != nil {
+		return true // can't tell: guard it
+	}
 	for _, f := range strings.Fields(string(out)) {
 		if !docPath(f) {
 			return true
@@ -148,6 +155,8 @@ func checksAt(repo, base string) string {
 	return text
 }
 
+var changedLineRe = regexp.MustCompile(`(?m)^@@ `)
+
 var diffWordRe = regexp.MustCompile(`[\p{L}_][\p{L}\p{N}_]{2,}`)
 
 // touchedChecks orders cs by how much each speaks of what the work since base took away or changed, best first; those
@@ -155,10 +164,13 @@ var diffWordRe = regexp.MustCompile(`[\p{L}_][\p{L}\p{N}_]{2,}`)
 // there: on the panel change that made four of OpenEmergence's checks outdated (ddb6a1a) all four speak of it, a day
 // before a DONE gate met them (2026-12-30).
 func touchedChecks(repo, base string, cs []check) []check {
-	diff, err := guardDiff(repo, "-U0", "--no-color", base, "--", ".", ":!checks/", ":!wiki/", ":!goals/",
-		":!CHECKS.md", ":!PLAN*.md", ":!NOTES*.md", ":!LESSONS*.md", ":!DIRECTION*.md", ":!CHANGELOG.md", ":!TICKETS.md", ":!DONE").Output()
-	if err != nil {
-		return nil
+	paths := []string{base, "--", ".", ":!checks/", ":!wiki/", ":!goals/", ":!CHECKS.md", ":!PLAN*.md", ":!NOTES*.md", ":!LESSONS*.md",
+		":!DIRECTION*.md", ":!CHANGELOG.md", ":!TICKETS.md", ":!DONE"}
+	// --text: .gitattributes, which a session can write, must not hide a file's lines as binary
+	diff, err := guardDiff(repo, append([]string{"-U0", "--no-color", "--text"}, paths...)...).Output()
+	names, err2 := guardDiff(repo, append([]string{"--name-only"}, paths...)...).Output()
+	if err != nil || err2 != nil || len(names) > 0 && !changedLineRe.Match(diff) {
+		return cs // can't tell what changed: any of them
 	}
 	gone := map[string]int{}
 	for _, l := range strings.Split(string(diff), "\n") {
