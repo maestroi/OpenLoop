@@ -1330,7 +1330,7 @@ func judgeModel(name string, log *logx.Logger) string {
 		log.Log("WARN OPENLOOP_MODEL_REVIEW: %v; %s runs on %s", err, name, usual)
 		return usual
 	}
-	if u := modelURL(m); u != "" && !modelUp(u) {
+	if u := modelURL(m); u != "" && !modelUp(m) {
 		log.Log("WARN review model %s is unreachable; %s runs on %s", m, name, usual)
 		return usual
 	}

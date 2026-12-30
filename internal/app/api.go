@@ -302,9 +302,9 @@ func registerAPI(mux *http.ServeMux, cfg webCfg, need func(http.ResponseWriter, 
 		seen := map[string]bool{}
 		for _, m := range strings.Split(v.Ladder, ",") { // the endpoints this project's ladder uses
 			prov, _, _ := strings.Cut(strings.TrimSpace(m), "/")
-			if u := modelURL(m); prov != "" && u != "" && !seen[prov] {
+			if u := modelURL(strings.TrimSpace(m)); prov != "" && u != "" && !seen[prov] {
 				seen[prov] = true
-				v.Endpoints = append(v.Endpoints, ep{prov, modelUp(u)})
+				v.Endpoints = append(v.Endpoints, ep{prov, modelUp(strings.TrimSpace(m))})
 			}
 		}
 		writeJSON(w, v)

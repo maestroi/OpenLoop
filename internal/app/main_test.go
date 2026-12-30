@@ -570,6 +570,51 @@ func TestModelURLFromConfig(t *testing.T) {
 	}
 }
 
+// A gateway answers for every model it knows; whether ours can take requests is its "ready", which it tells only with the key.
+func TestModelUpBehindGateway(t *testing.T) {
+	t.Setenv("OPENLOOP_MODEL_URL", "")
+	t.Setenv("GW_KEY", "s3")
+	status, body, auth := 200, "", ""
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	})
+	srv, other := httptest.NewServer(h), httptest.NewServer(h)
+	defer srv.Close()
+	defer other.Close()
+	cfg := filepath.Join(t.TempDir(), "c.json")
+	os.WriteFile(cfg, []byte(`{"provider":{"gw":{"options":{"baseURL":"`+srv.URL+`/v1","apiKey":"{env:GW_KEY}"},"models":{"desk":{"id":"glimmer-4090"}}}}}`), 0644)
+	t.Setenv("OPENCODE_CONFIG", cfg)
+	list := `{"data":[{"id":"glimmer","ready":true},{"id":"glimmer-4090","ready":false},{"id":"plain"}]}`
+	for _, c := range []struct {
+		model, body string
+		status      int
+		want        bool
+	}{
+		{"gw/glimmer#high", list, 200, true},
+		{"gw/desk", list, 200, false}, // found by the name the config sends
+		{"gw/plain", list, 200, true},
+		{"gw/unlisted", list, 200, true},
+		{"gw/desk", "not json", 200, true},
+		{"gw/desk", "", 401, true},
+		{"gw/desk", "404 page not found", 404, false},
+		{"gw/desk", "", 502, false},
+	} {
+		status, body = c.status, c.body
+		if got := modelUp(c.model); got != c.want {
+			t.Errorf("%s with %d %q: up = %v", c.model, c.status, c.body, got)
+		}
+	}
+	if auth != "Bearer s3" {
+		t.Errorf("asked with %q", auth)
+	}
+	t.Setenv("OPENLOOP_MODEL_URL", other.URL+"/v1")
+	if modelUp("gw/desk"); auth != "" {
+		t.Error("the provider's key went to another address")
+	}
+}
+
 func TestSummarizeCurrentRunOnly(t *testing.T) {
 	logText := `[2026-12-07T10:00:00] branch: x
 [2026-12-07T10:01:00] green: old

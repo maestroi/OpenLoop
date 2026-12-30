@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"openloop/internal/logx"
 	"openloop/internal/redact"
@@ -19,12 +20,15 @@ var (
 	modelProbe = 5 * time.Second // per-request timeout of modelUp (the web process lowers it)
 )
 
-// modelURL is the OpenAI-compatible base URL serving model ("provider/name#variant"):
-// OPENLOOP_MODEL_URL, else the provider's baseURL from the opencode config. "" = unknown, don't wait.
-func modelURL(model string) string {
-	if u := os.Getenv("OPENLOOP_MODEL_URL"); u != "" {
-		return u
-	}
+// endpoint is where a model is served: the OpenAI-compatible base URL, the key and the model's name there.
+type endpoint struct{ url, key, id string }
+
+// endpointOf looks model ("provider/name#variant") up in the opencode config. OPENLOOP_MODEL_URL replaces the address;
+// the key then stays home, since it belongs to the provider's own address.
+func endpointOf(model string) endpoint {
+	prov, id, _ := strings.Cut(model, "/")
+	id, _, _ = strings.Cut(id, "#")
+	e := endpoint{url: os.Getenv("OPENLOOP_MODEL_URL"), id: id}
 	cfg := os.Getenv("OPENCODE_CONFIG")
 	if cfg == "" {
 		home, _ := os.UserHomeDir()
@@ -32,43 +36,85 @@ func modelURL(model string) string {
 	}
 	data, err := os.ReadFile(cfg)
 	if err != nil {
-		return ""
+		return e
 	}
 	var c struct {
 		Provider map[string]struct {
 			Options struct {
 				BaseURL string `json:"baseURL"`
+				APIKey  string `json:"apiKey"`
 			} `json:"options"`
+			Models map[string]struct {
+				ID string `json:"id"`
+			} `json:"models"`
 		} `json:"provider"`
 	}
 	if json.Unmarshal(data, &c) != nil {
-		return ""
+		return e
 	}
-	prov, _, _ := strings.Cut(model, "/")
-	return c.Provider[prov].Options.BaseURL
+	p := c.Provider[prov]
+	if m := p.Models[id].ID; m != "" { // the config may send another name than it shows
+		e.id = m
+	}
+	if e.url == "" || e.url == p.Options.BaseURL {
+		e.url, e.key = p.Options.BaseURL, p.Options.APIKey
+		if v, ok := strings.CutPrefix(e.key, "{env:"); ok {
+			e.key = os.Getenv(strings.TrimSuffix(v, "}"))
+		}
+	}
+	return e
 }
 
-// modelUp: any HTTP answer below 500 counts (401 from --api-key means the server is alive). The API key is never read.
-func modelUp(base string) bool {
-	r, err := (&http.Client{Timeout: modelProbe}).Get(strings.TrimRight(base, "/") + "/models")
+// modelURL is the base URL serving model: OPENLOOP_MODEL_URL, else the provider's baseURL. "" = unknown, don't wait.
+func modelURL(model string) string { return endpointOf(model).url }
+
+// modelUp: the server answers and does not say that this model cannot take requests now. A gateway in front of several
+// servers always answers and lists every model it knows; "ready": false on ours means its server is off or has another
+// model loaded. While a gateway is rolled out the proxy before it answers 404, which counts as down like any 5xx.
+// Everything else is up: 401 from --api-key, and lists without "ready" or without our model.
+func modelUp(model string) bool {
+	e := endpointOf(model)
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(e.url, "/")+"/models", nil)
 	if err != nil {
 		return false
 	}
-	r.Body.Close()
-	return r.StatusCode < 500
+	if e.key != "" {
+		req.Header.Set("Authorization", "Bearer "+e.key)
+	}
+	r, err := (&http.Client{Timeout: modelProbe}).Do(req)
+	if err != nil {
+		return false
+	}
+	defer r.Body.Close()
+	if r.StatusCode >= 500 || r.StatusCode == http.StatusNotFound {
+		return false
+	}
+	var list struct {
+		Data []struct {
+			ID    string `json:"id"`
+			Ready *bool  `json:"ready"`
+		} `json:"data"`
+	}
+	json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&list) // not a list: nothing is said about the model
+	for _, m := range list.Data {
+		if m.ID == e.id && m.Ready != nil {
+			return *m.Ready
+		}
+	}
+	return true
 }
 
 // waitForModel blocks until the model server answers (it may be restarting or the box asleep), up to modelWait.
 func waitForModel(model string, log *logx.Logger) bool {
 	u := modelURL(model)
-	if u == "" || modelUp(u) {
+	if u == "" || modelUp(model) {
 		return true
 	}
-	log.Log("WARN model endpoint %s unreachable; waiting up to %s", redact.Redact(u), modelWait)
+	log.Log("WARN model %s at %s is not there; waiting up to %s", model, redact.Redact(u), modelWait)
 	start := time.Now()
 	for time.Since(start) < modelWait {
 		time.Sleep(modelPoll)
-		if modelUp(u) {
+		if modelUp(model) {
 			log.Log("model endpoint back after %s", time.Since(start).Round(time.Second))
 			return true
 		}
@@ -122,13 +168,16 @@ var thinkingFlag = sync.OnceValue(func() bool {
 // every next session got 429 "Session capacity exhausted" and the loop waited for a model that was up. Servers without
 // the DELETE /v1/sessions/{id} extension answer 404; that is fine.
 func releaseSession(model, id string) {
-	u := modelURL(model)
-	if u == "" || id == "" {
+	e := endpointOf(model)
+	if e.url == "" || id == "" {
 		return
 	}
-	req, err := http.NewRequest(http.MethodDelete, strings.TrimSuffix(u, "/")+"/sessions/"+id, nil)
+	req, err := http.NewRequest(http.MethodDelete, strings.TrimSuffix(e.url, "/")+"/sessions/"+id, nil)
 	if err != nil {
 		return
+	}
+	if e.key != "" {
+		req.Header.Set("Authorization", "Bearer "+e.key)
 	}
 	c := http.Client{Timeout: 5 * time.Second}
 	if resp, err := c.Do(req); err == nil {
@@ -171,10 +220,10 @@ func standIn(name, model string, log *logx.Logger) string {
 		return model
 	}
 	if !restingModel(u) {
-		up := modelUp(u)
+		up := modelUp(model)
 		if !up { // a restarting server is back in seconds
 			time.Sleep(modelPoll)
-			up = modelUp(u)
+			up = modelUp(model)
 		}
 		if up {
 			if _, was := modelDown[u]; was {
@@ -186,7 +235,7 @@ func standIn(name, model string, log *logx.Logger) string {
 		modelDown[u] = time.Now()
 	}
 	for _, m := range others {
-		if mu := modelURL(m); !restingModel(mu) && modelUp(mu) {
+		if mu := modelURL(m); !restingModel(mu) && modelUp(m) {
 			log.Log("WARN model %s is down or was just now; %s runs on %s", model, name, m)
 			return m
 		}

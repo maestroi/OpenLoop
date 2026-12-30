@@ -156,7 +156,7 @@ func askArchitect(repo, prompt string, files []string, log *logx.Logger) (string
 		if err := checkLadder(m); err != nil {
 			return "", err
 		}
-		if u := modelURL(m); u != "" && !modelUp(u) {
+		if u := modelURL(m); u != "" && !modelUp(m) {
 			return "", fmt.Errorf("%s is unreachable", m)
 		}
 		if !runSession(repo, "architect", m, prompt, log) {

@@ -639,7 +639,7 @@ func overviewOf(p project) overview {
 	}
 	if first, _, _ := strings.Cut(o.Ladder, ","); first != "" {
 		if u := modelURL(strings.TrimSpace(first)); u != "" {
-			up := endpointUp(u)
+			up := endpointUp(strings.TrimSpace(first))
 			o.EndpointUp = &up
 		}
 	}
@@ -968,16 +968,16 @@ var (
 	}{}
 )
 
-func endpointUp(u string) bool {
+func endpointUp(model string) bool {
 	epMu.Lock()
-	c, ok := epCache[u]
+	c, ok := epCache[model]
 	epMu.Unlock()
 	if ok && time.Since(c.at) < 30*time.Second {
 		return c.up
 	}
-	up := modelUp(u)
+	up := modelUp(model)
 	epMu.Lock()
-	epCache[u] = struct {
+	epCache[model] = struct {
 		up bool
 		at time.Time
 	}{up, time.Now()}
