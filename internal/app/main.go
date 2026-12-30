@@ -808,7 +808,11 @@ func goalMet(repo string, log *logx.Logger) bool {
 		gitCommit(repo, "openloop: goal not met")
 		return false
 	}
-	if failed := failingChecks(repo); len(failed) > 0 {
+	failed := failingChecks(repo)
+	if gateKept > 0 {
+		log.Log("%d check(s) kept their pass: nothing they use has changed since", gateKept)
+	}
+	if len(failed) > 0 {
 		log.Log("DONE claimed but %d check(s) fail, first %q; removing DONE", len(failed), tail(failed[0].Name, 80))
 		os.Remove(repo + "/DONE")
 		queueGateFailures(repo, failed)
@@ -1940,7 +1944,8 @@ var journalCheckRe = regexp.MustCompile(`\b(NOTES|PLAN|LESSONS|DIRECTION)(-archi
 func failingChecks(repo string, only ...string) []check {
 	gateRun, gateVerified = true, false
 	defer func() { gateRun = false }()
-	key, passed := sourceKey(repo), gitSub(repo, "openloop-gate-passed")
+	key, keys, passed := sourceKey(repo), newCheckKeys(repo), gitSub(repo, "openloop-gate-passed")
+	gateKept = 0
 	seen, _ := os.ReadFile(passed)
 	head := gitHead(repo)
 	taggedFirst := map[string]bool{}
@@ -1988,8 +1993,8 @@ func failingChecks(repo string, only ...string) []check {
 		if len(only) > 0 && !slices.Contains(only, c.Name) {
 			continue
 		}
-		line := key + " " + c.Cmd + "\n"
-		if key != "" && strings.Contains(string(seen), line) {
+		if own := keys.of(c.Cmd); own != "" && strings.Contains("\n"+string(seen), "\n"+own+" "+c.Cmd+"\n") {
+			gateKept++
 			continue
 		}
 		if key != "" && key == verifiedKey && verifyOnlyRe.MatchString(c.Cmd) {
@@ -2008,10 +2013,11 @@ func failingChecks(repo string, only ...string) []check {
 		inTheOpen()
 	}
 	for _, c := range todo {
-		line := key + " " + c.Cmd + "\n"
+		own := keys.of(c.Cmd)
+		line := own + " " + c.Cmd + "\n"
 		if !passedTogether[c.Name+"\x00"+c.Cmd] && !gateCheck(repo, head, c, taggedFirst) {
 			failed = append(failed, c)
-		} else if key != "" && !besideSession.Load() { // a tester at work could change the files unseen: no later gate relies on this pass
+		} else if own != "" && !besideSession.Load() { // a tester at work could change the files unseen: no later gate relies on this pass
 			if len(seen) > 1<<20 { // ponytail: keep it small; only the current tree's passes matter
 				seen = nil
 				os.Remove(passed)
@@ -2071,6 +2077,7 @@ var (
 	verifyMu       sync.Mutex
 	verifiedKey    string
 	gateRun        bool
+	gateKept       int // checks the last gate run did not repeat: they passed, and nothing they use has changed
 	gateVerified   bool
 	changesShellRe = regexp.MustCompile(`(^|[\s;&|({])(cd|pushd|popd|export|unset|set|source|alias|exec|eval|exit|return|trap|\w+=\S*)(\s|;|$)|(^|[;&|({])\s*\.\s|\(\)|<<|#`)
 	thenVerifyRe   = regexp.MustCompile(`\s*&&\s*(sh\s+)?\./verify\.sh\s*$`)
