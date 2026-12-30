@@ -1,9 +1,11 @@
 # Lets OpenLoop give a project's checks their own network and /tmp (OPENLOOP_AHEAD=1). Ubuntu 24.04 forbids that to every
-# program without a profile. It gives no other right. Change the path if the binary is elsewhere, then, as an administrator:
+# program without a profile. What it opens: every program the openloop user runs could use it, as that user can replace
+# the binary, so it takes this one Ubuntu protection away from that account (as on 22.04), and from no other. It needs an
+# account of its own, without sudo. Change the path if the binary is elsewhere, then, as an administrator:
 #   sudo cp apparmor-openloop /etc/apparmor.d/openloop && sudo apparmor_parser -r /etc/apparmor.d/openloop
 abi <abi/4.0>,
 include <tunables/global>
 
-profile openloop /home/*/.local/bin/openloop flags=(unconfined) {
+profile openloop /home/openloop/.local/bin/openloop flags=(unconfined) {
   userns,
 }

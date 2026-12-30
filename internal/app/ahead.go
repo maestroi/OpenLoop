@@ -232,28 +232,41 @@ func takeOver(repo, first string, log *logx.Logger) bool {
 
 // ---- the web server's side ----
 
+// copyEnv is the .env of the copy that builds ahead of repo. A project that only happens to be called <name>-next is none:
+// its .env, which no session can write, does not name this checkout.
+func (c *controller) copyEnv(next, repo string) (map[string]string, bool) {
+	ne, err := c.readEnv(next)
+	return ne, err == nil && repo != "" && ne["OPENLOOP_AHEAD_OF"] == repo && ne["REPO"] == aheadCheckout(repo)
+}
+
 // advanceAhead starts, watches and promotes the copy of project name. True: the ordinary queue has nothing to do.
 func (c *controller) advanceAhead(name string, env map[string]string, q []string) bool {
 	next, repo := name+aheadSuffix, env["REPO"]
+	want, gh := env["OPENLOOP_GOAL_BRANCH"], ghRepoOf(env["PROJECT_REMOTE_URL"])
 	if fileExists(c.envPath(next)) {
+		ne, ours := c.copyEnv(next, repo)
+		if !ours {
+			return false // somebody's own project: the ordinary queue goes on
+		}
+		merged := want != "" && gh != "" && !c.isActive(name) && currentBranch(repo) == want && goalAccepted(repo) && prMerged(repo, gh, want)
 		gone := !fileExists(aheadCheckout(repo)) || !fileExists(repo) // a swap that was cut off
-		if gone || !c.isActive(name) && currentBranch(repo) == env["OPENLOOP_GOAL_BRANCH"] && goalAccepted(repo) && prMerged(repo, ghRepoOf(env["PROJECT_REMOTE_URL"]), env["OPENLOOP_GOAL_BRANCH"]) {
+		if gone || merged {
 			done, err := c.promote(name, env)
 			if done || err != nil {
 				c.audit(nil, "queue-promote "+next, name, err)
 			}
 		}
-		if ne, err := c.readEnv(next); err == nil && ne["OPENLOOP_GOAL_PENDING"] == "ahead" && !c.isActive(next) {
+		if ne["OPENLOOP_GOAL_PENDING"] == "ahead" && !c.isActive(next) {
 			c.start(next) // its first start failed or was cut off; a start that works clears the record
 		}
 		return true // one goal ahead is the most
 	}
 	pending := env["OPENLOOP_GOAL_PENDING"]
-	if env["OPENLOOP_AHEAD"] != "1" || len(q) == 0 || pending != "" && pending != "-" || !nameRe.MatchString(next) ||
-		currentBranch(repo) != env["OPENLOOP_GOAL_BRANCH"] || !firstTesting(repo) {
+	if env["OPENLOOP_AHEAD"] != "1" || want == "" || gh == "" || len(q) == 0 || pending != "" && pending != "-" || !nameRe.MatchString(next) ||
+		currentBranch(repo) != want || !firstTesting(repo) {
 		return false
 	}
-	if gh := ghRepoOf(env["PROJECT_REMOTE_URL"]); goalAccepted(repo) && !c.isActive(name) && prMerged(repo, gh, env["OPENLOOP_GOAL_BRANCH"]) {
+	if goalAccepted(repo) && !c.isActive(name) && prMerged(repo, gh, want) {
 		return false // merged already: the ordinary start
 	}
 	err := c.startAhead(name, env, q[0])
@@ -328,11 +341,14 @@ func (c *controller) startAhead(name string, env map[string]string, dir string) 
 // until the next time. False without an error: the copy's loop is still on an item. Every step can be repeated.
 func (c *controller) promote(name string, env map[string]string) (bool, error) {
 	next, repo := name+aheadSuffix, env["REPO"]
-	ne, err := c.readEnv(next)
-	if err != nil {
-		return false, err
+	ne, ours := c.copyEnv(next, repo)
+	if !ours {
+		return false, fmt.Errorf("%s does not build ahead of %s", next, name)
 	}
 	dst, old := aheadCheckout(repo), repo+"-done"
+	if fileExists(dst) && !fileExists(aheadMark(dst)) {
+		return false, fmt.Errorf("%s is not a copy OpenLoop made", dst)
+	}
 	if c.isActive(next) {
 		return false, os.WriteFile(promotePath(dst), nil, 0644)
 	}
@@ -362,7 +378,7 @@ func (c *controller) promote(name string, env map[string]string) (bool, error) {
 			return false, err
 		}
 	}
-	err = c.setEnv(name, map[string]string{"OPENLOOP_GOAL": ne["OPENLOOP_GOAL"], "OPENLOOP_GOAL_BRANCH": ne["OPENLOOP_GOAL_BRANCH"]})
+	err := c.setEnv(name, map[string]string{"OPENLOOP_GOAL": ne["OPENLOOP_GOAL"], "OPENLOOP_GOAL_BRANCH": ne["OPENLOOP_GOAL_BRANCH"]})
 	if err == nil {
 		err = os.Remove(c.envPath(next))
 	}

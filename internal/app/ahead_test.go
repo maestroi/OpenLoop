@@ -142,12 +142,44 @@ func TestPromotionResumes(t *testing.T) {
 	os.WriteFile(c.envPath("v"), []byte("REPO="+repo+"\nOPENLOOP_AHEAD=1\nOPENLOOP_GOAL_BRANCH=openloop/old\n"), 0600)
 	os.WriteFile(c.envPath("v-next"), []byte("REPO="+repo+"-next\nOPENLOOP_AHEAD_OF="+repo+"\nOPENLOOP_GOAL=paths\nOPENLOOP_GOAL_BRANCH="+branch+"\n"), 0600)
 	os.WriteFile(promotePath(repo), nil, 0644)
+	os.WriteFile(aheadMark(repo), nil, 0644)
 	os.Remove(acceptedPath(repo))
 	os.Rename(repo, repo+"-next") // the first rename (to -done) happened, this one did not
 	c.advanceQueue()
 	env, _ := c.readEnv("v")
 	if !fileExists(repo) || fileExists(c.envPath("v-next")) || env["OPENLOOP_GOAL_BRANCH"] != branch || !f.active["v"] {
 		t.Fatalf("env %v active %v; audit %s", env, f.active, read(t, c.Audit))
+	}
+}
+
+// Another project may be called <name>-next: it is never moved, replaced or unregistered. And without a recorded branch
+// or a GitHub remote nothing starts or moves, as in the ordinary queue.
+func TestAheadLeavesOthersAlone(t *testing.T) {
+	c, f := newTestCtl(t)
+	repo, goal, branch := nextGoalFixture(t, "", false)
+	os.MkdirAll(c.projDir(), 0755)
+	defer func(old func(string, string, string) bool) { prMerged = old }(prMerged)
+	prMerged = func(_, _, _ string) bool { return true }
+	env := "REPO=" + repo + "\nOPENLOOP_AHEAD=1\nOPENLOOP_GOAL_BRANCH=" + branch + "\n"
+	os.WriteFile(c.envPath("v"), []byte(env+"PROJECT_REMOTE_URL=git@github.com:me/v.git\n"), 0600)
+	other := "REPO=" + t.TempDir() + "\nOPENLOOP_GOAL_BRANCH=openloop/theirs\n"
+	os.WriteFile(c.envPath("v-next"), []byte(other), 0600)
+	c.advanceQueue()
+	if read(t, c.envPath("v-next")) != other || currentBranch(repo) != branch || len(f.active) != 0 {
+		t.Fatal("a project that is no copy was taken for one")
+	}
+	if _, err := c.promote("v", map[string]string{"REPO": repo}); err == nil {
+		t.Fatal("promote took a project that is no copy")
+	}
+	os.Remove(c.envPath("v-next"))
+	prMerged = func(_, _, _ string) bool { return false }
+	os.MkdirAll(filepath.Join(c.projDir(), "v.goals"), 0755)
+	os.Rename(goal, filepath.Join(c.projDir(), "v.goals", "02-x"))
+	os.WriteFile(filepath.Join(c.projDir(), "v.goals", "02-x", "GOAL.md"), []byte("# Goal\nNext.\n"), 0644)
+	os.WriteFile(c.envPath("v"), []byte(env), 0600) // no remote
+	c.advanceQueue()
+	if fileExists(repo+"-next") || len(f.active) != 0 {
+		t.Fatal("built ahead without a GitHub remote")
 	}
 }
 
