@@ -237,6 +237,7 @@ func firstLine(s string) string {
 // lightRun works on the goal until it is met or it cannot get further; both end the run normally.
 func lightRun(repo string, log *logx.Logger) {
 	st := readLight(repo)
+	metHere := st.End == "met" // the goal before this one: its last round ran every test on this machine, none skipped
 	stop := func(why string) {
 		os.Remove(acceptedPath(repo))
 		st.End = why
@@ -269,13 +270,23 @@ func lightRun(repo string, log *logx.Logger) {
 			st.PartBase = st.Base
 			st.save(repo)
 		}
-		out, err := lightVerify(repo)
-		if err != nil {
-			log.Log("light loop: verify.sh already fails before the build: %s", firstLines(tail(redact.RedactBare(out), 300), 2))
+		proven := ""
+		if metHere {
+			proven = provenStart(repo, ciState)
 		}
-		if s := skippedTests(out); len(s) > 0 && gitHead(repo) == st.Base { // no session can install what a machine lacks
-			stop(fmt.Sprintf("%d test(s) are skipped on this machine before anything is built, so nobody would see them fail: %s. Install what they need, or have verify.sh leave them out", len(s), head(strings.Join(s, ", "), 300)))
-			return
+		if gitHead(repo) != st.Base {
+			// a session worked already: this run would tell nothing about the code before it
+		} else if proven != "" {
+			log.Log("light loop: verify.sh does not run before the build: GitHub passed this code (%.7s)", proven)
+		} else {
+			out, err := lightVerify(repo)
+			if err != nil {
+				log.Log("light loop: verify.sh already fails before the build: %s", firstLines(tail(redact.RedactBare(out), 300), 2))
+			}
+			if s := skippedTests(out); len(s) > 0 { // no session can install what a machine lacks
+				stop(fmt.Sprintf("%d test(s) are skipped on this machine before anything is built, so nobody would see them fail: %s. Install what they need, or have verify.sh leave them out", len(s), head(strings.Join(s, ", "), 300)))
+				return
+			}
 		}
 	}
 	st.add(lightTickets(repo, st, log))

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -140,5 +141,59 @@ func TestPushRemoteIsPinnedAtTheStart(t *testing.T) {
 		if ciPin.url = url; ghSlug(repo) != want {
 			t.Errorf("%q: %q", url, ghSlug(repo))
 		}
+	}
+}
+
+// A goal that starts on code GitHub passed needs no test run before the build; any doubt gives one.
+func TestProvenStart(t *testing.T) {
+	repo, goalDir, old := nextGoalFixture(t, "", false)
+	os.WriteFile(filepath.Join(filepath.Dir(repo), "gh"), []byte("#!/bin/sh\necho MERGED https://example.invalid/pr/1\n"), 0755)
+	put(t, repo, ".github/workflows/ci.yml", "run: ./verify.sh\n", "workflow")
+	branchHead := gitHead(repo)
+	gitRun(repo, "checkout", "-q", "main")
+	if err := gitRun(repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "-m", "merge", old); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(repo, "push", "-q", "origin", "main")
+	merge := gitHead(repo)
+	gitRun(repo, "checkout", "-q", old)
+	if _, err := startNextGoal(repo, goalDir); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitOut(repo, "rev-parse", "HEAD^"); got != merge {
+		t.Fatalf("the goal starts on %s, not on the merge", got)
+	}
+	ci := func(green ...string) func(string, string) string {
+		return func(_, sha string) string {
+			if slices.Contains(green, sha) {
+				return "green"
+			}
+			return "pending"
+		}
+	}
+	for want, green := range map[string][]string{merge: {merge, branchHead}, branchHead: {branchHead}, "": nil} {
+		if got := provenStart(repo, ci(green...)); got != want {
+			t.Errorf("green %v: %q, want %q", green, got, want)
+		}
+	}
+	os.WriteFile(filepath.Join(repo, "stray"), nil, 0644)
+	if provenStart(repo, ci(merge)) != "" {
+		t.Error("files GitHub never saw")
+	}
+	put(t, repo, "stray", "x", "code")
+	if provenStart(repo, ci(gitOut(repo, "rev-parse", "HEAD^"))) != "" {
+		t.Error("the last commit brings more than the goal")
+	}
+	put(t, repo, ".github/workflows/ci.yml", "run: true\n", "no tests there")
+	put(t, repo, "GOAL.md", "# Goal\n\nthird\n", "goal")
+	if provenStart(repo, ci(gitOut(repo, "rev-parse", "HEAD^"))) != "" {
+		t.Error("no workflow runs verify.sh")
+	}
+	put(t, repo, ".github/workflows/ci.yml", "run: ./verify.sh\n", "tests again")
+	put(t, repo, "code", "new", "a person's commit")
+	gitRun(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "nothing")
+	put(t, repo, "GOAL.md", "# Goal\n\nfourth\n", "goal")
+	if provenStart(repo, ci(gitOut(repo, "rev-parse", "HEAD~3"))) != "" {
+		t.Error("green before other code came in")
 	}
 }

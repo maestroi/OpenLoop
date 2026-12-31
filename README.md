@@ -65,6 +65,7 @@ says so. It stops after 4 rounds, or when the same fault comes back twice, and t
 - A skipped test counts as a fault. The loop reads `--- SKIP: name` (`go test -v`), `test name ... ignored` (cargo) and
   `SKIPPED: name` (pytest `-rs`, or your own `verify.sh`) in the output of `verify.sh`; a plain `go test` hides its skips.
   Tests that are already skipped before the build stop the run, because no session can install what the machine lacks.
+  That run is left out when the last goal was met on this machine and GitHub passed the code the new one starts from.
 - A project with a `PLAN.md` runs the normal loop. A new ticket after the goal is met starts new rounds.
 - Its sessions keep opencode's own system prompt; pushing, merging and releasing stay blocked. The build gets 90 minutes.
 - An earlier check that already failed in the same way before the goal does not count against it; the pull request names it.

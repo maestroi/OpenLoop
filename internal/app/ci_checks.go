@@ -175,3 +175,28 @@ func hasCIList(repo string) bool {
 	_, err := os.Lstat(filepath.Join(repo, ciListName))
 	return err == nil
 }
+
+// provenStart is the commit on which GitHub passed the code a new goal starts from, or "": HEAD only starts the goal, and
+// a workflow runs verify.sh. The 4090 waited eleven minutes for tests GitHub had just passed (2026-12-31).
+// Right after a merge the default branch's own run is still going; the merged branch's run counts when its files are the same.
+func provenStart(repo string, ci func(repo, sha string) string) string {
+	changed := gitOut(repo, "diff", "--name-only", "--no-renames", "HEAD^", "HEAD")
+	if changed == "" || gitDirty(repo) {
+		return ""
+	}
+	for _, f := range strings.Split(changed, "\n") {
+		if !strings.HasPrefix(f, "goals/") && !slices.Contains(goalFiles, f) && !slices.Contains([]string{"DONE", "MILESTONE-MET", "RESULT.md", "LICENSES.md"}, f) {
+			return ""
+		}
+	}
+	if gitOut(repo, "grep", "-l", "-F", "verify.sh", "HEAD^", "--", ".github/workflows") == "" {
+		return ""
+	}
+	tree := gitOut(repo, "rev-parse", "HEAD^^{tree}")
+	for _, sha := range strings.Fields(gitOut(repo, "rev-list", "--parents", "-n1", "HEAD^")) { // itself, then its parents
+		if gitOut(repo, "rev-parse", sha+"^{tree}") == tree && ci(repo, sha) == "green" {
+			return sha
+		}
+	}
+	return ""
+}
