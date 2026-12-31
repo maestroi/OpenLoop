@@ -73,6 +73,7 @@ type lightState struct {
 	Blind   bool         `json:"blind,omitempty"`   // nobody looked at the last round's pictures
 	Old     []string     `json:"old,omitempty"`     // earlier checks that failed before this goal too
 	End     string       `json:"end,omitempty"`     // "met", or why it stopped
+	AllRun  bool         `json:"allRun,omitempty"`  // verify.sh passed here without a skipped test: the next goal may trust GitHub's run
 
 	Steps    []lightStep `json:"steps,omitempty"`    // what it did, for the web page
 	Part     int         `json:"part,omitempty"`     // the part being built, from 0 (mode.go: a goal too big for one session)
@@ -237,7 +238,7 @@ func firstLine(s string) string {
 // lightRun works on the goal until it is met or it cannot get further; both end the run normally.
 func lightRun(repo string, log *logx.Logger) {
 	st := readLight(repo)
-	metHere := st.End == "met" // the goal before this one: its last round ran every test on this machine, none skipped
+	allRun := st.AllRun || st.End == "met" // the goal before this one saw every test run on this machine, none skipped
 	stop := func(why string) {
 		os.Remove(acceptedPath(repo))
 		st.End = why
@@ -271,12 +272,13 @@ func lightRun(repo string, log *logx.Logger) {
 			st.save(repo)
 		}
 		proven := ""
-		if metHere {
+		if allRun {
 			proven = provenStart(repo, ciState)
 		}
 		if gitHead(repo) != st.Base {
 			// a session worked already: this run would tell nothing about the code before it
 		} else if proven != "" {
+			st.AllRun = true
 			log.Log("light loop: verify.sh does not run before the build: GitHub passed this code (%.7s)", proven)
 		} else {
 			out, err := lightVerify(repo)
@@ -287,6 +289,7 @@ func lightRun(repo string, log *logx.Logger) {
 				stop(fmt.Sprintf("%d test(s) are skipped on this machine before anything is built, so nobody would see them fail: %s. Install what they need, or have verify.sh leave them out", len(s), head(strings.Join(s, ", "), 300)))
 				return
 			}
+			st.AllRun = err == nil
 		}
 	}
 	st.add(lightTickets(repo, st, log))
@@ -540,7 +543,9 @@ func lightCheck(repo string, st *lightState, log *logx.Logger) (found []lightFau
 	if err != nil {
 		add("verify", "`./verify.sh` fails. The end of its output:\n"+tail(out, 2000))
 	}
-	for _, n := range skippedTests(out) {
+	skipped := skippedTests(out)
+	st.AllRun = len(skipped) == 0 && (err == nil || st.AllRun) // a failing run may have ended before the skips
+	for _, n := range skipped {
 		name, _, _ := strings.Cut(n, ": ") // the reason names a line, which moves
 		add("skip "+name, "the test "+n+" is skipped, so it proves nothing. It must run and pass; removing it or its skip message is no fix")
 	}
