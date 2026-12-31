@@ -435,3 +435,12 @@ func TestLightBesideRemembersNothing(t *testing.T) {
 		}
 	}
 }
+
+// The round after a session runs verify.sh; a session that does so too only makes the model wait.
+func TestLightSessionsLeaveTheGateToTheLoop(t *testing.T) {
+	for name, p := range map[string]string{"build": lightBuildPrompt, "fix": lightFixPrompt(t.TempDir(), &lightState{})} {
+		if strings.Count(p, lightNoGate) != 1 || strings.Contains(p, "verify.sh once") {
+			t.Errorf("the %s session is not told to leave verify.sh to the loop:\n%s", name, p)
+		}
+	}
+}

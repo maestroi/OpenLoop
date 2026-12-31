@@ -1092,6 +1092,12 @@ func lightReport(repo string) string {
 const lightAlone = "\n\nYou work alone: nobody reads along or can answer a question, so decide yourself and finish. Stay inside the project's folder and the temporary folder. " +
 	"Stop only processes you started, by the PID you got for them ($!), never by name or pattern: the program that runs you has the same user."
 
+// lightNoGate: the round right after a session runs all of it anyway. Five sessions of OpenEmergence's own plans ran the
+// 13-minute verify.sh eight times: 165 of their 213 minutes went to waiting for commands (2026-12-31).
+const lightNoGate = "Before you finish, run the formatter, compile everything, and run by name the tests and checks your work can break. " +
+	"Don't run ./verify.sh or the whole test set, also not in the background, whatever GOAL.md or another file says about it: " +
+	"the loop runs both the moment you are done, and a session gets what fails."
+
 const lightBuildPrompt = "Build the goal in GOAL.md, all of it, in this session (project in %s). Read GOAL.md and the code it touches, and start. " +
 	"TOOLS.md says what is installed; LESSONS.md, HINTS.md, REFERENCES.md and ARCHITECTURE.md, where present, are for looking something up: search them, don't read them through. " +
 	"If part of the goal is there already, go on from what really works.\n\n" +
@@ -1099,7 +1105,7 @@ const lightBuildPrompt = "Build the goal in GOAL.md, all of it, in this session 
 	"- Add one small script per outcome under checks/, with a new name, that exits 0 exactly when the outcome holds on the running product (never needing a merge, tag or release). " +
 	"List it in CHECKS.md as `- **unique-name**: `sh checks/unique-name.sh``.\n" +
 	"- Update README.md and CHANGELOG.md, and rewrite TRY-IT.md for this goal: " + tryItGuide + "\n" +
-	"- Run ./verify.sh once.\n\n" +
+	"- " + lightNoGate + "\n\n" +
 	"Leave GOAL.md, ACCEPTANCE.md, verify.sh and earlier goals' tests and checks as they are; don't write PLAN.md or DONE. Commit as you go. Don't push, merge or tag."
 
 const lightGoOn = "\n\nA session before you ran out of room while it built this. Its work is in the tree: see `git diff --stat %.12s` and read `git diff %.12s` first, not the whole code again. " +
@@ -1110,7 +1116,7 @@ func lightFixPrompt(repo string, st *lightState) string {
 		"They say what goes wrong, not why:\n\n%s\nFix all of them. For each one: make it happen yourself first, the way it is described; find the cause, and look for other places with the same cause; "+
 		"write a test or a script under checks/ that fails because of it (a new script goes into CHECKS.md as `- **unique-name**: `sh checks/unique-name.sh``); fix it; see that test pass. "+
 		"If you cannot make a fault happen, leave the code alone and say so in NOTES.md with what you tried. Never remove, skip or loosen a test or check to get past it. "+
-		"At the end use the result once more like a person, keep README.md, CHANGELOG.md and TRY-IT.md right, and run ./verify.sh once. "+
+		"At the end use the result once more like a person, keep README.md, CHANGELOG.md and TRY-IT.md right. "+lightNoGate+" "+
 		"Leave GOAL.md, ACCEPTANCE.md and verify.sh as they are. Don't write PLAN.md or DONE. Commit as you go. Don't push, merge or tag.", repo, st.list(st.Open))
 }
 
