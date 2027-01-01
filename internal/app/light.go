@@ -525,6 +525,27 @@ func skippedTests(out string) (names []string) {
 	return names
 }
 
+// failedRe: the failed tests of go test, cargo test and pytest -rf.
+var failedRe = regexp.MustCompile(`(?m)^\s*(?:--- FAIL: (\S+)|test (\S+) \.\.\. FAILED|FAILED (\S+))`)
+
+// verifyFault names the failed tests before the end of the output: a verify.sh in shares, or one test that prints a lot,
+// pushes them out of it (OpenEmergence's houses, 2027-01-01: four repairs never saw a name). Other tests failing are
+// another fault, so a repair that fixed its tests does not count as one that came back.
+func verifyFault(out string) (key, text string) {
+	var names []string
+	for _, m := range failedRe.FindAllStringSubmatch(out, -1) {
+		names = append(names, m[1]+m[2]+m[3])
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	key, text = "verify", "`./verify.sh` fails. "
+	if len(names) > 0 {
+		key += " " + strings.Join(names, " ")
+		text += "Failed tests: " + head(strings.Join(names, ", "), 3000) + ". "
+	}
+	return key, text + "The end of its output:\n" + tail(out, 2000)
+}
+
 var testFileRe = regexp.MustCompile(`(?i)(^|/)(tests?|checks|__tests__)/|(^|/)test_[^/]*$|[._]test\.[^/]*$|\.spec\.[^/]*$`)
 
 // lightCheck is what the loop can judge without a model: verify.sh, no skipped or removed test, this goal's own checks,
@@ -541,7 +562,8 @@ func lightCheck(repo string, st *lightState, log *logx.Logger) (found []lightFau
 	add := func(key, text string) { found = append(found, lightFault{Key: key, Text: redact.Redact(text)}) }
 	out, err := lightVerify(repo)
 	if err != nil {
-		add("verify", "`./verify.sh` fails. The end of its output:\n"+tail(out, 2000))
+		key, text := verifyFault(out)
+		add(key, text)
 	}
 	skipped := skippedTests(out)
 	st.AllRun = len(skipped) == 0 && (err == nil || st.AllRun) // a failing run may have ended before the skips
